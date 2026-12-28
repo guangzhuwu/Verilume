@@ -1258,9 +1258,24 @@ keyboard shortcuts.
   into `DIR`, replacing stale sidecars (a clean file gets an empty one), skips `DIR` when a
   recursive run discovers files, and refuses duplicate file names, a sidecar that would land on an
   input, `--quarantine` or `--dry-run`. `--json` adds `quarantine` and `quarantined` to the
-  record. `--json` writes the same counts as one record per
-  file and, for a batch, a closing total record on stdout, and goes with `--dry-run`, `-o OUT` or
-  `--in-place`.
+  record. **`--ledger FILE`** records every in-place repair in a portable line-fix journal at
+  `FILE`, appending one entry per changed file before its target is replaced; it needs
+  `--in-place` and refuses `--dry-run`. Each entry stores the target path relative to the journal,
+  before and after SHA-256 digests and only the changed byte ranges, so a journal stays small for
+  large files, and a quarantine sidecar written with the repair is named in the entry with its
+  own digest. The journal may not be a file being repaired, and a recursive batch leaves the
+  journal itself out of its scan. **`--revert JOURNAL`** restores the files recorded in a journal
+  in reverse order, checking each target's digest before writing and refusing an entry whose
+  target has changed since the repair; a sidecar it wrote is removed when it is still as written
+  and kept when another program changed it, and a refused target keeps its sidecar. It accepts
+  only `--dry-run` (which reports what would be restored and writes nothing) and `--json`,
+  refusing target files, repair flags, recursion, names, quarantine and output options. It reads
+  journals from `jsonl-fix`, `csv-fix` and the repair workshop window, so entries of both formats
+  can share one journal; each restoration appends an undo record, so a second `--revert` reports
+  entries as already undone and exits 0. The exit code is 0 when every entry was restored or
+  already undone, and 2 when an entry is refused or the journal cannot be read. `--json` writes
+  the same counts as one record per file and, for a batch, a closing total record on stdout, and
+  goes with `--dry-run`, `-o OUT` or `--in-place`.
   `verilume-cli validate FILE...` or `validate -r DIR [--names PAT] [--except PAT]` checks a batch
   the same way: every file is checked as the kind it looks like (CSV / TSV, JSON or JSON Lines,
   with `--chat` for chat records), each problem carries its file name in front, a file that cannot
@@ -1283,7 +1298,29 @@ keyboard shortcuts.
   field count afterwards or every differing record was quarantined, 1 means any still differs and
   2 an error or a failed file. **Save fixed
   copy…** in **Check rows…** writes the same repaired copy from the window for the CSV / TSV
-  document being checked, refusing to overwrite a file that is open.
+  document being checked, refusing to overwrite a file that is open. `--ledger FILE` records
+  in-place repairs in the same line-fix journal as `jsonl-fix`, and `--revert JOURNAL` restores
+  files recorded by either command or the repair workshop window under the same rules; for
+  example, `csv-fix data/dirty.csv --in-place --ledger fix.jsonl` adds to the journal
+  `jsonl-fix` writes, and `csv-fix --revert fix.jsonl` restores both formats.
+- **File → JSON/CSV repair workshop…** is the same repair engine behind one window for folders
+  and chosen files: it discovers JSON Lines and CSV/TSV targets, leaving out Verilume's own work
+  files, the journal and the quarantine folder, and **Include subfolders**, **Names** and **Except**
+  narrow the walk. **Scan** lists the targets and what was skipped, **Preview** reports every file
+  and its repairs without writing anything, **Apply** repairs the files through temporary copies and
+  requires a **Journal** path, and **Undo** restores the files recorded in that journal.
+  **Quarantine folder** writes each file's bad lines or records to a sidecar under that folder,
+  keeping the target's relative layout, and the window carries the console's other options:
+  **Unwrap JSON strings**, **Keep backup (.bak)**, **Overwrite existing files and sidecars**,
+  **Skip lines before the table**, **Quote**, **Delimiter character** and **Header**. Per-file rows
+  show **Changed**, **Would change**, **Clean**, **Refused** or **Cancelled** with record and repair
+  counts, and totals count files and records; a refused or cancelled row keeps zero counts.
+  Background jobs show progress and **Cancel**, and a run cut short keeps the rows it completed
+  instead of reporting the whole folder as done. **Save report…** writes the newest preview, apply
+  or undo result as a redacted Markdown and JSON pair, with per-file inputs, reasons and quarantine
+  outcomes, and an undo row reports **Restored**, **Already restored**, **Would restore**,
+  **Refused** or **Blocked** beside the sidecar's outcome. The window's interface text is
+  translated into every shipped language.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL`
   checks JSON Lines evaluation records for near-duplicates, and `--against TRAIN` names the
   evaluation records that also appear in a training file. The text is read from `messages`,

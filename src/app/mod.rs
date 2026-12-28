@@ -97,6 +97,7 @@ pub mod registers;
 pub mod remote;
 pub mod rename_all;
 pub mod repair_window;
+pub mod repair_workshop;
 pub mod replace_column;
 pub mod replace_in_files;
 pub mod replace_pairs;
@@ -677,6 +678,9 @@ pub struct VerilumeApp {
     pub json_fields: json_fields_window::JsonFieldsUi,
     pub json_findings: json_findings_window::JsonFindingsUi,
     pub repair: repair_window::RepairUi,
+    /// File → JSON/CSV repair workshop…: batch scan, preview, apply, quarantine, journal and
+    /// undo over folders and chosen files of JSON Lines and CSV/TSV data.
+    pub workshop: repair_workshop::WorkshopUi,
     /// Search → Replace in files…: the files a folder sweep would write, counted before it does, so
     /// the count is what a person agrees to.
     pub repl: replace_in_files::ReplaceUi,
@@ -1304,6 +1308,7 @@ impl VerilumeApp {
             json_fields: json_fields_window::JsonFieldsUi::default(),
             json_findings: json_findings_window::JsonFindingsUi::default(),
             repair: repair_window::RepairUi::default(),
+            workshop: repair_workshop::WorkshopUi::default(),
             repl: replace_in_files::ReplaceUi::default(),
             pairs_win: replace_pairs::PairsUi::default(),
             cmp: folder_compare::CompareUi::default(),
@@ -4062,6 +4067,7 @@ impl eframe::App for VerilumeApp {
         self.json_fields_window(&ctx);
         self.json_findings_window(&ctx);
         self.repair_window(&ctx);
+        self.repair_workshop_window(&ctx);
         self.reconcile_window(&ctx);
         self.ledger_window(&ctx);
         self.proposals_window(&ctx);

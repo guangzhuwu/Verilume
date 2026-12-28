@@ -3672,20 +3672,21 @@ impl SelfTest {
             Box::new(|_app, _c| {
                 use crate::app::commands::palette_matches;
                 const GROUP: &str = "Audit & Repair";
-                const AUDIT: [Cmd; 11] = [
+                const AUDIT: [Cmd; 12] = [
                     Cmd::FindDuplicates,
                     Cmd::WorkspaceOpen,
                     Cmd::WorkspaceRefresh,
                     Cmd::WorkspaceDiff,
                     Cmd::ApplyPatch,
                     Cmd::RepairRecords,
+                    Cmd::RepairWorkshop,
                     Cmd::VerifyFile,
                     Cmd::ReconcileCampaign,
                     Cmd::LedgerBrowser,
                     Cmd::PatchProposals,
                     Cmd::ExportAuditReport,
                 ];
-                // A campaign asks these ten in one order, so they are listed together. Where a
+                // A campaign asks these in one order, so they are listed together. Where a
                 // command used to be said to sit is not where it is said to sit now.
                 if let Some(c) = AUDIT.iter().copied().find(|c| c.group() != GROUP) {
                     return Step::Fail(format!("{} sits under {:?}", c.label(), c.group()));
@@ -3693,6 +3694,7 @@ impl SelfTest {
                 for (query, want) in [
                     ("verify file", Cmd::VerifyFile),
                     ("repair records", Cmd::RepairRecords),
+                    ("repair workshop", Cmd::RepairWorkshop),
                     ("reconcile", Cmd::ReconcileCampaign),
                     ("ledger browser", Cmd::LedgerBrowser),
                     ("patch proposals", Cmd::PatchProposals),
@@ -30360,6 +30362,424 @@ r-2
                             file == RECORDS && !ledged && app.repair.busy.is_none(),
                             "the check left a mark on the disk",
                         )
+                    }
+                }
+            }),
+        );
+        s(
+            concat!(
+                "repair workshop: preview, apply with journal and quarantine, undo, and ",
+                "export both reports"
+            ),
+            Box::new(|app, c| {
+                use crate::app::repair_workshop::Mode;
+                use verilume::file::display_path;
+                use verilume::fix_journal::{self, LoadedRecord, QuarantineOutcome, UndoStatus};
+                use verilume::repair_workshop::RowStatus;
+
+                const ORIGINAL: &[u8] = b"{\"ok\":1}\n{broken\n";
+                const REPAIRED: &[u8] = b"{\"ok\":1}\n";
+                const CLEAN: &[u8] = b"{\"ok\":1}\n";
+                let root = c.file("workshop-fixture");
+                let data = root.join("data");
+                let bad = data.join("bad.jsonl");
+                let clean = data.join("clean.jsonl");
+                let notes = data.join("notes.txt");
+                let journal = root.join("journal.jsonl");
+                let qdir = root.join("quarantine");
+                let sidecar = qdir.join("bad.jsonl");
+                let report_md = root.join("workshop-report.md");
+                let report_json = root.join("workshop-report.json");
+                let undo_md = root.join("workshop-undo-report.md");
+                let undo_json = root.join("workshop-undo-report.json");
+                let late = c.real() > Duration::from_secs(60);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.workshop = Default::default();
+                    app.test_clear_error();
+                    app.notice = None;
+                };
+                fn row_for<'a>(
+                    parsed: &'a serde_json::Value,
+                    want: &str,
+                ) -> Option<&'a serde_json::Value> {
+                    parsed["rows"]
+                        .as_array()?
+                        .iter()
+                        .find(|row| row["path"].as_str() == Some(want))
+                }
+                fn read_pair(
+                    md_path: &Path,
+                    json_path: &Path,
+                ) -> Result<(String, serde_json::Value), String> {
+                    let md = std::fs::read_to_string(md_path)
+                        .map_err(|e| format!("markdown report: {e}"))?;
+                    let js = std::fs::read_to_string(json_path)
+                        .map_err(|e| format!("json report: {e}"))?;
+                    let parsed = serde_json::from_str::<serde_json::Value>(&js)
+                        .map_err(|e| format!("json did not parse: {e}"))?;
+                    Ok((md, parsed))
+                }
+                let failed = |app: &mut VerilumeApp, words: String| -> Step {
+                    let said = app
+                        .workshop
+                        .error
+                        .clone()
+                        .or_else(|| app.test_error())
+                        .unwrap_or_default();
+                    quit(app);
+                    Step::Fail(format!("{words}: {said}"))
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&data)?;
+                            std::fs::write(&bad, ORIGINAL)?;
+                            std::fs::write(&clean, CLEAN)?;
+                            std::fs::write(&notes, b"not data\n")?;
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            return failed(app, format!("writing the fixture: {e}"));
+                        }
+                        app.open_repair_workshop();
+                        app.workshop.folder = display_path(&data);
+                        app.workshop.journal = display_path(&journal);
+                        app.workshop.quarantine = display_path(&qdir);
+                        app.workshop.recursive = false;
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        // The frame between marks painted the window open on this fixture.
+                        if !app.workshop.open || app.workshop.folder != display_path(&data) {
+                            return failed(
+                                app,
+                                "the workshop window did not open on the fixture".into(),
+                            );
+                        }
+                        app.workshop_run(Mode::Preview);
+                        if app.workshop.busy != Some(Mode::Preview) || app.workshop.task.is_none() {
+                            return failed(app, "the preview did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the preview to answer")
+                    }
+                    2 => {
+                        if app.workshop.busy.is_some() {
+                            if late {
+                                return failed(app, "the preview did not answer".into());
+                            }
+                            return c.waiting("the preview to answer");
+                        }
+                        let Some(run) = app.workshop.report.clone() else {
+                            return failed(app, "no preview report".into());
+                        };
+                        let rows_ok = run.preview
+                            && run.skipped == 1
+                            && run.rows.len() == 2
+                            && run.rows[0].path == bad
+                            && run.rows[0].status == RowStatus::WouldChange
+                            && run.rows[0].counts.records == 2
+                            && run.rows[0].counts.unrepaired == 1
+                            && run.rows[0].journal.is_none()
+                            && run.rows[0].quarantine.as_deref() == Some(sidecar.as_path())
+                            && run.rows[1].path == clean
+                            && run.rows[1].status == RowStatus::Clean
+                            && run.rows[1].counts.records == 1
+                            && run.rows[1].counts.repaired == 0
+                            && run.rows[1].counts.unrepaired == 0
+                            && run.rows[1].quarantine.is_none();
+                        let untouched = std::fs::read(&bad).is_ok_and(|b| b == ORIGINAL)
+                            && std::fs::read(&clean).is_ok_and(|b| b == CLEAN)
+                            && std::fs::read(&notes).is_ok_and(|b| b == b"not data\n")
+                            && !journal.exists()
+                            && !qdir.exists();
+                        if !(rows_ok && untouched) {
+                            return failed(
+                                app,
+                                format!("preview rows {rows_ok}, untouched {untouched}"),
+                            );
+                        }
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        // One frame with the preview rows on screen before the apply begins.
+                        app.workshop_run(Mode::Apply);
+                        if app.workshop.busy != Some(Mode::Apply) || app.workshop.task.is_none() {
+                            return failed(app, "the apply did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 4;
+                        c.waiting("the apply to answer")
+                    }
+                    4 => {
+                        if app.workshop.busy.is_some() {
+                            if late {
+                                return failed(app, "the apply did not answer".into());
+                            }
+                            return c.waiting("the apply to answer");
+                        }
+                        let Some(run) = app.workshop.report.clone() else {
+                            return failed(app, "no apply report".into());
+                        };
+                        let rows_ok = !run.preview
+                            && run.skipped == 1
+                            && run.rows.len() == 2
+                            && run.rows[0].path == bad
+                            && run.rows[0].status == RowStatus::Changed
+                            && run.rows[0].counts.records == 2
+                            && run.rows[0].counts.unrepaired == 1
+                            && run.rows[0].journal.as_deref() == Some(journal.as_path())
+                            && run.rows[0].quarantine.as_deref() == Some(sidecar.as_path())
+                            && run.rows[1].path == clean
+                            && run.rows[1].status == RowStatus::Clean
+                            && run.rows[1].journal.is_none()
+                            && run.rows[1].quarantine.is_none();
+                        let bytes_ok = std::fs::read(&bad).is_ok_and(|b| b == REPAIRED)
+                            && std::fs::read(&clean).is_ok_and(|b| b == CLEAN);
+                        let side_read = std::fs::read(&sidecar);
+                        let sidecar_ok = side_read.as_ref().ok().is_some_and(|bytes| {
+                            let Ok(text) = std::str::from_utf8(bytes) else {
+                                return false;
+                            };
+                            let Ok(values) = text
+                                .lines()
+                                .map(serde_json::from_str::<serde_json::Value>)
+                                .collect::<Result<Vec<_>, _>>()
+                            else {
+                                return false;
+                            };
+                            values.len() == 1
+                                && values[0]["line"] == 2
+                                && values[0]["text"].as_str() == Some("{broken")
+                        });
+                        let journal_ok = fix_journal::load(&journal).is_ok_and(|loaded| {
+                            let fix = loaded.records.iter().find_map(|record| match record {
+                                LoadedRecord::Fix(fix) => Some(&fix.entry),
+                                _ => None,
+                            });
+                            loaded.fix_count() == 1
+                                && fix.is_some_and(|entry| {
+                                    let quarantine = entry.quarantine.as_ref();
+                                    entry.format == fix_journal::Format::Jsonl
+                                        && entry.file.replace('\\', "/") == "data/bad.jsonl"
+                                        && entry.counts.records == 2
+                                        && entry.counts.unrepaired == 1
+                                        && !entry.edits.is_empty()
+                                        && quarantine.is_some_and(|q| {
+                                            q.file.replace('\\', "/") == "quarantine/bad.jsonl"
+                                                && side_read.as_ref().is_ok_and(|bytes| {
+                                                    q.bytes == bytes.len() as u64
+                                                        && q.sha256
+                                                            == fix_journal::digest_bytes(bytes)
+                                                                .sha256
+                                                })
+                                        })
+                                })
+                        });
+                        if !(rows_ok && bytes_ok && sidecar_ok && journal_ok) {
+                            return failed(
+                                app,
+                                format!(
+                                    "apply rows {rows_ok}, bytes {bytes_ok}, sidecar \
+                                     {sidecar_ok}, journal {journal_ok}"
+                                ),
+                            );
+                        }
+                        app.export_workshop_report_to(report_md.clone());
+                        if !app.workshop.saving || app.workshop.task.is_none() {
+                            return failed(app, "the report export did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 5;
+                        c.waiting("the report pair to land")
+                    }
+                    5 => {
+                        if app.workshop.saving || app.workshop.task.is_some() {
+                            if late {
+                                return failed(app, "the report pair did not land".into());
+                            }
+                            return c.waiting("the report pair to land");
+                        }
+                        let (md, parsed) = match read_pair(&report_md, &report_json) {
+                            Ok(pair) => pair,
+                            Err(e) => return failed(app, e),
+                        };
+                        let bad_shown = display_path(&bad);
+                        let clean_shown = display_path(&clean);
+                        let journal_shown = display_path(&journal);
+                        let sidecar_shown = display_path(&sidecar);
+                        let shape = parsed["kind"].as_str() == Some("verilume.report")
+                            && parsed["version"].as_u64() == Some(1)
+                            && parsed["tool"].as_str() == Some("verilume")
+                            && parsed["tool_version"].as_str() == Some(env!("CARGO_PKG_VERSION"));
+                        let summary = parsed["summary"]["ok"].as_u64() == Some(2)
+                            && parsed["summary"]["findings"].as_u64() == Some(0)
+                            && parsed["summary"]["refused"].as_u64() == Some(0)
+                            && parsed["summary"]["cancelled"].as_u64() == Some(0);
+                        let rows_ok = parsed["rows"].as_array().is_some_and(|r| r.len() == 2)
+                            && row_for(&parsed, &bad_shown).is_some_and(|r| {
+                                r["status"].as_str() == Some("ok")
+                                    && r["inputs"].as_array().is_some_and(|i| {
+                                        i.len() == 2
+                                            && i.iter()
+                                                .any(|v| v.as_str() == Some(journal_shown.as_str()))
+                                            && i.iter()
+                                                .any(|v| v.as_str() == Some(sidecar_shown.as_str()))
+                                    })
+                            })
+                            && row_for(&parsed, &clean_shown).is_some_and(|r| {
+                                r["status"].as_str() == Some("ok") && r.get("inputs").is_none()
+                            });
+                        let notices = parsed["notices"].as_array().is_some_and(|n| {
+                            n.iter().any(|v| v.as_str() == Some("run: apply"))
+                                && n.iter()
+                                    .any(|v| v.as_str() == Some("skipped: 1 files left out"))
+                        });
+                        let words = md.contains("# Verilume report")
+                            && md.contains("2 ok, 0 findings, 0 refused, 0 cancelled")
+                            && md.contains("bad.jsonl")
+                            && md.contains("clean.jsonl");
+                        if !(shape && summary && rows_ok && notices && words) {
+                            return failed(
+                                app,
+                                format!(
+                                    "report shape {shape}, summary {summary}, rows {rows_ok}, \
+                                     notices {notices}, words {words}"
+                                ),
+                            );
+                        }
+                        app.workshop_undo();
+                        if app.workshop.busy != Some(Mode::Undo) || app.workshop.task.is_none() {
+                            return failed(app, "the undo did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 6;
+                        c.waiting("the undo to answer")
+                    }
+                    6 => {
+                        if app.workshop.busy.is_some() {
+                            if late {
+                                return failed(app, "the undo did not answer".into());
+                            }
+                            return c.waiting("the undo to answer");
+                        }
+                        let Some((used, undo)) = app.workshop.undo.clone() else {
+                            return failed(app, "no undo report".into());
+                        };
+                        let undo_ok = !undo.dry_run
+                            && undo.skipped == 0
+                            && used == journal
+                            && undo.rows.len() == 1
+                            && undo.rows[0].file.replace('\\', "/") == "data/bad.jsonl"
+                            && undo.rows[0].ordinal == 1
+                            && undo.rows[0].status == UndoStatus::Restored
+                            && undo.rows[0].quarantine.as_ref().is_some_and(|q| {
+                                q.file.replace('\\', "/") == "quarantine/bad.jsonl"
+                                    && q.outcome == QuarantineOutcome::Removed
+                            });
+                        let restored = std::fs::read(&bad).is_ok_and(|b| b == ORIGINAL)
+                            && std::fs::read(&clean).is_ok_and(|b| b == CLEAN)
+                            && !sidecar.exists();
+                        let journal_ok = fix_journal::load(&journal).is_ok_and(|loaded| {
+                            loaded.fix_count() == 1
+                                && matches!(
+                                    loaded.records.last(),
+                                    Some(LoadedRecord::Undo(last)) if last.ordinal == 1
+                                )
+                        });
+                        if !(undo_ok && restored && journal_ok) {
+                            return failed(
+                                app,
+                                format!(
+                                    "undo rows {undo_ok}, restored {restored}, journal \
+                                     {journal_ok}"
+                                ),
+                            );
+                        }
+                        app.export_workshop_report_to(undo_md.clone());
+                        if !app.workshop.saving || app.workshop.task.is_none() {
+                            return failed(app, "the undo report export did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 7;
+                        c.waiting("the undo report pair to land")
+                    }
+                    7 => {
+                        if app.workshop.saving || app.workshop.task.is_some() {
+                            if late {
+                                return failed(app, "the undo report pair did not land".into());
+                            }
+                            return c.waiting("the undo report pair to land");
+                        }
+                        let (md, parsed) = match read_pair(&undo_md, &undo_json) {
+                            Ok(pair) => pair,
+                            Err(e) => return failed(app, e),
+                        };
+                        let bad_shown = display_path(&bad);
+                        let journal_shown = display_path(&journal);
+                        let sidecar_shown = display_path(&sidecar);
+                        let shape = parsed["kind"].as_str() == Some("verilume.report")
+                            && parsed["version"].as_u64() == Some(1)
+                            && parsed["tool"].as_str() == Some("verilume")
+                            && parsed["tool_version"].as_str() == Some(env!("CARGO_PKG_VERSION"));
+                        let summary = parsed["summary"]["ok"].as_u64() == Some(1)
+                            && parsed["summary"]["findings"].as_u64() == Some(0)
+                            && parsed["summary"]["refused"].as_u64() == Some(0)
+                            && parsed["summary"]["cancelled"].as_u64() == Some(0);
+                        let rows_ok = parsed["rows"].as_array().is_some_and(|r| r.len() == 1)
+                            && row_for(&parsed, &bad_shown).is_some_and(|r| {
+                                r["status"].as_str() == Some("ok")
+                                    && r["reason"].as_str().is_some_and(|s| s.contains("removed"))
+                                    && r.get("changed").is_none()
+                                    && r["inputs"].as_array().is_some_and(|i| {
+                                        i.len() == 2
+                                            && i.iter()
+                                                .any(|v| v.as_str() == Some(journal_shown.as_str()))
+                                            && i.iter()
+                                                .any(|v| v.as_str() == Some(sidecar_shown.as_str()))
+                                    })
+                            });
+                        let notices = parsed["notices"]
+                            .as_array()
+                            .is_some_and(|n| n.iter().any(|v| v.as_str() == Some("run: undo")));
+                        let words = md.contains("# Verilume report")
+                            && md.contains("1 ok, 0 findings, 0 refused, 0 cancelled")
+                            && md.contains("bad.jsonl");
+                        let restored = std::fs::read(&bad).is_ok_and(|b| b == ORIGINAL)
+                            && std::fs::read(&clean).is_ok_and(|b| b == CLEAN)
+                            && !sidecar.exists();
+                        if !(shape && summary && rows_ok && notices && words && restored) {
+                            return failed(
+                                app,
+                                format!(
+                                    "undo report shape {shape}, summary {summary}, rows \
+                                     {rows_ok}, notices {notices}, words {words}, restored \
+                                     {restored}"
+                                ),
+                            );
+                        }
+                        let said = app.workshop.error.clone().or_else(|| app.test_error());
+                        quit(app);
+                        let closed = !app.workshop.open
+                            && app.workshop.report.is_none()
+                            && app.workshop.undo.is_none()
+                            && app.workshop.busy.is_none()
+                            && app.workshop.task.is_none()
+                            && !app.workshop.saving
+                            && !root.exists();
+                        check(
+                            said.is_none() && closed,
+                            format!("the workshop ended with {said:?}, closed {closed}"),
+                        )
+                    }
+                    _ => {
+                        quit(app);
+                        Step::Fail("unreachable".into())
                     }
                 }
             }),

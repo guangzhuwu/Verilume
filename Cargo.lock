@@ -4045,6 +4045,7 @@ dependencies = [
  "arrow-json",
  "arrow-ord",
  "arrow-schema",
+ "base64",
  "bzip2",
  "chardetng",
  "eframe",

@@ -113,16 +113,21 @@ verilume-cli validate -r DIR [--names PAT] [--except PAT] [--as csv|json|jsonl] 
                                                                 a folder checked file by file, with totals
 verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
                                 [--json] [--unwrap] [--quarantine BAD | --quarantine-dir DIR]
+                                [--ledger FILE]
                                                                 JSON Lines repaired line by line
 verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
-                                [--json] [--unwrap] [--quarantine-dir DIR]
+                                [--json] [--unwrap] [--quarantine-dir DIR] [--ledger FILE]
                                                                 JSON Lines batch repaired in place or previewed
+verilume-cli jsonl-fix --revert JOURNAL [--dry-run] [--json]
+                                                                restore a journal's files
 verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
-                                [--json] [--quarantine BAD | --quarantine-dir DIR]
+                                [--json] [--quarantine BAD | --quarantine-dir DIR] [--ledger FILE]
                                                                 stray and unclosed CSV / TSV quotes repaired
 verilume-cli csv-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
-                                [--json] [--quarantine-dir DIR]
+                                [--json] [--quarantine-dir DIR] [--ledger FILE]
                                                                 CSV / TSV batch repaired in place or previewed
+verilume-cli csv-fix --revert JOURNAL [--dry-run] [--json]
+                                                                restore files from either format
 verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
                                                                 [--keep OUT] [--keep-train OUT] [-o OUT] [--json]
                                                                 near-duplicate or shared
@@ -359,6 +364,30 @@ report as JSON records on stdout instead of text on stderr: one record per file 
 `problems`, and for a batch a closing `{"status":"total",...}` record with the file counts and
 totals; a failed file still goes to stderr and is counted. It goes with `--dry-run`, `-o OUT` or
 `--in-place`, because repaired lines written to stdout leave no room for the report.
+`--ledger FILE` records every in-place repair in a portable line-fix journal at `FILE`, appending
+one entry per changed file before its target is replaced; it needs `--in-place` and refuses
+`--dry-run`. Each entry stores the target path relative to the journal, before and after SHA-256
+digests and only the changed byte ranges, so a journal stays small for large files. The journal may
+not be a file being repaired, and a recursive batch leaves the journal itself out of its scan.
+`--revert JOURNAL` restores the files recorded in a journal in reverse order, checking each target's
+digest before writing and refusing an entry whose target has changed since the repair; it accepts
+only `--dry-run` (which reports what would be restored and writes nothing) and `--json`, refusing
+target files, repair flags, recursion, names, quarantine and output options. It reads journals from
+`jsonl-fix`, `csv-fix` and the repair workshop window, so entries of both formats can share one
+journal; the exit code is 0 when every entry was restored or already undone, and 2 when an entry is
+refused or the journal cannot be read. Each restoration appends an undo record, so a second
+`--revert` reports the entries as already undone and exits 0. With a `data` folder holding
+`dirty.jsonl` and `dirty.csv`:
+
+```
+verilume-cli jsonl-fix data/dirty.jsonl --in-place --ledger fix.jsonl
+verilume-cli csv-fix data/dirty.csv --in-place --ledger fix.jsonl
+verilume-cli jsonl-fix --revert fix.jsonl --dry-run
+verilume-cli csv-fix --revert fix.jsonl
+```
+
+Both repairs share `fix.jsonl`, the dry run reports both files without writing, and either command's
+revert restores both formats in reverse order.
 **Save fixed copy…**
 in Check JSON writes the same result from the window for the JSON Lines document being checked.
 **Save fixed copy…** in Check rows does the same for CSV / TSV when a stray or unclosed quote was
@@ -388,6 +417,10 @@ with `--quarantine` or `--dry-run`. The batch report names `DIR` once, each per-
 carries `quarantine` and `quarantined`, and with either switch the exit code is 0 when every record
 that differs was quarantined. The exit code is 0 when every record has the table's field count
 after the run, 1 when any record still differs, and 2 for an error or a failed file.
+`--ledger FILE` records in-place repairs in the same line-fix journal as `jsonl-fix`, and
+`--revert JOURNAL` restores files recorded by either command or the window under the same rules;
+for example, `csv-fix data/dirty.csv --in-place --ledger fix.jsonl` adds to the journal
+`jsonl-fix` writes, and `csv-fix --revert fix.jsonl` restores both formats.
 `eval-check EVAL` reads an evaluation set in JSON Lines and names records that repeat or nearly
 repeat an earlier record; with `--against TRAIN` it names evaluation records that also appear in
 the training file, which is the leakage a benchmark must not have. The text is read from
@@ -424,10 +457,15 @@ field out says `remove`), and then the error that counts them; on `schema` it is
 file and, for a batch, a closing total record, on `shapediff` one record for the pair or, for a
 batch, one per comparison and a closing total record, on `keydiff` one record for each finding
 and then the totals, and for a batch a closing total record after each pair's totals;
-on `jsonl-fix` one record per file and, for a batch, a closing total record;
+on `jsonl-fix` one record per file and, for a batch, a closing total record; with `--ledger` each
+record adds `journal` and whether it was `recorded`, and the total adds `journal` and the `recorded`
+count;
 on `csv-fix` the same per-file records and closing batch total, with record and field counts,
-`fixes` split into `stray_quote` and `unclosed_quote`, and `quarantine` and `quarantined` when a
-sidecar was named;
+`fixes` split into `stray_quote` and `unclosed_quote`, `journal` and `recorded` when a ledger was
+given, and `quarantine` and `quarantined` when a sidecar was named;
+on `--revert` one record per entry with `file`, `line`, `ordinal`, `status` (`restored`,
+`already_restored`, `would_restore` or `refused`), optional `reason`, and any `quarantine` outcome,
+then a closing total with `mode`, `files`, `restored`, `refused`, `skipped` and `dry_run`;
 on `eval-check` one record for each matching pair and then the totals (with `--keep` or
 `--keep-train`, the totals carry a `clean` or `clean_train` object naming the output and its
 kept lines and dropped records), and for a batch a closing batch total after the per-file totals;

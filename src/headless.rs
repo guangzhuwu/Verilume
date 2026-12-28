@@ -462,10 +462,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         failed, with the total problems listed. Exit code 2 means a file
         failed.
   jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
-          [--unwrap] [--quarantine BAD | --quarantine-dir DIR]
+          [--unwrap] [--quarantine BAD | --quarantine-dir DIR] [--ledger FILE]
   jsonl-fix -r DIR [--names PAT] [--except PAT]
           [--in-place [--bak] [--force] | --dry-run] [--json] [--unwrap]
-          [--quarantine-dir DIR]
+          [--quarantine-dir DIR] [--ledger FILE]
+  jsonl-fix --revert JOURNAL [--dry-run] [--json]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (//, #, -- and full-width ＃ to the end of the line and /* ... */ on the
         same line, unless attached to a word value, # and ＃ start a value after a colon or
@@ -660,11 +661,29 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --in-place, because repaired lines written to stdout leave no room for
         the report. Exit code 0 when every line is valid after the run or every
         line that stays invalid went to a quarantine sidecar, 1 when any line is
-        still invalid, 2 an error or a failed file.
+        still invalid, 2 an error or a failed file. --ledger FILE records every
+        in-place repair in a line-fix journal at FILE, appending one entry per
+        changed file before its target is replaced; it needs --in-place and
+        cannot be used with --dry-run. --revert JOURNAL restores the files
+        recorded in a journal in reverse order, checking each target's digest
+        before writing; it takes a journal from jsonl-fix, csv-fix or the
+        window, accepts only --dry-run (to preview) and --json, and refuses to
+        combine with target files, repair flags, recursion, names, quarantine
+        or output options. Exit code 0 when all entries were restored or
+        already undone, 2 when an entry is refused or the journal cannot be
+        read. Journal paths are stored relative to the journal file, and a
+        scanned folder leaves the journal itself out. For example,
+        \"jsonl-fix data/dirty.jsonl --in-place --ledger fix.jsonl\" and
+        \"csv-fix data/dirty.csv --in-place --ledger fix.jsonl\" share one
+        journal, and \"jsonl-fix --revert fix.jsonl\" or
+        \"csv-fix --revert fix.jsonl\" puts both files back in reverse
+        order (\"--revert fix.jsonl --dry-run\" previews the restoration).
   csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
-          [--quarantine BAD | --quarantine-dir DIR]
+          [--quarantine BAD | --quarantine-dir DIR] [--ledger FILE]
   csv-fix -r DIR [--names PAT] [--except PAT]
           [--in-place [--bak] [--force] | --dry-run] [--json] [--quarantine-dir DIR]
+          [--ledger FILE]
+  csv-fix --revert JOURNAL [--dry-run] [--json]
         Repairs the quote syntax of a CSV / TSV file, record by record and
         streaming: a quote inside an unquoted field, text after a field's
         closing quote, and an unclosed quoted field at the end of the file are
@@ -693,7 +712,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         differing record went to its sidecar. Exit code 0 when every remaining
         record has the table's field count or every record that differs went to
         --quarantine, 1 when any record still differs, 2 an error or a failed
-        file.
+        file. --ledger FILE records every in-place repair in a line-fix journal
+        at FILE, with the same rules as jsonl-fix, and --revert JOURNAL
+        restores the files recorded by either command or the window; see
+        jsonl-fix for the journal and revert rules. For example,
+        \"csv-fix data/dirty.csv --in-place --ledger fix.jsonl\" adds to
+        the same journal jsonl-fix writes, and \"csv-fix --revert fix.jsonl\"
+        restores both formats.
   eval-check EVAL... [-r DIR [--names PAT] [--except PAT]]
           [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
@@ -3121,44 +3146,25 @@ fn cmd_values(args: &[String], out: &mut dyn Write) -> Res<i32> {
 /// The table in `file`: its delimiter, the lines before it and whether it has a header, with
 /// `--skip N`, `--quote '` and `--header` / `--no-header` overriding what was detected.
 fn table_of(buf: &TextBuf, file: &str, a: &Args) -> Res<csv::TableGuess> {
-    let bom = buf.codec.bom_len as u64;
-    let sample = buf
-        .read(bom..buf.len().min(bom + 64 * 1024))
-        .ok_or_else(|| Fail("could not read the file".into()))?;
-    let preferred = if file.to_ascii_lowercase().ends_with(".tsv") {
-        b'\t'
-    } else {
-        b','
-    };
-    let mut g = csv::detect_table(
-        &buf.codec,
-        &sample,
-        bom + sample.len() as u64 == buf.len(),
-        preferred,
-        bom,
-    );
-    if let Some(n) = a.opt(&["--skip"]) {
-        let n: usize = n
-            .parse()
-            .map_err(|_| Fail(format!("not a line count: {n}")))?;
-        let mut at = bom;
-        for _ in 0..n {
-            at = crate::filter::line_end_at(buf, at).unwrap_or(buf.len());
-        }
-        g.skip = n;
-        g.dialect.start = if n == 0 { 0 } else { at };
-    }
-    match a.opt(&["--quote"]) {
-        Some(q) if q.len() == 1 => g.dialect.quote = q.as_bytes()[0],
-        Some(q) => return fail(format!("the quote is one character, not {q}")),
-        None => {}
-    }
+    crate::repair_workshop::table_of(
+        buf,
+        file,
+        a.opt(&["--skip"]),
+        a.opt(&["--quote"]),
+        None,
+        header_override(a),
+    )
+    .map_err(Fail)
+}
+
+fn header_override(a: &Args) -> Option<bool> {
     if a.flag(&["--no-header"]) {
-        g.header = false;
+        Some(false)
     } else if a.flag(&["--header"]) {
-        g.header = true;
+        Some(true)
+    } else {
+        None
     }
-    Ok(g)
 }
 
 /// A column given as a header name or a 1-based number.
@@ -3925,45 +3931,21 @@ fn cmd_saved(args: &[String], out: &mut dyn Write) -> Res<i32> {
 /// it: an atomic write renames a new file over the target, which needs the folder's permission
 /// only, so the mark would survive with different bytes under it.
 fn read_only_guard(path: &Path, force: bool) -> Option<String> {
-    (!force && crate::save::read_only(path)).then(|| {
-        format!(
-            "{} is marked read-only: --in-place would replace what the mark protects; clear the mark, or use --force",
-            display_path(path)
-        )
-    })
+    crate::repair_workshop::read_only_guard(path, force)
 }
 
 /// How the file is no longer the one `was` was taken of, unless `--force` answered the question in
 /// advance. A script has no one to ask, so a refusal is the only safe default, and it says in the
 /// message how to get past it.
 fn in_place_stale(was: Option<&Witness>, path: &Path, force: bool) -> Option<Stale> {
-    if force {
-        return None;
-    }
-    was?.stale(path)
+    crate::repair_workshop::in_place_stale(was, path, force)
 }
 
 /// Why writing over `path` now would throw away work this command never saw, in the words of the
 /// error. The output was built from the bytes read at the start, so anything written since is
 /// simply gone — which a script has to be told, because it is not here to be asked.
 fn in_place_words(stale: Stale, path: &Path) -> String {
-    let file = display_path(path);
-    match stale {
-        Stale::Replaced => format!(
-            "{file} is not the file this command read: something replaced it since. --in-place would put this output where that file is; write it with -o OUT, or use --force"
-        ),
-        Stale::Appended { by } => format!(
-            "{file} grew by {} while this command worked, as a log being written does. --in-place would drop what was appended; read it again, or use --force",
-            human_bytes(by)
-        ),
-        Stale::Truncated { by } => format!(
-            "{file} lost {} while this command worked (something cut it). --in-place would write the whole old text back over that; use --force",
-            human_bytes(by)
-        ),
-        Stale::Rewritten => format!(
-            "{file} changed while this command worked (another program wrote to it). --in-place would replace it with output built from the older bytes; use --force"
-        ),
-    }
+    crate::repair_workshop::in_place_words(stale, path)
 }
 
 /// `replace --pairs LIST`: the lines of a file are the searches and their replacements at once,
@@ -9466,95 +9448,6 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(0)
 }
 
-/// Named after each input with `.bad.jsonl` added, inside the folder a batch quarantine names:
-/// every input in the batch gets one sidecar, so two inputs with the same file name would collide
-/// and a sidecar that would land on an input is refused.
-fn batch_quarantine_paths(files: &[PathBuf], dir: &Path) -> Res<Vec<PathBuf>> {
-    if dir.exists() && !dir.is_dir() {
-        return fail(format!(
-            "--quarantine-dir {} is not a folder",
-            display_path(dir)
-        ));
-    }
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::with_capacity(files.len());
-    for path in files {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if !seen.insert(name.to_lowercase()) {
-            return fail(format!(
-                "--quarantine-dir {}: two files would write {}.bad.jsonl; give them different names",
-                display_path(dir),
-                name
-            ));
-        }
-        let q = dir.join(format!("{name}.bad.jsonl"));
-        if files.iter().any(|f| crate::repair::same_file(&q, f)) {
-            return fail(format!(
-                "--quarantine {} names the file being repaired",
-                display_path(&q)
-            ));
-        }
-        out.push(q);
-    }
-    Ok(out)
-}
-
-/// The refusal a read-only quarantine sidecar brings, which `--force` with `--in-place` answers.
-fn quarantine_guard(path: &Path, force: bool) -> Option<String> {
-    (!force && crate::save::read_only(path)).then(|| {
-        format!(
-            concat!(
-                "{} is marked read-only: --quarantine would replace it; ",
-                "clear the mark, or use --force with --in-place"
-            ),
-            display_path(path)
-        )
-    })
-}
-
-/// A new repaired copy of `target` at `temp`, buffered and guarded by the volume it will fill.
-fn repair_temp(
-    temp: &Path,
-    target: &Path,
-) -> Res<crate::decompress::SpaceGuard<io::BufWriter<std::fs::File>>> {
-    let file = crate::save::create_temp(temp, target)
-        .map_err(|e| Fail(crate::save::describe(&e, target)))?;
-    Ok(crate::decompress::guarded(
-        temp,
-        io::BufWriter::with_capacity(8 << 20, file),
-    ))
-}
-
-/// A new quarantine sidecar for `target` at `temp`, packed as `target`'s name asks and guarded by
-/// the volume it will fill.
-fn quarantine_temp(
-    temp: &Path,
-    target: &Path,
-) -> Res<crate::decompress::Packer<crate::decompress::SpaceGuard<io::BufWriter<std::fs::File>>>> {
-    let file = crate::save::create_temp(temp, target)
-        .map_err(|e| Fail(crate::save::describe(&e, target)))?;
-    let packed = crate::decompress::Packer::new(
-        crate::decompress::guarded(temp, io::BufWriter::with_capacity(1 << 20, file)),
-        crate::decompress::target_kind(target),
-    );
-    match packed {
-        Ok(p) => Ok(p),
-        Err(e) => {
-            let _ = std::fs::remove_file(temp);
-            fail(format!("{}: {e}", display_path(target)))
-        }
-    }
-}
-
-/// What repairing one file in place did: its line report and whether the file's bytes changed.
-struct JsonlFixed {
-    report: crate::json_fix::FixReport,
-    changed: bool,
-}
-
 /// Prints one repair report. `lead` indents the report lines for a batch and `name`, when given,
 /// heads it with the file the counts belong to.
 fn jsonl_fix_say(
@@ -9604,107 +9497,20 @@ fn jsonl_fix_in_place(
     backup: bool,
     force: bool,
     quarantine: Option<&Path>,
+    journal: Option<&Path>,
     options: crate::json_fix::FixOptions,
-) -> Res<JsonlFixed> {
-    if crate::decompress::detect(path).is_some() {
-        return fail(format!(
-            "{}: a compressed file cannot be rewritten in place; give -o OUT",
-            display_path(path)
-        ));
-    }
-    if let Some(m) = read_only_guard(path, force) {
-        return fail(m);
-    }
-    let (buf, _) = open(path)?;
-    if buf.codec.enc != encoding::Encoding::Utf8 {
-        return fail(format!(
-            "{}: fixing JSON Lines needs a UTF-8 file (it is {})",
-            display_path(path),
-            buf.codec.enc.name()
-        ));
-    }
-    let q_target = quarantine;
-    if let Some(q) = q_target {
-        if let Some(m) = quarantine_guard(q, force) {
-            return fail(m);
-        }
-    }
-    let was = Witness::at(path);
-    let temp = crate::save::temp_path_for(path);
-    let q_temp = q_target.map(crate::save::temp_path_for);
-    let written = (|| -> Res<crate::json_fix::FixReport> {
-        let mut w = repair_temp(&temp, path)?;
-        let mut qw = match (q_target, q_temp.as_deref()) {
-            (Some(q), Some(qt)) => Some(quarantine_temp(qt, q)?),
-            _ => None,
-        };
-        let r = match qw.as_mut() {
-            Some(qw) => crate::json_fix::fix_lines_with_quarantine(
-                &buf,
-                &mut w,
-                qw,
-                options,
-                &CancelToken::new(),
-                None,
-            )
-            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-            .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?,
-            None => crate::json_fix::fix_lines(&buf, &mut w, options, &CancelToken::new(), None)
-                .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-                .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?,
-        };
-        w.flush()
-            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-        w.inner()
-            .get_ref()
-            .sync_all()
-            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-        if let (Some(q), Some(qw)) = (q_target, qw) {
-            let mut done = qw.finish()?;
-            done.flush()
-                .map_err(|e| Fail(format!("{}: {e}", display_path(q))))?;
-            done.inner()
-                .get_ref()
-                .sync_all()
-                .map_err(|e| Fail(format!("{}: {e}", display_path(q))))?;
-        }
-        Ok(r)
-    })();
-    let r = match written {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = std::fs::remove_file(&temp);
-            if let Some(qt) = &q_temp {
-                let _ = std::fs::remove_file(qt);
-            }
-            return Err(e);
-        }
-    };
-    // The handle the old text was read through goes before its place is taken: on Windows the swap
-    // refuses to work while a process still holds the file open.
-    drop(buf);
-    let changed = r.fixes.total() > 0 || (q_target.is_some() && r.unrepaired > 0);
-    if changed || q_target.is_some() {
-        if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
-            let _ = std::fs::remove_file(&temp);
-            if let Some(qt) = &q_temp {
-                let _ = std::fs::remove_file(qt);
-            }
-            return fail(in_place_words(stale, path));
-        }
-    }
-    if changed {
-        if let (Some(q), Some(qt)) = (q_target, &q_temp) {
-            crate::save::finalize(qt, q, false).map_err(Fail)?;
-        }
-        crate::save::finalize(&temp, path, backup).map_err(Fail)?;
-    } else {
-        let _ = std::fs::remove_file(&temp);
-        if let (Some(q), Some(qt)) = (q_target, &q_temp) {
-            crate::save::finalize(qt, q, false).map_err(Fail)?;
-        }
-    }
-    Ok(JsonlFixed { report: r, changed })
+) -> Res<crate::repair_workshop::JsonlOutcome> {
+    crate::repair_workshop::jsonl_in_place(
+        path,
+        backup,
+        force,
+        quarantine,
+        journal,
+        options,
+        &CancelToken::new(),
+        None,
+    )
+    .map_err(Fail)
 }
 
 /// What repairing one file would do, without writing anything. In a batch a compressed file is
@@ -9714,32 +9520,110 @@ fn jsonl_fix_preview(
     batch: bool,
     options: crate::json_fix::FixOptions,
 ) -> Res<crate::json_fix::FixReport> {
-    if batch && crate::decompress::detect(path).is_some() {
-        return fail(format!(
-            "{}: a compressed file cannot be rewritten in place; give -o OUT",
-            display_path(path)
-        ));
-    }
-    let (buf, _) = open(path)?;
-    if buf.codec.enc != encoding::Encoding::Utf8 {
-        return fail(if batch {
-            format!(
-                "{}: fixing JSON Lines needs a UTF-8 file (it is {})",
-                display_path(path),
-                buf.codec.enc.name()
+    crate::repair_workshop::jsonl_preview(path, batch, options, &CancelToken::new(), None)
+        .map_err(Fail)
+}
+
+fn revert_fix_journal(
+    journal: &Path,
+    dry_run: bool,
+    out: &mut dyn Write,
+    _err: &mut dyn Write,
+) -> Res<i32> {
+    let report = crate::fix_journal::undo_journal(journal, dry_run).map_err(Fail)?;
+    if json() {
+        for row in &report.rows {
+            writeln!(
+                out,
+                "{}",
+                crate::json_findings::fix_journal_undo_record(row)
+            )?;
+        }
+        writeln!(
+            out,
+            "{}",
+            crate::json_findings::fix_journal_undo_total_record(
+                report.rows.len() + report.skipped as usize,
+                report.restored_count() as u64,
+                report.refused_count() as u64,
+                report.skipped,
+                report.dry_run,
             )
-        } else {
-            format!(
-                "fixing JSON Lines needs a UTF-8 file ({} is {})",
-                display_path(path),
-                buf.codec.enc.name()
-            )
-        });
+        )?;
+    } else {
+        for row in &report.rows {
+            let word = match row.status {
+                crate::fix_journal::UndoStatus::Restored => "restored",
+                crate::fix_journal::UndoStatus::AlreadyRestored => "already restored",
+                crate::fix_journal::UndoStatus::WouldRestore => "would restore",
+                crate::fix_journal::UndoStatus::Refused => "refused",
+                crate::fix_journal::UndoStatus::Blocked => "blocked",
+            };
+            writeln!(out, "{word} {} (line {})", row.file, row.line)?;
+            if let Some(q) = &row.quarantine {
+                let outcome = match &q.outcome {
+                    crate::fix_journal::QuarantineOutcome::Removed => "removed".to_string(),
+                    crate::fix_journal::QuarantineOutcome::WouldRemove => {
+                        "would remove".to_string()
+                    }
+                    crate::fix_journal::QuarantineOutcome::AlreadyAbsent => {
+                        "already absent".to_string()
+                    }
+                    crate::fix_journal::QuarantineOutcome::KeptModified => {
+                        "kept: modified".to_string()
+                    }
+                    crate::fix_journal::QuarantineOutcome::KeptError(e) => {
+                        format!("kept: {e}")
+                    }
+                    crate::fix_journal::QuarantineOutcome::KeptTargetRefused => {
+                        "kept: target refused".to_string()
+                    }
+                };
+                writeln!(out, "  sidecar {}: {outcome}", q.file)?;
+            }
+            if let Some(reason) = &row.reason {
+                writeln!(out, "  {reason}")?;
+            }
+        }
+        writeln!(
+            out,
+            "revert: {} restored, {} refused, {} already undone",
+            report.restored_count(),
+            report.refused_count(),
+            report.skipped
+        )?;
     }
-    let r = crate::json_fix::fix_lines(&buf, &mut io::sink(), options, &CancelToken::new(), None)
-        .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-        .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?;
-    Ok(r)
+    Ok(if report.refused_count() > 0 { 2 } else { 0 })
+}
+
+fn fix_revert_option(a: &Args) -> Option<&str> {
+    a.opt(&["--revert"])
+}
+
+/// Why `--revert` may not be combined with these arguments, or `None` when they are allowed.
+fn revert_option_clash(a: &Args) -> Option<&'static str> {
+    if !a.rest.is_empty() {
+        return Some("target files");
+    }
+    if a.flags.iter().any(|f| f != "--dry-run") {
+        return Some("write or repair flags");
+    }
+    if a.opts.iter().any(|(k, _)| k != "--revert") {
+        return Some("other options");
+    }
+    if a.all(&["--revert"]).len() > 1 {
+        return Some("a repeated --revert");
+    }
+    None
+}
+
+fn fix_journal_say(err: &mut dyn Write, journal: &Path, recorded: u64) -> io::Result<()> {
+    writeln!(
+        err,
+        "journal: {} ({recorded} {})",
+        display_path(journal),
+        if recorded == 1 { "entry" } else { "entries" }
+    )
 }
 
 fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
@@ -9755,8 +9639,21 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             "--except",
             "--quarantine",
             "--quarantine-dir",
+            "--ledger",
+            "--revert",
         ],
     )?;
+    if let Some(journal) = fix_revert_option(&a) {
+        if let Some(clash) = revert_option_clash(&a) {
+            return fail(format!(
+                "--revert restores the journal's files and takes no {clash}; \
+                 give --revert JOURNAL with only --dry-run or --json"
+            ));
+        }
+        return revert_fix_journal(Path::new(journal), a.flag(&["--dry-run"]), out, err);
+    }
+    let ledger = a.opt(&["--ledger"]);
+    let ledger_path = ledger.map(Path::new);
     let output = a.opt(&["-o", "--output"]);
     let recursive = a.opt(&["-r", "--recursive"]);
     let names = a.opt(&["--names"]);
@@ -9771,6 +9668,9 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     }
     let flag_in_place = a.flag(&["--in-place"]);
     let dry_run = a.flag(&["--dry-run"]);
+    if ledger.is_some() && !flag_in_place {
+        return fail("--ledger records in-place repairs: add --in-place");
+    }
     if flag_in_place && output.is_some() {
         return fail("--in-place and -o OUT cannot be used together");
     }
@@ -9782,6 +9682,19 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         if let Ok(root) = std::fs::canonicalize(qd) {
             files.retain(|f| !std::fs::canonicalize(f).is_ok_and(|p| p.starts_with(&root)));
         }
+    }
+    if let Some(journal) = ledger_path {
+        if recursive.is_none()
+            && files
+                .iter()
+                .any(|f| crate::repair_workshop::same_path(f, journal))
+        {
+            return fail(format!(
+                "{}: the journal is one of the files being repaired",
+                display_path(journal)
+            ));
+        }
+        files.retain(|f| !crate::repair_workshop::same_path(f, journal));
     }
     if files.is_empty() {
         return fail(match recursive {
@@ -9836,7 +9749,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 ));
             }
         }
-        if let Some(m) = quarantine_guard(q, force && in_place) {
+        if let Some(m) = crate::repair_workshop::quarantine_guard(q, force && in_place) {
             return fail(m);
         }
     }
@@ -9851,7 +9764,8 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 );
             }
             let dir = PathBuf::from(dir_s);
-            let paths = batch_quarantine_paths(&files, &dir)?;
+            let paths =
+                crate::repair_workshop::batch_quarantine_paths(&files, &dir).map_err(Fail)?;
             std::fs::create_dir_all(&dir)
                 .map_err(|e| Fail(format!("{}: {e}", display_path(&dir))))?;
             Some((dir, paths))
@@ -9870,12 +9784,14 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 .as_ref()
                 .map(|(_, paths)| paths[i].as_path());
             let outcome = if dry_run {
-                jsonl_fix_preview(path, true, options).map(|report| JsonlFixed {
-                    changed: report.fixes.total() > 0,
-                    report,
+                jsonl_fix_preview(path, true, options).map(|report| {
+                    crate::repair_workshop::JsonlOutcome {
+                        changed: report.fixes.total() > 0,
+                        report,
+                    }
                 })
             } else {
-                jsonl_fix_in_place(path, backup, force, q, options)
+                jsonl_fix_in_place(path, backup, force, q, ledger_path, options)
             };
             match outcome {
                 Ok(done) => {
@@ -9887,17 +9803,16 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                     }
                     if json() {
                         let mode = if dry_run { "preview" } else { "in-place" };
-                        writeln!(
-                            out,
-                            "{}",
-                            crate::json_findings::jsonl_fix_record(
-                                path,
-                                mode,
-                                done.changed,
-                                &done.report,
-                                q
-                            )
-                        )?;
+                        let rec = crate::json_findings::jsonl_fix_record(
+                            path,
+                            mode,
+                            done.changed,
+                            &done.report,
+                            q,
+                        );
+                        let rec =
+                            crate::json_findings::with_fix_journal(rec, ledger_path, done.changed);
+                        writeln!(out, "{}", rec)?;
                     } else if done.changed || !done.report.problems.is_empty() {
                         let name = display_path(path);
                         jsonl_fix_say(err, &done.report, "  ", Some(&name), q)?;
@@ -9909,19 +9824,18 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 }
             }
         }
+        let recorded = if ledger_path.is_some() { changed } else { 0 };
         if json() {
-            writeln!(
-                out,
-                "{}",
-                crate::json_findings::jsonl_fix_total_record(
-                    files.len(),
-                    changed,
-                    unchanged,
-                    skipped,
-                    failed,
-                    &totals
-                )
-            )?;
+            let rec = crate::json_findings::jsonl_fix_total_record(
+                files.len(),
+                changed,
+                unchanged,
+                skipped,
+                failed,
+                &totals,
+            );
+            let rec = crate::json_findings::with_fix_journal_total(rec, ledger_path, recorded);
+            writeln!(out, "{}", rec)?;
         }
         writeln!(
             err,
@@ -9942,6 +9856,9 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 display_path(dir)
             )?;
         }
+        if let Some(journal) = ledger_path {
+            fix_journal_say(err, journal, recorded)?;
+        }
         return Ok(if failed > 0 {
             2
         } else if totals.unrepaired > 0 && batch_quarantine.is_none() {
@@ -9955,21 +9872,22 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     }
     let path = &files[0];
     if in_place {
-        let done = jsonl_fix_in_place(path, backup, force, quarantine_path, options)?;
+        let done = jsonl_fix_in_place(path, backup, force, quarantine_path, ledger_path, options)?;
         if json() {
-            writeln!(
-                out,
-                "{}",
-                crate::json_findings::jsonl_fix_record(
-                    path,
-                    "in-place",
-                    done.changed,
-                    &done.report,
-                    quarantine_path
-                )
-            )?;
+            let rec = crate::json_findings::jsonl_fix_record(
+                path,
+                "in-place",
+                done.changed,
+                &done.report,
+                quarantine_path,
+            );
+            let rec = crate::json_findings::with_fix_journal(rec, ledger_path, done.changed);
+            writeln!(out, "{}", rec)?;
         } else {
             jsonl_fix_say(err, &done.report, "", None, quarantine_path)?;
+            if let Some(journal) = ledger_path {
+                fix_journal_say(err, journal, u64::from(done.changed))?;
+            }
         }
         return Ok(if done.report.unrepaired > 0 && quarantine_path.is_none() {
             1
@@ -10038,12 +9956,6 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     })
 }
 
-/// What repairing one CSV file in place did: its report and whether the file's bytes changed.
-struct CsvFixed {
-    report: crate::csv_fix::FixReport,
-    changed: bool,
-}
-
 fn csv_fix_say(
     err: &mut dyn Write,
     r: &crate::csv_fix::FixReport,
@@ -10091,17 +10003,18 @@ fn csv_fix_say(
     Ok(())
 }
 
+fn csv_fix_overrides(a: &Args) -> Result<crate::repair_workshop::CsvOverrides, String> {
+    crate::repair_workshop::CsvOverrides::parse(
+        a.opt(&["--skip"]),
+        a.opt(&["--quote"]),
+        a.opt(&["--delimiter"]),
+        header_override(a),
+    )
+}
+
 fn csv_fix_table(buf: &TextBuf, path: &Path, a: &Args) -> Res<csv::TableGuess> {
-    let here = display_path(path);
-    let mut g = table_of(buf, &here, a)?;
-    if let Some(d) = a.opt(&["--delimiter"]) {
-        g.dialect.delim = match d {
-            "tab" | "\\t" | "\t" => b'\t',
-            d if d.len() == 1 => d.as_bytes()[0],
-            d => return fail(format!("the delimiter is one character or tab, not {d}")),
-        };
-    }
-    Ok(g)
+    let overrides = csv_fix_overrides(a).map_err(Fail)?;
+    crate::repair_workshop::infer_table(buf, &display_path(path), &overrides).map_err(Fail)
 }
 
 fn csv_fix_in_place(
@@ -10110,123 +10023,26 @@ fn csv_fix_in_place(
     backup: bool,
     force: bool,
     quarantine: Option<&Path>,
-) -> Res<CsvFixed> {
-    if crate::decompress::detect(path).is_some() {
-        return fail(format!(
-            "{}: a compressed file cannot be rewritten in place; give -o OUT",
-            display_path(path)
-        ));
-    }
-    if let Some(m) = read_only_guard(path, force) {
-        return fail(m);
-    }
-    let (buf, _) = open(path)?;
-    let g = csv_fix_table(&buf, path, a)?;
-    let q_target = quarantine;
-    if let Some(q) = q_target {
-        if let Some(m) = quarantine_guard(q, force) {
-            return fail(m);
-        }
-    }
-    let was = Witness::at(path);
-    let temp = crate::save::temp_path_for(path);
-    let q_temp = q_target.map(crate::save::temp_path_for);
-    let written = (|| -> Res<crate::csv_fix::FixReport> {
-        let mut w = repair_temp(&temp, path)?;
-        let mut qw = match (q_target, q_temp.as_deref()) {
-            (Some(q), Some(qt)) => Some(quarantine_temp(qt, q)?),
-            _ => None,
-        };
-        let r = match qw.as_mut() {
-            Some(qw) => crate::csv_fix::fix_to_with_quarantine(
-                &buf,
-                g.dialect,
-                g.header,
-                &mut w,
-                qw,
-                &CancelToken::new(),
-                None,
-            )
-            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-            .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?,
-            None => {
-                crate::csv_fix::fix_to(&buf, g.dialect, g.header, &mut w, &CancelToken::new(), None)
-                    .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-                    .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?
-            }
-        };
-        w.flush()
-            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-        w.inner()
-            .get_ref()
-            .sync_all()
-            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-        if let (Some(q), Some(qw)) = (q_target, qw) {
-            let mut done = qw.finish()?;
-            done.flush()
-                .map_err(|e| Fail(format!("{}: {e}", display_path(q))))?;
-            done.inner()
-                .get_ref()
-                .sync_all()
-                .map_err(|e| Fail(format!("{}: {e}", display_path(q))))?;
-        }
-        Ok(r)
-    })();
-    let r = match written {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = std::fs::remove_file(&temp);
-            if let Some(qt) = &q_temp {
-                let _ = std::fs::remove_file(qt);
-            }
-            return Err(e);
-        }
-    };
-    drop(buf);
-    let changed = r.repaired > 0 || (q_target.is_some() && r.unrepaired > 0);
-    if changed || q_target.is_some() {
-        if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
-            let _ = std::fs::remove_file(&temp);
-            if let Some(qt) = &q_temp {
-                let _ = std::fs::remove_file(qt);
-            }
-            return fail(in_place_words(stale, path));
-        }
-    }
-    if changed {
-        if let (Some(q), Some(qt)) = (q_target, &q_temp) {
-            crate::save::finalize(qt, q, false).map_err(Fail)?;
-        }
-        crate::save::finalize(&temp, path, backup).map_err(Fail)?;
-    } else {
-        let _ = std::fs::remove_file(&temp);
-        if let (Some(q), Some(qt)) = (q_target, &q_temp) {
-            crate::save::finalize(qt, q, false).map_err(Fail)?;
-        }
-    }
-    Ok(CsvFixed { report: r, changed })
-}
-
-fn csv_fix_preview(path: &Path, a: &Args, batch: bool) -> Res<crate::csv_fix::FixReport> {
-    if batch && crate::decompress::detect(path).is_some() {
-        return fail(format!(
-            "{}: a compressed file cannot be rewritten in place; give -o OUT",
-            display_path(path)
-        ));
-    }
-    let (buf, _) = open(path)?;
-    let g = csv_fix_table(&buf, path, a)?;
-    let r = crate::csv_fix::fix_to(
-        &buf,
-        g.dialect,
-        g.header,
-        &mut io::sink(),
+    journal: Option<&Path>,
+) -> Res<crate::repair_workshop::CsvOutcome> {
+    let overrides = csv_fix_overrides(a).map_err(Fail)?;
+    crate::repair_workshop::csv_in_place(
+        path,
+        &overrides,
+        backup,
+        force,
+        quarantine,
+        journal,
         &CancelToken::new(),
         None,
     )
-    .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-    .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?;
-    Ok(r)
+    .map_err(Fail)
+}
+
+fn csv_fix_preview(path: &Path, a: &Args, batch: bool) -> Res<crate::csv_fix::FixReport> {
+    let overrides = csv_fix_overrides(a).map_err(Fail)?;
+    crate::repair_workshop::csv_preview(path, &overrides, batch, &CancelToken::new(), None)
+        .map_err(Fail)
 }
 
 fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
@@ -10252,8 +10068,21 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             "--delimiter",
             "--quarantine",
             "--quarantine-dir",
+            "--ledger",
+            "--revert",
         ],
     )?;
+    if let Some(journal) = fix_revert_option(&a) {
+        if let Some(clash) = revert_option_clash(&a) {
+            return fail(format!(
+                "--revert restores the journal's files and takes no {clash}; \
+                 give --revert JOURNAL with only --dry-run or --json"
+            ));
+        }
+        return revert_fix_journal(Path::new(journal), a.flag(&["--dry-run"]), out, err);
+    }
+    let ledger = a.opt(&["--ledger"]);
+    let ledger_path = ledger.map(Path::new);
     let output = a.opt(&["-o", "--output"]);
     let recursive = a.opt(&["-r", "--recursive"]);
     let names = a.opt(&["--names"]);
@@ -10265,6 +10094,9 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     }
     let flag_in_place = a.flag(&["--in-place"]);
     let dry_run = a.flag(&["--dry-run"]);
+    if ledger.is_some() && !flag_in_place {
+        return fail("--ledger records in-place repairs: add --in-place");
+    }
     if flag_in_place && output.is_some() {
         return fail("--in-place and -o OUT cannot be used together");
     }
@@ -10276,6 +10108,19 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
         if let Ok(root) = std::fs::canonicalize(qd) {
             files.retain(|f| !std::fs::canonicalize(f).is_ok_and(|p| p.starts_with(&root)));
         }
+    }
+    if let Some(journal) = ledger_path {
+        if recursive.is_none()
+            && files
+                .iter()
+                .any(|f| crate::repair_workshop::same_path(f, journal))
+        {
+            return fail(format!(
+                "{}: the journal is one of the files being repaired",
+                display_path(journal)
+            ));
+        }
+        files.retain(|f| !crate::repair_workshop::same_path(f, journal));
     }
     if files.is_empty() {
         return fail(match recursive {
@@ -10330,7 +10175,7 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                 ));
             }
         }
-        if let Some(m) = quarantine_guard(q, force && in_place) {
+        if let Some(m) = crate::repair_workshop::quarantine_guard(q, force && in_place) {
             return fail(m);
         }
     }
@@ -10345,7 +10190,8 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                 );
             }
             let dir = PathBuf::from(dir_s);
-            let paths = batch_quarantine_paths(&files, &dir)?;
+            let paths =
+                crate::repair_workshop::batch_quarantine_paths(&files, &dir).map_err(Fail)?;
             std::fs::create_dir_all(&dir)
                 .map_err(|e| Fail(format!("{}: {e}", display_path(&dir))))?;
             Some((dir, paths))
@@ -10364,12 +10210,12 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                 .as_ref()
                 .map(|(_, paths)| paths[i].as_path());
             let outcome = if dry_run {
-                csv_fix_preview(path, &a, true).map(|report| CsvFixed {
+                csv_fix_preview(path, &a, true).map(|report| crate::repair_workshop::CsvOutcome {
                     changed: report.repaired > 0,
                     report,
                 })
             } else {
-                csv_fix_in_place(path, &a, backup, force, q)
+                csv_fix_in_place(path, &a, backup, force, q, ledger_path)
             };
             match outcome {
                 Ok(done) => {
@@ -10381,17 +10227,16 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                     }
                     if json() {
                         let mode = if dry_run { "preview" } else { "in-place" };
-                        writeln!(
-                            out,
-                            "{}",
-                            crate::json_findings::csv_fix_record(
-                                path,
-                                mode,
-                                done.changed,
-                                &done.report,
-                                q
-                            )
-                        )?;
+                        let rec = crate::json_findings::csv_fix_record(
+                            path,
+                            mode,
+                            done.changed,
+                            &done.report,
+                            q,
+                        );
+                        let rec =
+                            crate::json_findings::with_fix_journal(rec, ledger_path, done.changed);
+                        writeln!(out, "{}", rec)?;
                     } else if done.changed || !done.report.problems.is_empty() {
                         let name = display_path(path);
                         csv_fix_say(err, &done.report, "  ", Some(&name), q)?;
@@ -10403,19 +10248,18 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                 }
             }
         }
+        let recorded = if ledger_path.is_some() { changed } else { 0 };
         if json() {
-            writeln!(
-                out,
-                "{}",
-                crate::json_findings::csv_fix_total_record(
-                    files.len(),
-                    changed,
-                    unchanged,
-                    skipped,
-                    failed,
-                    &totals
-                )
-            )?;
+            let rec = crate::json_findings::csv_fix_total_record(
+                files.len(),
+                changed,
+                unchanged,
+                skipped,
+                failed,
+                &totals,
+            );
+            let rec = crate::json_findings::with_fix_journal_total(rec, ledger_path, recorded);
+            writeln!(out, "{}", rec)?;
         }
         writeln!(
             err,
@@ -10440,6 +10284,9 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                 display_path(dir)
             )?;
         }
+        if let Some(journal) = ledger_path {
+            fix_journal_say(err, journal, recorded)?;
+        }
         return Ok(if failed > 0 {
             2
         } else if totals.unrepaired > 0 && batch_quarantine.is_none() {
@@ -10453,21 +10300,22 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     }
     let path = &files[0];
     if in_place {
-        let done = csv_fix_in_place(path, &a, backup, force, quarantine_path)?;
+        let done = csv_fix_in_place(path, &a, backup, force, quarantine_path, ledger_path)?;
         if json() {
-            writeln!(
-                out,
-                "{}",
-                crate::json_findings::csv_fix_record(
-                    path,
-                    "in-place",
-                    done.changed,
-                    &done.report,
-                    quarantine_path
-                )
-            )?;
+            let rec = crate::json_findings::csv_fix_record(
+                path,
+                "in-place",
+                done.changed,
+                &done.report,
+                quarantine_path,
+            );
+            let rec = crate::json_findings::with_fix_journal(rec, ledger_path, done.changed);
+            writeln!(out, "{}", rec)?;
         } else {
             csv_fix_say(err, &done.report, "", None, quarantine_path)?;
+            if let Some(journal) = ledger_path {
+                fix_journal_say(err, journal, u64::from(done.changed))?;
+            }
         }
         return Ok(if done.report.unrepaired > 0 && quarantine_path.is_none() {
             1
@@ -12217,133 +12065,13 @@ fn file_list(
     except: Option<&str>,
     err: &mut dyn Write,
 ) -> Res<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    let mut held = std::collections::HashSet::new();
-    for one in expand_inputs(
-        positionals,
-        dir,
-        names,
-        except,
-        crate::find_files::MAX_FILES,
-        err,
-    )? {
-        let path = Path::new(&one);
-        let same = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        if held.insert(same) {
-            out.push(path.to_path_buf());
-        }
-    }
-    Ok(out)
+    crate::repair_workshop::select_files(positionals, dir, names, except, err).map_err(Fail)
 }
 
-/// The files a name pattern reaches, folder by folder: `*` and `?` match within one name the way the
-/// side bar's filter does, and `**` stands for any number of folders, hidden ones excepted as a folder
-/// listing excepts them. A campaign kept a folder per round is named by `rounds/*/*.jsonl` and a tree
-/// of corpora by `data/**/rec.jsonl`, which is more than a shell on Windows promises, and the `*` of a
-/// folder used to be left as a literal name that no file carried. A name with no folder in front of it
-/// reaches the files beside the command and comes back without the `./` the listing had to start from.
+/// The files a name pattern reaches, folder by folder; see `repair_workshop::expand_pattern`.
+#[cfg(test)]
 fn expand_pattern(path: &Path, cancel: &CancelToken, max: usize) -> io::Result<Vec<PathBuf>> {
-    let parts: Vec<String> = path
-        .iter()
-        .map(|c| c.to_string_lossy().into_owned())
-        .collect();
-    let mut base = PathBuf::new();
-    let mut rest = parts.as_slice();
-    while let Some((head, tail)) = rest.split_first() {
-        if head.contains(['*', '?']) {
-            break;
-        }
-        base.push(head);
-        rest = tail;
-    }
-    // The folder the pattern stands in has to be there: a name whose folder is missing is a mistake
-    // worth hearing in the words the operating system uses, while a folder the pattern *reaches* but
-    // cannot read is only a folder with nothing to give.
-    let here = if base.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        &base
-    };
-    std::fs::read_dir(here)?;
-    let mut out = Vec::new();
-    walk(&mut out, here, rest, cancel, max);
-    // The listing of the folder a bare pattern stands in has to start somewhere, and that starting
-    // point is not part of any name: `L*.jsonl` gives `L1.jsonl`, the way the command was typed, so
-    // the same file reached by two spellings is one file rather than two.
-    for f in &mut out {
-        let cut = f.strip_prefix(".").ok().map(PathBuf::from);
-        if let Some(one) = cut {
-            *f = one;
-        }
-    }
-    out.sort();
-    out.dedup();
-    Ok(out)
-}
-
-/// The files under `dir` the remaining parts of a pattern name, with `**` taken as this folder and
-/// every folder below it that is not hidden. `max` is how many names the whole walk may carry,
-/// which is what its caller has to know in order to say when the answer came back short.
-fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelToken, max: usize) {
-    if cancel.is_cancelled() || out.len() >= max {
-        return;
-    }
-    let Some((head, rest)) = parts.split_first() else {
-        // Nothing left but what `**` asked for: every file below here, as a folder listing shows them.
-        let left = max - out.len();
-        if let Ok(mut under) = crate::find_files::list_files_upto(dir, &[], &[], true, cancel, left)
-        {
-            out.append(&mut under.files);
-        }
-        return;
-    };
-    if head == "**" {
-        walk(out, dir, rest, cancel, max);
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for e in entries.flatten() {
-            let Ok(t) = e.file_type() else { continue };
-            if t.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
-                walk(out, &e.path(), parts, cancel, max);
-            }
-        }
-        return;
-    }
-    let last = rest.is_empty();
-    if !head.contains(['*', '?']) {
-        // A folder named outright is entered even when it is hidden, because the pattern asked for it
-        // by name rather than reaching past it.
-        let next = dir.join(head);
-        if last {
-            if next.is_file() && out.len() < max {
-                out.push(next);
-            }
-        } else {
-            walk(out, &next, rest, cancel, max);
-        }
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let Ok(t) = e.file_type() else { continue };
-        let name = e.file_name().to_string_lossy().into_owned();
-        if !crate::find_files::wildcard(head, &name) {
-            continue;
-        }
-        let next = e.path();
-        if last {
-            if t.is_file() && out.len() < max {
-                out.push(next);
-            }
-        } else if t.is_dir() && (head.starts_with('.') || !name.starts_with('.')) {
-            // A folder whose name begins with a dot is not one `*` reaches, which is what a shell and
-            // the side bar's listing both do; `.*` or the folder's own name is how a person asks.
-            walk(out, &next, rest, cancel, max);
-        }
-    }
+    crate::repair_workshop::expand_pattern(path, cancel, max)
 }
 
 /// The files of `positionals` (with `*` and `?` expanded, as Windows shells do not, and reaching into
@@ -12366,55 +12094,7 @@ fn expand_inputs(
     max: usize,
     err: &mut dyn Write,
 ) -> Res<Vec<String>> {
-    let cancel = CancelToken::new();
-    let mut out = Vec::new();
-    for p in positionals {
-        let path = Path::new(p);
-        let named = path
-            .iter()
-            .any(|c| c.to_string_lossy().chars().any(|ch| ch == '*' || ch == '?'));
-        if named && !path.exists() {
-            let mut found =
-                expand_pattern(path, &cancel, max).map_err(|e| Fail(format!("{p}: {e}")))?;
-            if found.is_empty() {
-                return fail(format!("no files match {p}"));
-            }
-            // The pattern reached as many names as the walk may carry, so the run works on a part
-            // of the folder while looking as though it named the whole of it.
-            if found.len() >= max {
-                let _ = writeln!(
-                    err,
-                    "{p}: only the first {max} file names are taken, more may be left out"
-                );
-            }
-            found.sort();
-            out.extend(found.into_iter().map(|f| f.to_string_lossy().into_owned()));
-        } else {
-            out.push(p.clone());
-        }
-    }
-    if let Some(d) = dir {
-        let pats = names.map(crate::find_files::patterns).unwrap_or_default();
-        let skip = except.map(crate::find_files::patterns).unwrap_or_default();
-        let found =
-            crate::find_files::list_files_upto(Path::new(d), &pats, &skip, true, &cancel, max)
-                .map_err(|e| Fail(format!("{d}: {e}")))?;
-        for (p, taken) in skip.iter().zip(&found.excluded) {
-            if *taken == 0 {
-                let _ = writeln!(err, "--except '{p}' took nothing away in {d}");
-            }
-        }
-        if found.capped {
-            let _ = writeln!(
-                err,
-                "{d}: only the first {max} file names are taken, more may be left out"
-            );
-        }
-        let mut found = found.files;
-        found.sort();
-        out.extend(found.into_iter().map(|f| f.to_string_lossy().into_owned()));
-    }
-    Ok(out)
+    crate::repair_workshop::expand_inputs(positionals, dir, names, except, max, err).map_err(Fail)
 }
 
 /// `filter`, `count`, `levels` and `grep` over several files (or a folder): each file's
@@ -17948,6 +17628,667 @@ mod tests {
             assert!(!bad.exists(), "{args:?}");
             assert!(!clean.exists(), "{args:?}");
         }
+    }
+
+    struct FixJournalFixture {
+        root: tempfile::TempDir,
+        data: PathBuf,
+        journal: PathBuf,
+        jsonl: PathBuf,
+        csv: PathBuf,
+    }
+
+    fn mixed_fix_journal() -> FixJournalFixture {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let jsonl = data.join("dirty.jsonl");
+        let csv = data.join("dirty.csv");
+        std::fs::write(&jsonl, b"{'a': 1}\n").unwrap();
+        std::fs::write(&csv, b"id,name\n1,b\"ob\n").unwrap();
+        let journal = root.path().join("fix.jsonl");
+        let scan = crate::repair_workshop::ScanOptions {
+            recursive: true,
+            journal: Some(journal.clone()),
+            ..Default::default()
+        };
+        let found = crate::repair_workshop::discover(std::slice::from_ref(&data), &scan).unwrap();
+        let options = crate::repair_workshop::WorkshopOptions {
+            journal: Some(journal.clone()),
+            ..Default::default()
+        };
+        let report =
+            crate::repair_workshop::apply_workshop(&found, &options, &CancelToken::new(), None)
+                .unwrap();
+        assert_eq!(report.totals().changed, 2);
+        assert_eq!(std::fs::read(&jsonl).unwrap(), b"{\"a\": 1}\n");
+        assert_eq!(std::fs::read(&csv).unwrap(), b"id,name\n1,\"b\"\"ob\"\n");
+        FixJournalFixture {
+            root,
+            data,
+            journal,
+            jsonl,
+            csv,
+        }
+    }
+
+    #[test]
+    fn fix_commands_share_the_ledger_and_revert_option_rules() {
+        let fixture = mixed_fix_journal();
+        let dirty = fixture.jsonl.to_string_lossy().into_owned();
+        let data = fixture.data.to_string_lossy().into_owned();
+        let journal = fixture.journal.to_string_lossy().into_owned();
+        let led = fixture.root.path().join("led.jsonl");
+        let led_s = led.to_string_lossy().into_owned();
+        let out = fixture.root.path().join("copy.jsonl");
+        let out_s = out.to_string_lossy().into_owned();
+        let bad = fixture.root.path().join("bad.jsonl");
+        let bad_s = bad.to_string_lossy().into_owned();
+        let qdir = fixture.root.path().join("q");
+        let qdir_s = qdir.to_string_lossy().into_owned();
+        let jsonl_before = std::fs::read(&fixture.jsonl).unwrap();
+        let csv_before = std::fs::read(&fixture.csv).unwrap();
+        let journal_before = std::fs::read(&fixture.journal).unwrap();
+
+        for cmd in ["jsonl-fix", "csv-fix"] {
+            for args in [
+                vec![cmd, &dirty, "--ledger", &led_s],
+                vec![cmd, "-r", &data, "--ledger", &led_s],
+            ] {
+                let (code, _, err) = run_args(&args);
+                assert_eq!(code, 2, "{args:?}: {err}");
+                assert!(
+                    err.contains("--ledger") && err.contains("--in-place"),
+                    "{args:?}: {err}"
+                );
+                assert!(!led.exists(), "{args:?}");
+            }
+            let mut rejected: Vec<Vec<&str>> = vec![
+                vec![cmd, "--revert", &journal, &dirty],
+                vec![cmd, "--revert", &journal, "--in-place"],
+                vec![cmd, "--revert", &journal, "--bak"],
+                vec![cmd, "--revert", &journal, "--force"],
+                vec![cmd, "--revert", &journal, "-o", &out_s],
+                vec![cmd, "--revert", &journal, "-r", &data],
+                vec![cmd, "--revert", &journal, "--names", "*.jsonl"],
+                vec![cmd, "--revert", &journal, "--except", "skip*"],
+                vec![cmd, "--revert", &journal, "--quarantine", &bad_s],
+                vec![cmd, "--revert", &journal, "--quarantine-dir", &qdir_s],
+                vec![cmd, "--revert", &journal, "--ledger", &led_s],
+            ];
+            if cmd == "jsonl-fix" {
+                rejected.push(vec![cmd, "--revert", &journal, "--unwrap"]);
+            } else {
+                rejected.extend([
+                    vec![cmd, "--revert", &journal, "--no-header"],
+                    vec![cmd, "--revert", &journal, "--header"],
+                    vec![cmd, "--revert", &journal, "--skip", "1"],
+                    vec![cmd, "--revert", &journal, "--quote", "'"],
+                    vec![cmd, "--revert", &journal, "--delimiter", ";"],
+                ]);
+            }
+            for args in rejected {
+                let (code, out_s, err) = run_args(&args);
+                assert_eq!((code, out_s.as_str()), (2, ""), "{args:?}: {err}");
+                assert!(
+                    err.contains("--revert") || err.contains("revert"),
+                    "{args:?}: {err}"
+                );
+                assert_eq!(
+                    std::fs::read(&fixture.jsonl).unwrap(),
+                    jsonl_before,
+                    "{args:?}"
+                );
+                assert_eq!(std::fs::read(&fixture.csv).unwrap(), csv_before, "{args:?}");
+                assert_eq!(
+                    std::fs::read(&fixture.journal).unwrap(),
+                    journal_before,
+                    "{args:?}"
+                );
+                assert!(!out.exists() && !bad.exists() && !qdir.exists(), "{args:?}");
+            }
+            for args in [
+                vec![cmd, &dirty, "--ledger", &led_s, "--dry-run"],
+                vec![cmd, "--revert", &journal, "--dry-run", "--in-place"],
+            ] {
+                let (code, _, _) = run_args(&args);
+                assert_eq!(code, 2, "{args:?}");
+            }
+            let (code, stdout, stderr) = run_args(&[cmd, "--revert", &journal, "--dry-run"]);
+            assert_eq!(code, 0, "{cmd}: {stderr}");
+            assert!(stdout.contains("data/dirty.jsonl"), "{cmd}: {stdout}");
+            assert!(stdout.contains("data/dirty.csv"), "{cmd}: {stdout}");
+            assert_eq!(std::fs::read(&fixture.jsonl).unwrap(), jsonl_before);
+            assert_eq!(std::fs::read(&fixture.csv).unwrap(), csv_before);
+            assert_eq!(std::fs::read(&fixture.journal).unwrap(), journal_before);
+            assert!(!out.exists() && !bad.exists() && !qdir.exists());
+            let (code, help, err) = run_args(&[cmd, "--help"]);
+            assert_eq!((code, err.as_str()), (0, ""), "{cmd}");
+            assert!(help.contains("--ledger"), "{cmd}: {help}");
+            assert!(help.contains("--revert"), "{cmd}: {help}");
+        }
+    }
+
+    struct CliMixedJournal {
+        _root: tempfile::TempDir,
+        data: PathBuf,
+        jsonl: PathBuf,
+        csv: PathBuf,
+        journal: PathBuf,
+    }
+
+    fn cli_mixed_ledger() -> CliMixedJournal {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let jsonl = data.join("dirty.jsonl");
+        let csv = data.join("dirty.csv");
+        std::fs::write(&jsonl, b"{'a': 1}\n").unwrap();
+        std::fs::write(&csv, b"id,name\n1,b\"ob\n").unwrap();
+        let journal = root.path().join("fix.jsonl");
+        let journal_s = journal.to_string_lossy().into_owned();
+        let jsonl_s = jsonl.to_string_lossy().into_owned();
+        let csv_s = csv.to_string_lossy().into_owned();
+        for (cmd, path) in [("jsonl-fix", &jsonl_s), ("csv-fix", &csv_s)] {
+            let (code, out, err) = run_args(&[cmd, path, "--in-place", "--ledger", &journal_s]);
+            assert_eq!((code, out.as_str()), (0, ""), "{cmd}: {err}");
+            assert!(
+                err.contains(&format!(
+                    "journal: {} (1 entry)",
+                    display_path(Path::new(&journal_s))
+                )),
+                "{cmd}: {err}"
+            );
+        }
+        assert_eq!(std::fs::read(&jsonl).unwrap(), b"{\"a\": 1}\n");
+        assert_eq!(std::fs::read(&csv).unwrap(), b"id,name\n1,\"b\"\"ob\"\n");
+        let loaded = crate::fix_journal::load(&journal).unwrap();
+        assert_eq!(loaded.fix_count(), 2, "{}", journal.display());
+        let formats: Vec<crate::fix_journal::Format> = loaded
+            .records
+            .iter()
+            .map(|r| match r {
+                crate::fix_journal::LoadedRecord::Fix(fix) => fix.entry.format,
+                _ => panic!("unexpected undo record"),
+            })
+            .collect();
+        assert_eq!(
+            formats,
+            vec![
+                crate::fix_journal::Format::Jsonl,
+                crate::fix_journal::Format::Csv
+            ]
+        );
+        CliMixedJournal {
+            _root: root,
+            data,
+            jsonl,
+            csv,
+            journal,
+        }
+    }
+
+    #[test]
+    fn fix_batch_ledger_records_each_changed_file_and_summary() {
+        for (cmd, ext, dirty, fixed) in [
+            (
+                "jsonl-fix",
+                "jsonl",
+                b"{'a': 1}\n".as_slice(),
+                b"{\"a\": 1}\n".as_slice(),
+            ),
+            (
+                "csv-fix",
+                "csv",
+                b"id,name\n1,b\"ob\n".as_slice(),
+                b"id,name\n1,\"b\"\"ob\"\n".as_slice(),
+            ),
+        ] {
+            for as_json in [false, true] {
+                let d = tempfile::tempdir().unwrap();
+                let data = d.path().join("data");
+                std::fs::create_dir_all(&data).unwrap();
+                let a = data.join(format!("a.{ext}"));
+                let b = data.join(format!("b.{ext}"));
+                std::fs::write(&a, dirty).unwrap();
+                std::fs::write(&b, dirty).unwrap();
+                let journal = d.path().join("fix.jsonl");
+                let data_s = data.to_string_lossy().into_owned();
+                let journal_s = journal.to_string_lossy().into_owned();
+                let mut args = vec![cmd, "-r", &data_s, "--in-place", "--ledger", &journal_s];
+                if as_json {
+                    args.push("--json");
+                }
+                let (code, out, err) = run_args(&args);
+                assert_eq!(code, 0, "{cmd} json={as_json}: {err}");
+                assert_eq!(std::fs::read(&a).unwrap(), fixed, "{cmd}");
+                assert_eq!(std::fs::read(&b).unwrap(), fixed, "{cmd}");
+                assert!(
+                    err.contains("files: 2 (changed 2, unchanged 0, skipped 0, failed 0)"),
+                    "{cmd}: {err}"
+                );
+                assert!(
+                    err.contains(&format!(
+                        "journal: {} (2 entries)",
+                        display_path(Path::new(&journal_s))
+                    )),
+                    "{cmd}: {err}"
+                );
+                let loaded = crate::fix_journal::load(&journal).unwrap();
+                assert_eq!(loaded.fix_count(), 2, "{cmd}");
+                let expected_format = if cmd == "jsonl-fix" {
+                    crate::fix_journal::Format::Jsonl
+                } else {
+                    crate::fix_journal::Format::Csv
+                };
+                let mut files = Vec::new();
+                for record in &loaded.records {
+                    let crate::fix_journal::LoadedRecord::Fix(fix) = record else {
+                        panic!("unexpected undo record");
+                    };
+                    assert_eq!(fix.entry.format, expected_format, "{cmd}");
+                    assert_eq!(
+                        crate::fix_journal::digest_bytes(dirty),
+                        fix.entry.before,
+                        "{cmd}"
+                    );
+                    assert_eq!(
+                        crate::fix_journal::digest_bytes(fixed),
+                        fix.entry.after,
+                        "{cmd}"
+                    );
+                    files.push(fix.entry.file.clone());
+                }
+                files.sort();
+                assert_eq!(
+                    files,
+                    vec![format!("data/a.{ext}"), format!("data/b.{ext}")],
+                    "{cmd}"
+                );
+                if as_json {
+                    let recs: Vec<serde_json::Value> = out
+                        .lines()
+                        .map(|l| serde_json::from_str(l).unwrap())
+                        .collect();
+                    assert_eq!(recs.len(), 3, "{cmd}: {out}");
+                    for rec in &recs[..2] {
+                        assert_eq!(rec["mode"], "in-place", "{cmd}: {out}");
+                        assert_eq!(rec["changed"], true, "{cmd}: {out}");
+                        assert_eq!(
+                            rec["journal"],
+                            display_path(Path::new(&journal_s)),
+                            "{cmd}: {out}"
+                        );
+                        assert_eq!(rec["recorded"], true, "{cmd}: {out}");
+                    }
+                    let total = &recs[2];
+                    assert_eq!(total["status"], "total", "{cmd}: {out}");
+                    assert_eq!(total["files"], 2, "{cmd}: {out}");
+                    assert_eq!(total["changed"], 2, "{cmd}: {out}");
+                    assert_eq!(total["recorded"], 2, "{cmd}: {out}");
+                    assert_eq!(
+                        total["journal"],
+                        display_path(Path::new(&journal_s)),
+                        "{cmd}: {out}"
+                    );
+                } else {
+                    assert_eq!(out, "", "{cmd}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fix_batch_ledger_skips_the_journal_inside_the_scanned_folder() {
+        for (cmd, ext, dirty) in [
+            ("jsonl-fix", "jsonl", b"{'a': 1}\n".as_slice()),
+            ("csv-fix", "csv", b"id,name\n1,b\"ob\n".as_slice()),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let data = d.path().join("data");
+            std::fs::create_dir_all(&data).unwrap();
+            let first = data.join(format!("a.{ext}"));
+            std::fs::write(&first, dirty).unwrap();
+            let journal = data.join("fix.jsonl");
+            let first_s = first.to_string_lossy().into_owned();
+            let data_s = data.to_string_lossy().into_owned();
+            let journal_s = journal.to_string_lossy().into_owned();
+            let (code, out, err) = run_args(&[cmd, &first_s, "--in-place", "--ledger", &journal_s]);
+            assert_eq!((code, out.as_str()), (0, ""), "{cmd}: {err}");
+            let second = data.join(format!("b.{ext}"));
+            std::fs::write(&second, dirty).unwrap();
+            let (code, out, err) = run_args(&[
+                cmd,
+                "-r",
+                &data_s,
+                "--in-place",
+                "--ledger",
+                &journal_s,
+                "--json",
+            ]);
+            assert_eq!(code, 0, "{cmd}: {err}");
+            let recs: Vec<serde_json::Value> = out
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            assert_eq!(recs.len(), 3, "{cmd}: {out}");
+            let total = &recs[2];
+            assert_eq!(total["files"], 2, "{cmd}: {out}");
+            assert_eq!(total["changed"], 1, "{cmd}: {out}");
+            assert_eq!(total["recorded"], 1, "{cmd}: {out}");
+            assert_eq!(
+                total["journal"],
+                display_path(Path::new(&journal_s)),
+                "{cmd}: {out}"
+            );
+            let loaded = crate::fix_journal::load(&journal).unwrap();
+            assert_eq!(loaded.fix_count(), 2, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn fix_single_ledger_json_names_journal_and_recorded_file() {
+        for (cmd, name, dirty, fixed) in [
+            (
+                "jsonl-fix",
+                "dirty.jsonl",
+                b"{'a': 1}\n".as_slice(),
+                b"{\"a\": 1}\n".as_slice(),
+            ),
+            (
+                "csv-fix",
+                "dirty.csv",
+                b"id,name\n1,b\"ob\n".as_slice(),
+                b"id,name\n1,\"b\"\"ob\"\n".as_slice(),
+            ),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let target = d.path().join(name);
+            std::fs::write(&target, dirty).unwrap();
+            let journal = d.path().join("fix.jsonl");
+            let target_s = target.to_string_lossy().into_owned();
+            let journal_s = journal.to_string_lossy().into_owned();
+            let (code, out, err) = run_args(&[
+                cmd,
+                &target_s,
+                "--in-place",
+                "--ledger",
+                &journal_s,
+                "--json",
+            ]);
+            assert_eq!((code, err.as_str()), (0, ""), "{cmd}: {out}");
+            let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(v["mode"], "in-place", "{cmd}: {out}");
+            assert_eq!(v["changed"], true, "{cmd}: {out}");
+            assert_eq!(v["recorded"], true, "{cmd}: {out}");
+            assert_eq!(
+                v["journal"],
+                display_path(Path::new(&journal_s)),
+                "{cmd}: {out}"
+            );
+            assert_eq!(std::fs::read(&target).unwrap(), fixed, "{cmd}");
+            let loaded = crate::fix_journal::load(&journal).unwrap();
+            assert_eq!(loaded.fix_count(), 1, "{cmd}");
+            let crate::fix_journal::LoadedRecord::Fix(fix) = &loaded.records[0] else {
+                panic!("unexpected undo record");
+            };
+            assert_eq!(fix.entry.file, name, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn fix_revert_restores_mixed_journal_through_either_command_and_is_idempotent() {
+        for cmd in ["jsonl-fix", "csv-fix"] {
+            let f = cli_mixed_ledger();
+            let journal_s = f.journal.to_string_lossy().into_owned();
+            let (code, out, err) = run_args(&[cmd, "--revert", &journal_s, "--json"]);
+            assert_eq!((code, err.as_str()), (0, ""), "{cmd}: {out}");
+            let recs: Vec<serde_json::Value> = out
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            assert_eq!(recs.len(), 3, "{cmd}: {out}");
+            assert_eq!(recs[0]["status"], "restored", "{cmd}: {out}");
+            assert_eq!(recs[0]["file"], "data/dirty.csv", "{cmd}: {out}");
+            assert_eq!(recs[0]["line"], 2, "{cmd}: {out}");
+            assert_eq!(recs[0]["ordinal"], 2, "{cmd}: {out}");
+            assert_eq!(recs[1]["status"], "restored", "{cmd}: {out}");
+            assert_eq!(recs[1]["file"], "data/dirty.jsonl", "{cmd}: {out}");
+            assert_eq!(recs[1]["line"], 1, "{cmd}: {out}");
+            assert_eq!(recs[1]["ordinal"], 1, "{cmd}: {out}");
+            assert_eq!(
+                recs[2],
+                serde_json::json!({
+                    "status": "total",
+                    "mode": "revert",
+                    "files": 2,
+                    "restored": 2,
+                    "refused": 0,
+                    "skipped": 0,
+                    "dry_run": false,
+                }),
+                "{cmd}: {out}"
+            );
+            assert_eq!(std::fs::read(&f.jsonl).unwrap(), b"{'a': 1}\n", "{cmd}");
+            assert_eq!(
+                std::fs::read(&f.csv).unwrap(),
+                b"id,name\n1,b\"ob\n",
+                "{cmd}"
+            );
+            let loaded = crate::fix_journal::load(&f.journal).unwrap();
+            assert_eq!(loaded.fix_count(), 2, "{cmd}");
+            assert_eq!(loaded.undone(), [1, 2].into_iter().collect(), "{cmd}");
+            let journal_after = std::fs::read(&f.journal).unwrap();
+            let (code, out, err) = run_args(&[cmd, "--revert", &journal_s, "--json"]);
+            assert_eq!((code, err.as_str()), (0, ""), "{cmd}: {out}");
+            let recs: Vec<serde_json::Value> = out
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            assert_eq!(recs.len(), 1, "{cmd}: {out}");
+            assert_eq!(
+                recs[0],
+                serde_json::json!({
+                    "status": "total",
+                    "mode": "revert",
+                    "files": 2,
+                    "restored": 0,
+                    "refused": 0,
+                    "skipped": 2,
+                    "dry_run": false,
+                }),
+                "{cmd}: {out}"
+            );
+            assert_eq!(
+                std::fs::read(&f.journal).unwrap(),
+                journal_after,
+                "{cmd}: second revert writes no undo record"
+            );
+            assert_eq!(std::fs::read(&f.jsonl).unwrap(), b"{'a': 1}\n", "{cmd}");
+            assert_eq!(
+                std::fs::read(&f.csv).unwrap(),
+                b"id,name\n1,b\"ob\n",
+                "{cmd}"
+            );
+
+            let human = cli_mixed_ledger();
+            let human_journal = human.journal.to_string_lossy().into_owned();
+            let (code, out, err) = run_args(&[cmd, "--revert", &human_journal]);
+            assert_eq!((code, err.as_str()), (0, ""), "{cmd}: {out}");
+            assert!(
+                out.contains("restored data/dirty.csv (line 2)"),
+                "{cmd}: {out}"
+            );
+            assert!(
+                out.contains("restored data/dirty.jsonl (line 1)"),
+                "{cmd}: {out}"
+            );
+            assert!(
+                out.ends_with("revert: 2 restored, 0 refused, 0 already undone\n"),
+                "{cmd}: {out}"
+            );
+            assert_eq!(
+                std::fs::read(human.data.join("dirty.jsonl")).unwrap(),
+                b"{'a': 1}\n",
+                "{cmd}"
+            );
+            assert_eq!(
+                std::fs::read(human.data.join("dirty.csv")).unwrap(),
+                b"id,name\n1,b\"ob\n",
+                "{cmd}"
+            );
+        }
+    }
+
+    #[test]
+    fn fix_revert_refuses_drifted_target_with_exit_code_two() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let target = data.join("a.jsonl");
+        std::fs::write(&target, b"{'a': 1}\n").unwrap();
+        let journal = d.path().join("fix.jsonl");
+        let target_s = target.to_string_lossy().into_owned();
+        let journal_s = journal.to_string_lossy().into_owned();
+        let (code, _, err) =
+            run_args(&["jsonl-fix", &target_s, "--in-place", "--ledger", &journal_s]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"{\"a\": 1}\n");
+        std::fs::write(&target, b"edited after repair\n").unwrap();
+        let journal_before = std::fs::read(&journal).unwrap();
+        for cmd in ["jsonl-fix", "csv-fix"] {
+            let (code, out, err) = run_args(&[cmd, "--revert", &journal_s]);
+            assert_eq!((code, err.as_str()), (2, ""), "{cmd}: {out}");
+            assert!(
+                out.contains("refused data/a.jsonl (line 1)"),
+                "{cmd}: {out}"
+            );
+            assert!(out.contains("match neither"), "{cmd}: {out}");
+            assert!(
+                out.ends_with("revert: 0 restored, 1 refused, 0 already undone\n"),
+                "{cmd}: {out}"
+            );
+            assert_eq!(
+                std::fs::read(&target).unwrap(),
+                b"edited after repair\n",
+                "{cmd}"
+            );
+            assert_eq!(std::fs::read(&journal).unwrap(), journal_before, "{cmd}");
+        }
+        let (code, out, err) = run_args(&["jsonl-fix", "--revert", &journal_s, "--json"]);
+        assert_eq!((code, err.as_str()), (2, ""), "{out}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 2, "{out}");
+        assert_eq!(recs[0]["status"], "refused", "{out}");
+        assert_eq!(recs[0]["file"], "data/a.jsonl", "{out}");
+        assert_eq!(recs[0]["line"], 1, "{out}");
+        assert_eq!(recs[0]["ordinal"], 1, "{out}");
+        assert!(
+            recs[0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("match neither"),
+            "{out}"
+        );
+        assert_eq!(
+            recs[1],
+            serde_json::json!({
+                "status": "total",
+                "mode": "revert",
+                "files": 1,
+                "restored": 0,
+                "refused": 1,
+                "skipped": 0,
+                "dry_run": false,
+            }),
+            "{out}"
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"edited after repair\n");
+        assert_eq!(std::fs::read(&journal).unwrap(), journal_before);
+    }
+
+    #[test]
+    fn fix_revert_rejects_malformed_and_absolute_path_journals() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let target = data.join("a.jsonl");
+        std::fs::write(&target, b"{'a': 1}\n").unwrap();
+        let journal = d.path().join("fix.jsonl");
+        let target_s = target.to_string_lossy().into_owned();
+        let journal_s = journal.to_string_lossy().into_owned();
+        let (code, _, err) =
+            run_args(&["jsonl-fix", &target_s, "--in-place", "--ledger", &journal_s]);
+        assert_eq!(code, 0, "{err}");
+        let valid = std::fs::read_to_string(&journal).unwrap();
+        let repaired = std::fs::read(&target).unwrap();
+        assert_eq!(repaired, b"{\"a\": 1}\n");
+
+        let malformed = d.path().join("malformed.jsonl");
+        std::fs::write(&malformed, format!("{valid}{{bad\n")).unwrap();
+        let malformed_before = std::fs::read(&malformed).unwrap();
+        let malformed_s = malformed.to_string_lossy().into_owned();
+        for cmd in ["jsonl-fix", "csv-fix"] {
+            let (code, out, err) = run_args(&[cmd, "--revert", &malformed_s]);
+            assert_eq!((code, out.as_str()), (2, ""), "{cmd}: {err}");
+            assert!(
+                err.contains("line 2") && err.contains("invalid JSON"),
+                "{cmd}: {err}"
+            );
+            assert_eq!(std::fs::read(&target).unwrap(), repaired, "{cmd}");
+            assert_eq!(
+                std::fs::read(&malformed).unwrap(),
+                malformed_before,
+                "{cmd}"
+            );
+        }
+
+        let mut entry: serde_json::Value = serde_json::from_str(valid.trim()).unwrap();
+        let absolute = std::fs::canonicalize(&target).unwrap();
+        entry["file"] = serde_json::json!(absolute.to_string_lossy());
+        let abs = d.path().join("absolute.jsonl");
+        std::fs::write(&abs, format!("{entry}\n")).unwrap();
+        let abs_before = std::fs::read(&abs).unwrap();
+        let abs_s = abs.to_string_lossy().into_owned();
+        for cmd in ["jsonl-fix", "csv-fix"] {
+            let (code, out, err) = run_args(&[cmd, "--revert", &abs_s]);
+            assert_eq!((code, out.as_str()), (2, ""), "{cmd}: {err}");
+            assert!(
+                err.contains("line 1") && err.contains("must be relative"),
+                "{cmd}: {err}"
+            );
+            assert_eq!(std::fs::read(&target).unwrap(), repaired, "{cmd}");
+            assert_eq!(std::fs::read(&abs).unwrap(), abs_before, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn fix_ledger_refuses_to_journal_over_its_own_target() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("dirty.jsonl");
+        let original: &[u8] = b"{'a': 1}\n";
+        std::fs::write(&target, original).unwrap();
+        let target_s = target.to_string_lossy().into_owned();
+        let (code, out, err) =
+            run_args(&["jsonl-fix", &target_s, "--in-place", "--ledger", &target_s]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("journal"), "{err}");
+        assert_eq!(std::fs::read(&target).unwrap(), original);
+        let dir = d.path().join("not-a-journal");
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["jsonl-fix", &target_s, "--in-place", "--ledger", &dir_s]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(std::fs::read(&target).unwrap(), original);
+        let mut entries: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        entries.sort();
+        assert_eq!(entries, vec!["dirty.jsonl", "not-a-journal"]);
     }
 
     #[test]

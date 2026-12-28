@@ -75,6 +75,8 @@ ureq = { version = "3.5", features = ["socks-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+# Exact before/after byte edits in the line-repair journal.
+base64 = "0.23"
 # The encrypted file for AI provider keys in portable mode (already built for TLS).
 ring = { version = "0.17", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz"] }

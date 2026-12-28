@@ -69,6 +69,7 @@ pub enum Cmd {
     CompareBackup,
     ApplyPatch,
     RepairRecords,
+    RepairWorkshop,
     VerifyFile,
     ReconcileCampaign,
     LedgerBrowser,
@@ -342,7 +343,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 197] = [
+    pub const ALL: [Cmd; 198] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -383,6 +384,7 @@ impl Cmd {
         Cmd::CompareBackup,
         Cmd::ApplyPatch,
         Cmd::RepairRecords,
+        Cmd::RepairWorkshop,
         Cmd::VerifyFile,
         Cmd::ReconcileCampaign,
         Cmd::LedgerBrowser,
@@ -625,6 +627,7 @@ impl Cmd {
             Cmd::CompareBackup => "Compare with the backup (.bak)",
             Cmd::ApplyPatch => "Apply patch…",
             Cmd::RepairRecords => "Repair records from a patch file…",
+            Cmd::RepairWorkshop => "JSON/CSV repair workshop…",
             Cmd::VerifyFile => "Verify file…",
             Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
             Cmd::LedgerBrowser => "Ledger browser…",
@@ -849,6 +852,7 @@ impl Cmd {
             | Cmd::WorkspaceDiff
             | Cmd::ApplyPatch
             | Cmd::RepairRecords
+            | Cmd::RepairWorkshop
             | Cmd::VerifyFile
             | Cmd::ReconcileCampaign
             | Cmd::LedgerBrowser
@@ -1497,6 +1501,7 @@ impl VerilumeApp {
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
+            Cmd::RepairWorkshop => self.open_repair_workshop(),
             Cmd::VerifyFile => self.verify_file(),
             Cmd::ReconcileCampaign => self.reconcile_campaign(),
             Cmd::LedgerBrowser => self.browse_ledgers(),
@@ -2404,6 +2409,7 @@ impl VerilumeApp {
                 group(&groups, ui, "Audit & Repair", |ui| {
                     for c in [
                         Cmd::RepairRecords,
+                        Cmd::RepairWorkshop,
                         Cmd::VerifyFile,
                         Cmd::ApplyPatch,
                         Cmd::ReconcileCampaign,

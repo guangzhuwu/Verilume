@@ -10,6 +10,40 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Batch line repair with an undo journal**: `verilume-cli jsonl-fix` and `csv-fix` now take
+  `--ledger FILE` with `--in-place` to append a portable line-fix journal entry for every changed
+  file before its target is replaced. Each entry stores the target path relative to the journal,
+  before and after SHA-256 digests and only the changed byte ranges, so a journal stays small for
+  large files, and a quarantine sidecar written with the repair carries its own path, byte count
+  and digest. `--revert JOURNAL` restores the recorded files in reverse order after checking each
+  target's digest, refuses a file changed since the repair, removes an unchanged sidecar, keeps a
+  modified one, and accepts only `--dry-run` (which writes nothing) and `--json`. Both formats can
+  share one journal, each restoration appends an undo record so a second revert reports entries as
+  already undone and exits 0, and a refused entry or an unreadable journal exits 2. USAGE.md and
+  FEATURES.md describe the journal, switches and exit codes, and FORMATS.md documents the journal
+  contract beside the `tests/formats/line-fix-journal.jsonl` fixture. Red: the journal encoding,
+  reversal, undo and write-ahead tests failed before the module and shared engine existed; reverse
+  mutations skipping the target digest check, dropping the edit bounds check, skipping the undo
+  record and skipping the sidecar digest guard each turned their test red; restored and green.
+  Green: the focused `fix_journal`, `repair_workshop`, `json_fix`, `csv_fix` and CLI suites pass.
+
+- **Repair JSON Lines or CSV in one window**: **File → JSON/CSV repair workshop…** discovers
+  JSON Lines and CSV/TSV files in a folder or among chosen files, with recursion, name and exclusion
+  patterns, and runs **Scan**, **Preview**, **Apply** and **Undo** without blocking the editor.
+  **Preview** reports every file's changes and writes nothing; **Apply** repairs through temporary
+  copies with a required journal and an optional quarantine folder that keeps each target's
+  relative layout for bad lines or records; **Cancel** stops between files and keeps what was
+  already written. Per-file rows show Changed, Would change, Clean, Refused or Cancelled with
+  record and repair counts and totals, options cover JSON string unwrapping, backups, overwrite,
+  CSV dialect and header settings, and **Save report…** writes the newest preview, apply or undo
+  result as a redacted Markdown and JSON pair. Interface text is translated into all shipped
+  languages. Red: the row mapping, export and undo tests failed before the window adapter existed;
+  reverse mutations skipping the target digest check, stale-file check, existing-sidecar refusal
+  and temporary-file cleanup each turned their test red; restored and green. Green: the window,
+  engine and report tests pass, and the GUI self-test step passes preview without writes, apply
+  with journal and quarantine, undo and both report exports while closing the window on every exit
+  path.
+
 - **Proposal inbox keeps its history and a script can read it**:
   Each row in **File → Audit & Repair → Patch proposals…** now shows its
   lifecycle state — **Pending**, **Applied** or **Dismissed** — with the

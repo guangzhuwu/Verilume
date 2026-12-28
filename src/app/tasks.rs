@@ -78,6 +78,8 @@ pub enum TaskOutcome {
     WorkspaceAudit(Box<super::workspace_audit::Audited>),
     /// What searching the manifest's own files came back with, grouped by file.
     WorkspaceSearch(Box<super::workspace_search::Found>),
+    /// One workshop scan, preview or apply run, or why it could not run.
+    Workshop(Box<super::repair_workshop::Done>),
 }
 
 pub struct TempTable {
@@ -256,6 +258,11 @@ impl VerilumeApp {
             self.ren.busy = None;
             self.ren.task = None;
         }
+        if self.workshop.task == Some(id) {
+            self.workshop.busy = None;
+            self.workshop.saving = false;
+            self.workshop.task = None;
+        }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
             TaskOutcome::Cancelled => self.notify(
@@ -287,6 +294,7 @@ impl VerilumeApp {
             TaskOutcome::Workspace(l) => self.on_workspace_done(*l),
             TaskOutcome::WorkspaceAudit(a) => self.on_audit_done(*a),
             TaskOutcome::WorkspaceSearch(f) => self.on_search_done(*f),
+            TaskOutcome::Workshop(d) => self.on_workshop_done(*d),
         }
     }
 
@@ -548,7 +556,8 @@ mod tests {
         // under the 8 MB at which a guard first asks the volume, and wanted before a document
         // could be opened at all. `write_private` and `keys.rs` must also set their mode as they
         // create, which is why they open the file themselves. The repair ledger grows a round
-        // at a time and is wrapped in a guard from the byte it appends.
+        // at a time and is wrapped in a guard from the byte it appends; the line-fix journal does the
+        // same on every append.
         //
         // The test harness: the fixtures a step asks for, and `gen-testfiles`, whose entire use is
         // to fill a volume a developer named.
@@ -559,6 +568,7 @@ mod tests {
             ("src/case.rs", "File::create"),
             ("src/instance.rs", ".create"),
             ("src/repair.rs", ".create"),
+            ("src/fix_journal.rs", ".create"),
             ("src/ai/keys.rs", "create_new"),
             ("src/ai/privacy.rs", ".create"),
             ("src/app/file_ops.rs", "create_new"),

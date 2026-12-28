@@ -141,6 +141,7 @@
 
 use std::io;
 
+use crate::fix_journal::Edit;
 use crate::jobs::{CancelToken, Progress};
 use crate::lines::LineReader;
 use crate::text::TextBuf;
@@ -365,7 +366,29 @@ pub fn fix_lines_with_quarantine(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
-    fix_lines_into(buf, out, Some(quarantine), options, cancel, progress)
+    let mut ignore = |_: Edit| {};
+    fix_lines_into(
+        buf,
+        out,
+        Some(quarantine),
+        options,
+        cancel,
+        progress,
+        &mut ignore,
+    )
+}
+
+/// Repairs `buf` line by line into `out` and reports each changed line to `observer` as a
+/// journal edit spanning the line and its terminator. Returns `None` when cancelled.
+pub fn fix_lines_observed(
+    buf: &TextBuf,
+    out: &mut dyn io::Write,
+    options: FixOptions,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    observer: &mut dyn FnMut(Edit),
+) -> io::Result<Option<FixReport>> {
+    fix_lines_into(buf, out, None, options, cancel, progress, observer)
 }
 
 /// Repairs `buf` line by line into `out`. Returns `None` when cancelled.
@@ -376,7 +399,29 @@ pub fn fix_lines(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
-    fix_lines_into(buf, out, None, options, cancel, progress)
+    let mut ignore = |_: Edit| {};
+    fix_lines_into(buf, out, None, options, cancel, progress, &mut ignore)
+}
+
+/// [`fix_lines_with_quarantine`] with an observer for every changed or removed line.
+pub fn fix_lines_with_quarantine_observed(
+    buf: &TextBuf,
+    out: &mut dyn io::Write,
+    quarantine: &mut dyn io::Write,
+    options: FixOptions,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    observer: &mut dyn FnMut(Edit),
+) -> io::Result<Option<FixReport>> {
+    fix_lines_into(
+        buf,
+        out,
+        Some(quarantine),
+        options,
+        cancel,
+        progress,
+        observer,
+    )
 }
 
 fn fix_lines_into(
@@ -386,6 +431,7 @@ fn fix_lines_into(
     options: FixOptions,
     cancel: &CancelToken,
     progress: Option<&Progress>,
+    observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     if let Some(p) = progress {
         p.set_total(buf.len());
@@ -414,7 +460,7 @@ fn fix_lines_into(
             }
         }
         let Some((off, line)) = r.next()? else { break };
-        flush_pending(buf, out, pending.take(), off)?;
+        flush_pending(buf, out, pending.take(), off, observer)?;
         let end = off + line.len() as u64;
         let copy = (
             end,
@@ -532,12 +578,12 @@ fn fix_lines_into(
             Outcome::Repaired(counts, bytes) => {
                 report.repaired += 1;
                 report.fixes.add(&counts);
-                pending = Some((end, Pending::Bytes(bytes)));
+                pending = Some((end, Pending::Bytes { start: off, bytes }));
             }
             Outcome::Dropped(counts) => {
                 report.repaired += 1;
                 report.fixes.add(&counts);
-                pending = None;
+                pending = Some((end, Pending::Removed { start: off }));
             }
             Outcome::Unrepaired(message) => {
                 report.unrepaired += 1;
@@ -569,12 +615,12 @@ fn fix_lines_into(
                 if quarantine.is_none() {
                     pending = Some(copy);
                 } else {
-                    pending = None;
+                    pending = Some((end, Pending::Removed { start: off }));
                 }
             }
         }
     }
-    flush_pending(buf, out, pending.take(), buf.len())?;
+    flush_pending(buf, out, pending.take(), buf.len(), observer)?;
     if let Some(p) = progress {
         p.set_done(buf.len());
     }
@@ -583,7 +629,8 @@ fn fix_lines_into(
 
 enum Pending {
     Copy { start: u64, len: usize },
-    Bytes(Vec<u8>),
+    Bytes { start: u64, bytes: Vec<u8> },
+    Removed { start: u64 },
 }
 
 enum Outcome {
@@ -598,8 +645,9 @@ fn flush_pending(
     out: &mut dyn io::Write,
     pending: Option<(u64, Pending)>,
     end: u64,
+    observer: &mut dyn FnMut(Edit),
 ) -> io::Result<()> {
-    let Some((at, kind)) = pending else {
+    let Some((content_end, kind)) = pending else {
         return Ok(());
     };
     match kind {
@@ -610,14 +658,50 @@ fn flush_pending(
                     .ok_or_else(|| io::Error::other("could not read the file"))?;
                 out.write_all(&bytes)?;
             }
+            if content_end < end {
+                let gap = buf
+                    .read(content_end..end)
+                    .ok_or_else(|| io::Error::other("could not read the file"))?;
+                out.write_all(&gap)?;
+            }
         }
-        Pending::Bytes(bytes) => out.write_all(&bytes)?,
-    }
-    if at < end {
-        let gap = buf
-            .read(at..end)
-            .ok_or_else(|| io::Error::other("could not read the file"))?;
-        out.write_all(&gap)?;
+        Pending::Bytes { start, mut bytes } => {
+            out.write_all(&bytes)?;
+            let gap = if content_end < end {
+                buf.read(content_end..end)
+                    .ok_or_else(|| io::Error::other("could not read the file"))?
+                    .to_vec()
+            } else {
+                Vec::new()
+            };
+            out.write_all(&gap)?;
+            let mut before = buf
+                .read(start..content_end)
+                .ok_or_else(|| io::Error::other("could not read the file"))?
+                .to_vec();
+            before.extend_from_slice(&gap);
+            bytes.extend_from_slice(&gap);
+            observer(Edit {
+                at: start,
+                line: buf.line_of(start).0 + 1,
+                before,
+                after: bytes,
+            });
+        }
+        Pending::Removed { start } => {
+            if start < end {
+                let before = buf
+                    .read(start..end)
+                    .ok_or_else(|| io::Error::other("could not read the file"))?
+                    .to_vec();
+                observer(Edit {
+                    at: start,
+                    line: buf.line_of(start).0 + 1,
+                    before,
+                    after: Vec::new(),
+                });
+            }
+        }
     }
     Ok(())
 }
@@ -10944,5 +11028,154 @@ mod tests {
         let (again, r2) = run_opts(&out, opts);
         assert_eq!(again, out);
         assert_eq!((r2.repaired, r2.fixes.unwrapped), (0, 0));
+    }
+
+    #[test]
+    fn observer_reports_one_edit_per_changed_line_with_exact_offsets() {
+        let input = "{\"名\":1}\r\n{\"b\": True}\r\n{\"c\":2,}\r\n{\"d\": \"x\"}\n";
+        let (_f, t) = buf(input.as_bytes());
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_lines_observed(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            out,
+            "{\"名\":1}\r\n{\"b\": true}\r\n{\"c\":2}\r\n{\"d\": \"x\"}\n".as_bytes()
+        );
+        assert_eq!((r.lines, r.valid, r.repaired), (4, 2, 2));
+        assert_eq!(
+            edits,
+            vec![
+                crate::fix_journal::Edit {
+                    at: 11,
+                    line: 2,
+                    before: b"{\"b\": True}\r\n".to_vec(),
+                    after: b"{\"b\": true}\r\n".to_vec(),
+                },
+                crate::fix_journal::Edit {
+                    at: 24,
+                    line: 3,
+                    before: b"{\"c\":2,}\r\n".to_vec(),
+                    after: b"{\"c\":2}\r\n".to_vec(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn observer_reports_no_edits_for_already_valid_lines() {
+        let input = b"{\"a\":1}\r\n{\"b\":2}\n{\"c\":3}";
+        let (_f, t) = buf(input);
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_lines_observed(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, input);
+        assert_eq!((r.lines, r.valid, r.repaired), (3, 3, 0));
+        assert!(edits.is_empty());
+    }
+
+    #[test]
+    fn observer_records_removed_lines_as_empty_after_edits() {
+        let input = b"{\"a\":1}\r\n// gone\r\n{\"b\":2}\r\n";
+        let (_f, t) = buf(input);
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_lines_observed(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n");
+        assert_eq!((r.lines, r.valid, r.repaired), (3, 2, 1));
+        assert_eq!(
+            edits,
+            vec![crate::fix_journal::Edit {
+                at: 9,
+                line: 2,
+                before: b"// gone\r\n".to_vec(),
+                after: Vec::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn observer_records_quarantine_removal_as_one_edit() {
+        let input = b"{\"a\":1}\r\nnot json\r\n{\"b\":2}\r\n";
+        let (_f, t) = buf(input);
+        let (mut out, mut bad) = (Vec::new(), Vec::new());
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_lines_with_quarantine_observed(
+            &t,
+            &mut out,
+            &mut bad,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n");
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 2, 0, 1));
+        assert_eq!(
+            edits,
+            vec![crate::fix_journal::Edit {
+                at: 9,
+                line: 2,
+                before: b"not json\r\n".to_vec(),
+                after: Vec::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn observer_reports_final_line_without_newline() {
+        let input = b"{\"a\":1}\n{\"b\": True}";
+        let (_f, t) = buf(input);
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_lines_observed(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"{\"a\":1}\n{\"b\": true}");
+        assert_eq!((r.lines, r.valid, r.repaired), (2, 1, 1));
+        assert_eq!(
+            edits,
+            vec![crate::fix_journal::Edit {
+                at: 8,
+                line: 2,
+                before: b"{\"b\": True}".to_vec(),
+                after: b"{\"b\": true}".to_vec(),
+            }]
+        );
     }
 }

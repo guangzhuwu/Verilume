@@ -1,11 +1,11 @@
 # Verilume file formats
 
 Verilume writes and reads a small set of line-oriented formats that other tools can produce or
-consume: workspace manifests, patch files, repair ledgers, reports, the MCP interface, and the
-settings and session files the desktop app uses. This document is the public contract for those
-shapes. The executable fixtures in `tests/formats/` and `tests/compat/` show the same shapes, and
-`tests/format_spec.rs` checks this document and the fixtures against the library and command
-entry points.
+consume: workspace manifests, patch files, repair ledgers, line-fix journals, reports, the MCP
+interface, and the settings and session files the desktop app uses. This document is the public
+contract for those shapes. The executable fixtures in `tests/formats/` and `tests/compat/` show the
+same shapes, and `tests/format_spec.rs` checks this document and the fixtures against the library
+and command entry points.
 
 ## Stability rules
 
@@ -22,9 +22,14 @@ entry points.
   members and line prefixes remain readable; an older reader can skip a line it does not know (for
   example an unknown session prefix) or a ledger member it does not need. A record that cannot be
   interpreted is reported or refused rather than silently rewritten.
+- The line-fix journal carries the `journal` marker `verilume.line-fix` and `version` 1. A record
+  with another marker or version is refused with the line number; unknown object members are
+  ignored.
 - Paths in manifests and reports are displayed relative to the workspace root where the format
   says so, using `/`. Ledger `file` values and manifest `root` values are paths on the machine
-  that wrote the file; consumers should treat them as opaque strings.
+  that wrote the file; consumers should treat them as opaque strings. Line-fix journal `file` and
+  `quarantine.file` values are relative to the journal folder; absolute and rooted paths are
+  refused.
 
 ## Workspace manifest
 
@@ -230,6 +235,136 @@ record's `answer` folded from `"A"` to `"C"` and the addition and removal kept:
 ```json
 {"at":1700000000123,"file":"/data/corpus/records.jsonl","line":1,"key":{"id":1},"changes":[{"field":"answer","before":"A","after":"C","added":false,"gone":false},{"field":"note","before":null,"after":"checked","added":true,"gone":false}]}
 {"at":1700000001456,"file":"/data/corpus/records.jsonl","line":2,"key":{"id":2},"changes":[{"field":"obsolete","before":"old","after":"!","added":false,"gone":true}]}
+```
+
+## Line-fix journal
+
+`jsonl-fix` and `csv-fix` append to a line-fix journal when given `--ledger FILE` with
+`--in-place`, and read it with `--revert JOURNAL`; the repair workshop writes the same journal. The
+journal is JSON Lines with one object per line and no blank lines. A line that is malformed, has
+an unknown marker or version, names an unsupported record type or format, or fails the checks
+below is refused with `line N: ...`; the command writes no targets and does not edit the journal.
+Unknown object members are ignored.
+
+Every record carries:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `journal` | string | Always `verilume.line-fix`. |
+| `version` | integer | Always `1`; another value is refused as an unsupported version. |
+| `type` | string | `fix` or `undo`. |
+| `at` | integer | Unix milliseconds when the record was written. |
+
+A `fix` record also carries:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `format` | string | `jsonl` or `csv`. |
+| `file` | string | Target path relative to the journal folder. |
+| `before` | object | `{bytes, sha256}` of the target before the repair. |
+| `after` | object | `{bytes, sha256}` of the target after the repair. |
+| `counts` | object | `{records, repaired, unrepaired}` counts for the run. |
+| `edits` | array | Changed spans only; unchanged regions are never stored. |
+| `quarantine` | object, optional | The removed sidecar as `{file, bytes, sha256}`. |
+
+`file` and `quarantine.file` are relative and name a file: empty strings, absolute paths, rooted
+paths and drive-prefixed paths are refused; `.` and `..` components are allowed. `sha256` values
+are 64 lowercase hexadecimal characters. `edits` are ordered by strictly increasing byte offset
+and never overlap. Each edit is an object:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `at` | integer | Byte offset in the before file where the replaced span starts. |
+| `line` | integer | One-based line number of the changed text; zero is refused. |
+| `before` | string | Base64 of the replaced bytes; empty for an insertion. |
+| `after` | string | Base64 of the replacement bytes; empty for a deletion. |
+
+The base64 fields use the standard RFC 4648 alphabet with padding, and an empty byte string is
+the empty string. An empty `edits` array is accepted only when `before` and `after` are equal and
+`quarantine` is present. The edit spans must fit the before file, and their sizes must produce
+`after.bytes`; a mismatch, an invalid digest or invalid base64 is refused.
+
+An `undo` record also carries `entry`, the one-based ordinal of a `fix` record. Only `fix` records
+increment the ordinal. `entry` must name a fix that appeared earlier in the journal and must not
+repeat an undo for the same fix.
+
+Applying edits forward replaces each `before` span with `after` in offset order and copies the
+unchanged bytes between them. Reversing walks the edits from the end and locates each span in the
+after file at `at` plus the size change accumulated from earlier edits, checking the bytes and the
+before digest. The current target must still match the recorded digest: a target that drifted
+from `after` is refused, and a repair never overwrites a target whose `before` digest no longer
+matches.
+
+Writing is write-ahead: the fix record is appended, flushed and synced before the repaired target
+replaces the original. An undo record is appended only after the restore succeeds. Reverting walks
+fix records in reverse journal order, skipping fixes that already have an undo record. A target
+that matches `before` is already restored: the undo record still records the bookkeeping unless
+this is a dry run. A missing target, or a target matching neither digest, is refused; a later
+refusal for a target also blocks earlier fixes for the same target. A dry run validates the
+reversal without changing the target, journal or sidecar, and a repeated undo changes nothing. A
+quarantine sidecar is removed only when its bytes still match the recorded digest; a modified
+sidecar is kept and reported, an absent one is reported absent, and a refused target keeps its
+sidecar.
+
+`tests/formats/line-fix-journal.jsonl` holds a JSONL fix with a quarantine sidecar, a CSV fix and
+an undo record. The same records, indented for reading:
+
+```json
+{
+  "journal": "verilume.line-fix",
+  "version": 1,
+  "type": "fix",
+  "at": 1700000000000,
+  "format": "jsonl",
+  "file": "data/bad.jsonl",
+  "before": {
+    "bytes": 20,
+    "sha256": "661c2d8d89f01407a71e8363b4a7f3769b06bdb47c75b07c269fc38dd4a53736"
+  },
+  "after": {
+    "bytes": 18,
+    "sha256": "c63f6dd68b68601e7315ea40d28bc34e55379e4fa65f82b1d32228429aeafcde"
+  },
+  "counts": {"records": 2, "repaired": 2, "unrepaired": 0},
+  "edits": [
+    {"at": 7, "line": 1, "before": "LA==", "after": ""},
+    {"at": 17, "line": 2, "before": "LA==", "after": ""}
+  ],
+  "quarantine": {
+    "file": "quarantine/bad.jsonl",
+    "bytes": 28,
+    "sha256": "305b3bb062a49103b1c0578a058eea162c4b4465305090efe6d8978ea5dc9d89"
+  }
+}
+```
+
+The second fix changes one CSV field:
+
+```json
+{
+  "journal": "verilume.line-fix",
+  "version": 1,
+  "type": "fix",
+  "at": 1700000000500,
+  "format": "csv",
+  "file": "data/table.csv",
+  "before": {
+    "bytes": 8,
+    "sha256": "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b7470"
+  },
+  "after": {
+    "bytes": 10,
+    "sha256": "2d630f2478d8102f2f88be6238322b0178a5cac0e6c6514faba956d18bba9bc4"
+  },
+  "counts": {"records": 2, "repaired": 1, "unrepaired": 0},
+  "edits": [{"at": 6, "line": 2, "before": "Mg==", "after": "IjIi"}]
+}
+```
+
+The undo record marks the first fix as reverted:
+
+```json
+{"journal": "verilume.line-fix", "version": 1, "type": "undo", "at": 1700000001000, "entry": 1}
 ```
 
 ## Reports

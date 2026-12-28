@@ -5,6 +5,7 @@
 
 use crate::csv::{self, Dialect, ScanEnd};
 use crate::encoding::Codec;
+use crate::fix_journal::Edit;
 use crate::jobs::{CancelToken, Progress};
 use crate::text::TextBuf;
 use std::io::{self, Write};
@@ -88,7 +89,22 @@ pub fn fix_to<W: Write>(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
-    fix_to_into(buf, d, header, out, None, cancel, progress)
+    let mut ignore = |_: Edit| {};
+    fix_to_into(buf, d, header, out, None, cancel, progress, &mut ignore)
+}
+
+/// [`fix_to`] reporting each changed or removed record as one journal edit spanning the whole
+/// record, including its terminator. Returns `None` when cancelled.
+pub fn fix_to_observed<W: Write>(
+    buf: &TextBuf,
+    d: Dialect,
+    header: bool,
+    out: &mut W,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    observer: &mut dyn FnMut(Edit),
+) -> io::Result<Option<FixReport>> {
+    fix_to_into(buf, d, header, out, None, cancel, progress, observer)
 }
 
 /// Streams `buf` to `out` with stray and unclosed quotes rewritten, writing every record whose
@@ -106,9 +122,44 @@ pub fn fix_to_with_quarantine<W: Write>(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
-    fix_to_into(buf, d, header, out, Some(quarantine), cancel, progress)
+    let mut ignore = |_: Edit| {};
+    fix_to_into(
+        buf,
+        d,
+        header,
+        out,
+        Some(quarantine),
+        cancel,
+        progress,
+        &mut ignore,
+    )
 }
 
+/// [`fix_to_with_quarantine`] reporting each changed or removed record as one journal edit.
+#[allow(clippy::too_many_arguments)]
+pub fn fix_to_with_quarantine_observed<W: Write>(
+    buf: &TextBuf,
+    d: Dialect,
+    header: bool,
+    out: &mut W,
+    quarantine: &mut dyn Write,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    observer: &mut dyn FnMut(Edit),
+) -> io::Result<Option<FixReport>> {
+    fix_to_into(
+        buf,
+        d,
+        header,
+        out,
+        Some(quarantine),
+        cancel,
+        progress,
+        observer,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn fix_to_into<W: Write>(
     buf: &TextBuf,
     d: Dialect,
@@ -117,6 +168,7 @@ fn fix_to_into<W: Write>(
     mut quarantine: Option<&mut dyn Write>,
     cancel: &CancelToken,
     progress: Option<&Progress>,
+    observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     let codec = buf.codec;
     let want = crate::csv_check::expected_fields(buf, d, header, cancel).unwrap_or(0);
@@ -129,13 +181,15 @@ fn fix_to_into<W: Write>(
         let res = (|| -> io::Result<()> {
             report.records += 1;
             let bad = want > 0 && r.fields.len() != want;
+            let start = r.content.start;
+            let next = r.next;
             if bad {
                 report.unrepaired += 1;
-                let line = buf.line_of(r.content.start).0 + 1;
+                let line = buf.line_of(start).0 + 1;
                 if report.problems.len() < PROBLEMS_MAX {
                     report.problems.push(Problem {
                         line,
-                        at: r.content.start,
+                        at: start,
                         got: r.fields.len(),
                         want,
                     });
@@ -148,7 +202,7 @@ fn fix_to_into<W: Write>(
                     let message = format!("{} fields instead of {}", r.fields.len(), want);
                     let rec = serde_json::json!({
                         "line": line,
-                        "at": r.content.start,
+                        "at": start,
                         "got": r.fields.len(),
                         "want": want,
                         "message": message,
@@ -162,31 +216,62 @@ fn fix_to_into<W: Write>(
                     q.write_all(b"\n")?;
                 }
             }
-            let mut pos = r.content.start;
             if quarantine.is_some() && bad {
-                pos = r.next;
-            } else {
-                for (i, f) in r.fields.iter().enumerate() {
-                    let last = i + 1 == r.fields.len();
-                    let raw = buf.read(f.clone()).ok_or_else(read_err)?;
-                    if let Some(closed) =
-                        wrong_quotes(&codec, d, &raw, r.unclosed && last && f.end >= buf.len())
-                    {
-                        out.write_all(&buf.read(pos..f.start).ok_or_else(read_err)?)?;
-                        let value = csv::field_value(&codec, d, &raw);
-                        let fixed = codec.encode(&csv::quote_field(&value, d));
-                        out.write_all(&fixed)?;
-                        report.repaired += 1;
-                        if closed {
-                            report.unclosed += 1;
-                        } else {
-                            report.stray += 1;
-                        }
-                        pos = f.end;
-                    }
+                if start < next {
+                    let before = buf.read(start..next).ok_or_else(read_err)?.to_vec();
+                    observer(Edit {
+                        at: start,
+                        line: buf.line_of(start).0 + 1,
+                        before,
+                        after: Vec::new(),
+                    });
+                }
+                return Ok(());
+            }
+            let mut repairs: Vec<(usize, bool)> = Vec::new();
+            for (i, f) in r.fields.iter().enumerate() {
+                let last = i + 1 == r.fields.len();
+                let raw = buf.read(f.clone()).ok_or_else(read_err)?;
+                if let Some(closed) =
+                    wrong_quotes(&codec, d, &raw, r.unclosed && last && f.end >= buf.len())
+                {
+                    repairs.push((i, closed));
                 }
             }
-            out.write_all(&buf.read(pos..r.next).ok_or_else(read_err)?)?;
+            if repairs.is_empty() {
+                out.write_all(&buf.read(start..next).ok_or_else(read_err)?)?;
+                return Ok(());
+            }
+            let mut record_out = Vec::new();
+            let mut pos = start;
+            for &(i, closed) in &repairs {
+                let f = &r.fields[i];
+                record_out.extend_from_slice(&buf.read(pos..f.start).ok_or_else(read_err)?);
+                let raw = buf.read(f.clone()).ok_or_else(read_err)?;
+                let value = csv::field_value(&codec, d, &raw);
+                let fixed = codec.encode(&csv::quote_field(&value, d));
+                record_out.extend_from_slice(&fixed);
+                report.repaired += 1;
+                if closed {
+                    report.unclosed += 1;
+                } else {
+                    report.stray += 1;
+                }
+                pos = f.end;
+            }
+            record_out.extend_from_slice(&buf.read(pos..next).ok_or_else(read_err)?);
+            let before = buf.read(start..next).ok_or_else(read_err)?;
+            if record_out.as_slice() != &before[..] {
+                out.write_all(&record_out)?;
+                observer(Edit {
+                    at: start,
+                    line: buf.line_of(start).0 + 1,
+                    before: before.to_vec(),
+                    after: record_out,
+                });
+            } else {
+                out.write_all(&record_out)?;
+            }
             Ok(())
         })();
         match res {
@@ -363,5 +448,119 @@ mod tests {
         let (out, r) = fixed(&data, codec, Dialect::new(b','), true);
         assert_eq!(out, codec.encode("id,name\n1,\"b\"\"ob\"\n"));
         assert_eq!((r.records, r.repaired, r.stray), (2, 1, 1));
+    }
+
+    #[test]
+    fn observer_reports_changed_record_as_one_edit() {
+        let data = b"id,name\r\n1,b\"ob\r\n2,ann\r\n";
+        let t = buf_with(data, Codec::utf8());
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_to_observed(
+            &t,
+            Dialect::new(b','),
+            true,
+            &mut out,
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"id,name\r\n1,\"b\"\"ob\"\r\n2,ann\r\n");
+        assert_eq!((r.records, r.repaired, r.stray, r.unrepaired), (3, 1, 1, 0));
+        assert_eq!(
+            edits,
+            vec![crate::fix_journal::Edit {
+                at: 9,
+                line: 2,
+                before: b"1,b\"ob\r\n".to_vec(),
+                after: b"1,\"b\"\"ob\"\r\n".to_vec(),
+            }]
+        );
+    }
+
+    #[test]
+    fn observer_keeps_a_multiline_record_start_line_and_span() {
+        let data = b"id,note\nb\"1,\"line1\nline2\"\n2,ok\n";
+        let t = buf_with(data, Codec::utf8());
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_to_observed(
+            &t,
+            Dialect::new(b','),
+            true,
+            &mut out,
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"id,note\n\"b\"\"1\",\"line1\nline2\"\n2,ok\n");
+        assert_eq!((r.records, r.repaired, r.stray, r.unrepaired), (3, 1, 1, 0));
+        assert_eq!(
+            edits,
+            vec![crate::fix_journal::Edit {
+                at: 8,
+                line: 2,
+                before: b"b\"1,\"line1\nline2\"\n".to_vec(),
+                after: b"\"b\"\"1\",\"line1\nline2\"\n".to_vec(),
+            }]
+        );
+    }
+
+    #[test]
+    fn observer_records_quarantine_removal_span() {
+        let data = b"id,name\n1,ok\nbad\n2,ok\n";
+        let t = buf_with(data, Codec::utf8());
+        let (mut out, mut bad) = (Vec::new(), Vec::new());
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_to_with_quarantine_observed(
+            &t,
+            Dialect::new(b','),
+            true,
+            &mut out,
+            &mut bad,
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"id,name\n1,ok\n2,ok\n");
+        assert_eq!((r.records, r.repaired, r.unrepaired), (4, 0, 1));
+        assert_eq!(
+            edits,
+            vec![crate::fix_journal::Edit {
+                at: 13,
+                line: 3,
+                before: b"bad\n".to_vec(),
+                after: Vec::new(),
+            }]
+        );
+        assert_eq!(bad.iter().filter(|b| **b == b'\n').count(), 1);
+    }
+
+    #[test]
+    fn observer_reports_no_edit_for_clean_records() {
+        let data = b"id,note\r\n1,\"a\r\nb\"\r\n2,ok\r\n";
+        let t = buf_with(data, Codec::utf8());
+        let mut out = Vec::new();
+        let mut edits: Vec<crate::fix_journal::Edit> = Vec::new();
+        let r = fix_to_observed(
+            &t,
+            Dialect::new(b','),
+            true,
+            &mut out,
+            &CancelToken::new(),
+            None,
+            &mut |edit| edits.push(edit),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, data);
+        assert_eq!((r.records, r.repaired, r.unrepaired), (3, 0, 0));
+        assert!(edits.is_empty());
     }
 }

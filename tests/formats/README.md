@@ -15,6 +15,7 @@ and check the documentation alongside them.
 | `patch-composite.jsonl` | Patch keyed by two fields (`src`, `id`) |
 | `merge-patch.jsonl` | Merge patch using `null` to remove a field |
 | `ledger.jsonl`, `ledger-round2.jsonl` | Two append-only repair rounds of one records file |
+| `line-fix-journal.jsonl` | Line-fix fixes with quarantine and undo records |
 | `report.json`, `report.md` | The shared report in JSON and Markdown |
 | `case-report.json`, `case-report.md` | An investigation case report in JSON and Markdown |
 | `mcp-handshake.jsonl` | Modern MCP requests: discover, tools/list, help and a hidden-tool refusal |

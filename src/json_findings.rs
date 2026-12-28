@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::csv_fix::FixReport as CsvFixReport;
 use crate::file::display_path;
+use crate::fix_journal::{QuarantineOutcome, UndoRow, UndoStatus};
 use crate::json_fields::{Drift, Fields, ShapeDiff};
 use crate::json_fix::{FixCounts, FixReport};
 use crate::keydiff::{Finding, Stats, Status};
@@ -351,6 +352,89 @@ pub fn csv_fix_total_record(
         "repaired": totals.repaired,
         "unrepaired": totals.unrepaired,
         "fixes": csv_fix_counts(totals),
+    })
+}
+
+fn undo_status_name(status: UndoStatus) -> &'static str {
+    match status {
+        UndoStatus::Restored => "restored",
+        UndoStatus::AlreadyRestored => "already_restored",
+        UndoStatus::WouldRestore => "would_restore",
+        UndoStatus::Refused => "refused",
+        UndoStatus::Blocked => "blocked",
+    }
+}
+
+fn quarantine_outcome_name(outcome: &QuarantineOutcome) -> &'static str {
+    match outcome {
+        QuarantineOutcome::Removed => "removed",
+        QuarantineOutcome::WouldRemove => "would_remove",
+        QuarantineOutcome::AlreadyAbsent => "already_absent",
+        QuarantineOutcome::KeptModified => "kept_modified",
+        QuarantineOutcome::KeptError(_) => "kept_error",
+        QuarantineOutcome::KeptTargetRefused => "kept_target_refused",
+    }
+}
+
+/// One `--revert --json` record: one journal entry and whether it was restored, would be restored,
+/// or was refused.
+pub fn fix_journal_undo_record(row: &UndoRow) -> Value {
+    let mut rec = json!({
+        "file": row.file,
+        "line": row.line,
+        "ordinal": row.ordinal,
+        "status": undo_status_name(row.status),
+    });
+    if let Some(reason) = &row.reason {
+        rec["reason"] = json!(reason);
+    }
+    if let Some(q) = &row.quarantine {
+        let mut sidecar = json!({
+            "file": q.file,
+            "outcome": quarantine_outcome_name(&q.outcome),
+        });
+        if let QuarantineOutcome::KeptError(e) = &q.outcome {
+            sidecar["error"] = json!(e);
+        }
+        rec["quarantine"] = sidecar;
+    }
+    rec
+}
+
+/// Adds the journal path and whether this file's round was recorded, when a ledger was given.
+pub fn with_fix_journal(mut rec: Value, journal: Option<&Path>, recorded: bool) -> Value {
+    if let Some(journal) = journal {
+        rec["journal"] = json!(display_path(journal));
+        rec["recorded"] = json!(recorded);
+    }
+    rec
+}
+
+/// Adds the journal path and how many applied rounds were recorded to a batch total record.
+pub fn with_fix_journal_total(mut rec: Value, journal: Option<&Path>, recorded: u64) -> Value {
+    if let Some(journal) = journal {
+        rec["journal"] = json!(display_path(journal));
+        rec["recorded"] = json!(recorded);
+    }
+    rec
+}
+
+/// The closing `--revert --json` record: how many entries were restored, refused or already undone.
+pub fn fix_journal_undo_total_record(
+    files: usize,
+    restored: u64,
+    refused: u64,
+    skipped: u64,
+    dry_run: bool,
+) -> Value {
+    json!({
+        "status": "total",
+        "mode": "revert",
+        "files": files,
+        "restored": restored,
+        "refused": refused,
+        "skipped": skipped,
+        "dry_run": dry_run,
     })
 }
 

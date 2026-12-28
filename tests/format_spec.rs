@@ -28,6 +28,7 @@ const PATCH_COMPOSITE: &str = include_str!("formats/patch-composite.jsonl");
 const MERGE_PATCH: &str = include_str!("formats/merge-patch.jsonl");
 const LEDGER: &str = include_str!("formats/ledger.jsonl");
 const LEDGER_ROUND2: &str = include_str!("formats/ledger-round2.jsonl");
+const LINE_FIX_JOURNAL: &str = include_str!("formats/line-fix-journal.jsonl");
 const REPORT_JSON: &str = include_str!("formats/report.json");
 const REPORT_MD: &str = include_str!("formats/report.md");
 const CASE_REPORT_JSON: &str = include_str!("formats/case-report.json");
@@ -307,6 +308,201 @@ fn ledger_fixtures_walk_rounds_and_merge_oldest_to_newest() {
         "\"added\":false,\"gone\":true}]}\n",
     );
     assert_eq!(text, expected);
+}
+
+#[test]
+fn line_fix_journal_fixture_reads_fixes_undo_and_quarantine_entries() {
+    use verilume::fix_journal::{
+        self, Counts, Digest, Edit, Format, LoadedRecord, LoadedUndo, Quarantine,
+    };
+
+    let journal = fix_journal::parse(LINE_FIX_JOURNAL).unwrap();
+    assert_eq!(journal.records.len(), 3);
+    assert_eq!(journal.fix_count(), 2);
+    assert_eq!(journal.undone(), std::collections::BTreeSet::from([1]));
+
+    let LoadedRecord::Fix(first) = &journal.records[0] else {
+        panic!("first journal record is not a fix");
+    };
+    assert_eq!((first.line, first.ordinal), (1, 1));
+    assert_eq!(first.entry.at, 1_700_000_000_000);
+    assert_eq!(first.entry.format, Format::Jsonl);
+    assert_eq!(first.entry.file, "data/bad.jsonl");
+    let before = b"{\"id\":1,}\n{\"id\":2,}\n";
+    let after = b"{\"id\":1}\n{\"id\":2}\n";
+    assert_eq!(first.entry.before, fix_journal::digest_bytes(before));
+    assert_eq!(first.entry.after, fix_journal::digest_bytes(after));
+    assert_eq!(
+        first.entry.before,
+        Digest {
+            bytes: 20,
+            sha256: "661c2d8d89f01407a71e8363b4a7f3769b06bdb47c75b07c269fc38dd4a53736".into(),
+        }
+    );
+    assert_eq!(
+        first.entry.counts,
+        Counts {
+            records: 2,
+            repaired: 2,
+            unrepaired: 0,
+        }
+    );
+    assert_eq!(
+        first.entry.edits,
+        vec![
+            Edit {
+                at: 7,
+                line: 1,
+                before: b",".to_vec(),
+                after: Vec::new(),
+            },
+            Edit {
+                at: 17,
+                line: 2,
+                before: b",".to_vec(),
+                after: Vec::new(),
+            },
+        ]
+    );
+    let sidecar = b"{\"line\":3,\"text\":\"{broken\"}\n";
+    let quarantine = first.entry.quarantine.as_ref().unwrap();
+    assert_eq!(
+        quarantine,
+        &Quarantine {
+            file: "quarantine/bad.jsonl".into(),
+            bytes: 28,
+            sha256: "305b3bb062a49103b1c0578a058eea162c4b4465305090efe6d8978ea5dc9d89".into(),
+        }
+    );
+    assert_eq!(quarantine.bytes as usize, sidecar.len());
+    assert_eq!(quarantine.sha256, fix_journal::digest_bytes(sidecar).sha256);
+    assert_eq!(
+        fix_journal::apply_forward(before, &first.entry.edits).unwrap(),
+        after
+    );
+    assert_eq!(
+        fix_journal::apply_reverse(after, &first.entry.edits).unwrap(),
+        before
+    );
+
+    let LoadedRecord::Fix(second) = &journal.records[1] else {
+        panic!("second journal record is not a fix");
+    };
+    assert_eq!((second.line, second.ordinal), (2, 2));
+    assert_eq!(second.entry.format, Format::Csv);
+    assert_eq!(second.entry.file, "data/table.csv");
+    let csv_before = b"a,b\n1,2\n";
+    let csv_after = b"a,b\n1,\"2\"\n";
+    assert_eq!(second.entry.before, fix_journal::digest_bytes(csv_before));
+    assert_eq!(second.entry.after, fix_journal::digest_bytes(csv_after));
+    assert_eq!(
+        second.entry.edits,
+        vec![Edit {
+            at: 6,
+            line: 2,
+            before: b"2".to_vec(),
+            after: b"\"2\"".to_vec(),
+        }]
+    );
+    assert_eq!(second.entry.quarantine, None);
+    assert_eq!(
+        fix_journal::apply_forward(csv_before, &second.entry.edits).unwrap(),
+        csv_after
+    );
+    assert_eq!(
+        fix_journal::apply_reverse(csv_after, &second.entry.edits).unwrap(),
+        csv_before
+    );
+
+    assert_eq!(
+        journal.records[2],
+        LoadedRecord::Undo(LoadedUndo {
+            line: 3,
+            at: 1_700_000_001_000,
+            ordinal: 1,
+        })
+    );
+
+    let lines: Vec<&str> = LINE_FIX_JOURNAL.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(fix_journal::encode_fix(&first.entry).unwrap(), lines[0]);
+    assert_eq!(fix_journal::encode_fix(&second.entry).unwrap(), lines[1]);
+    assert_eq!(
+        fix_journal::encode_undo(1_700_000_001_000, 1).unwrap(),
+        lines[2]
+    );
+}
+
+#[test]
+fn line_fix_journal_rejects_malformed_and_absolute_path_entries() {
+    let lines: Vec<&str> = LINE_FIX_JOURNAL.lines().collect();
+    let first = lines[0];
+    let err = verilume::fix_journal::parse(&format!("{first}\n{{broken\n")).unwrap_err();
+    assert!(
+        err.contains("line 2") && err.contains("invalid JSON"),
+        "{err}"
+    );
+    let err = verilume::fix_journal::parse("\n").unwrap_err();
+    assert!(
+        err.starts_with("line 1: ") && err.contains("blank line"),
+        "{err}"
+    );
+
+    let absolute = std::env::temp_dir()
+        .join("data")
+        .join("bad.jsonl")
+        .to_string_lossy()
+        .into_owned();
+    let mut entry: Value = serde_json::from_str(first).unwrap();
+    entry["file"] = json!(absolute.clone());
+    let err = verilume::fix_journal::parse(&format!("{entry}\n")).unwrap_err();
+    assert!(
+        err.starts_with("line 1: ") && err.contains("must be relative"),
+        "{err}"
+    );
+    let mut entry: Value = serde_json::from_str(first).unwrap();
+    entry["quarantine"]["file"] = json!(absolute.clone());
+    let err = verilume::fix_journal::parse(&format!("{entry}\n")).unwrap_err();
+    assert!(
+        err.starts_with("line 1: ") && err.contains("must be relative"),
+        "{err}"
+    );
+    let mut entry: Value = serde_json::from_str(first).unwrap();
+    entry["version"] = json!(2);
+    let err = verilume::fix_journal::parse(&format!("{entry}\n")).unwrap_err();
+    assert!(
+        err.starts_with("line 1: ") && err.contains("unsupported journal version 2"),
+        "{err}"
+    );
+
+    let d = tempfile::tempdir().unwrap();
+    let target = d.path().join("data").join("bad.jsonl");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    let original = b"{\"id\":1,}\n{\"id\":2,}\n";
+    fs::write(&target, original).unwrap();
+    let malformed = put(d.path(), "malformed.jsonl", format!("{first}\n{{broken\n"));
+    let malformed_before = fs::read(&malformed).unwrap();
+    let (code, out, err) = run(&["csv-fix", "--revert", &malformed]);
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert!(
+        err.contains("line 2") && err.contains("invalid JSON"),
+        "{err}"
+    );
+    assert_eq!(fs::read(&target).unwrap(), original);
+    assert_eq!(fs::read(&malformed).unwrap(), malformed_before);
+
+    let mut entry: Value = serde_json::from_str(first).unwrap();
+    entry["file"] = json!(absolute);
+    let absolute_journal = put(d.path(), "absolute.jsonl", format!("{entry}\n"));
+    let absolute_before = fs::read(&absolute_journal).unwrap();
+    let (code, out, err) = run(&["csv-fix", "--revert", &absolute_journal]);
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert!(
+        err.contains("line 1") && err.contains("must be relative"),
+        "{err}"
+    );
+    assert_eq!(fs::read(&target).unwrap(), original);
+    assert_eq!(fs::read(&absolute_journal).unwrap(), absolute_before);
 }
 
 #[test]
@@ -2635,6 +2831,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "merge-patch.jsonl",
         "ledger.jsonl",
         "ledger-round2.jsonl",
+        "line-fix-journal.jsonl",
         "report.json",
         "report.md",
         "case-report.json",
@@ -2672,6 +2869,18 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`after`",
         "`added`",
         "`gone`",
+        "`verilume.line-fix`",
+        "`journal`",
+        "`type`",
+        "`edits`",
+        "`quarantine`",
+        "`entry`",
+        "`sha256`",
+        "`records`",
+        "`repaired`",
+        "`unrepaired`",
+        "RFC 4648",
+        "line N",
         "`verilume.report`",
         "`tool_version`",
         "`generated_at`",
