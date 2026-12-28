@@ -10,6 +10,24 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Month-name dates stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep spaced
+  month-name dates (`2 Jan 2024`, `02 January 2024`, `Jan 2, 2024`,
+  `September 15 2023`, `Jan 2,2024`, lower-case `2 jan 2024`, and a
+  trailing time such as `2 Jan 2024 12:30` or `Jan 2, 2024 3:45 PM`)
+  as one string value instead of splitting `2 Jan 2024` into
+  `"d": 2, "Jan": 2024` or leaving `Jan 2, 2024` unrepaired; arrays and
+  top-level scalars carry the same shape while a bare day and month
+  without a year stays unchanged. USAGE.md, FEATURES.md, module doc,
+  embedded help and the format spec fixture describe the rule. Red:
+  the new unit test failed because day-first dates split and
+  month-first dates stayed unchanged. Reverse mutations: disabling the
+  helper, making the month match case-sensitive, dropping the comma
+  form, dropping the optional time or narrowing the day range each
+  failed the named-month test; all restored and green. Green: full
+  gates pass: lib 1372, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **Slash rate units stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep spaced
   slash rate units (`60 km/h`, `5 m/s`, `10 MB/s`, `500 KB/s`,

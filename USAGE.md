@@ -238,7 +238,8 @@ substitutions (`$(date)`), backtick command substitutions
 `git checkout -- file.txt`,
 `curl -s https://example.com`, `FOO=bar npm test`), and unquoted
 dates and times, including a date and time split by a space (`2024-01-01 12:30`,
-`01/02/2024 12:30`), slash-separated dates, times with a spaced AM/PM marker
+`01/02/2024 12:30`), slash-separated dates, month-name dates (`2 Jan 2024`,
+`Jan 2, 2024`, `2 Jan 2024 12:30`), times with a spaced AM/PM marker
 (`12:30 PM`, `9:00 a.m.`, `12:30 PM EST`) and a spaced upper-case zone (`12:30 UTC`),
 UUIDs,
 URLs (including protocol-relative `//cdn.example.com/app.js`), local file paths (absolute,

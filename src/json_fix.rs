@@ -65,7 +65,8 @@
 //! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `echo key: value`,
 //! `echo note: check logs`, `ls --`, `tar -- directory`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space (`2024-01-01 12:30`,
-//! `01/02/2024 12:30`), slash-separated dates, times with a spaced AM/PM marker (`12:30 PM`,
+//! `01/02/2024 12:30`), slash-separated dates, month-name dates (`2 Jan 2024`, `Jan 2, 2024`,
+//! `2 Jan 2024 12:30`), times with a spaced AM/PM marker (`12:30 PM`,
 //! `9:00 a.m.`, `12:30 PM EST`) and a spaced upper-case zone (`12:30 UTC`), UUIDs, URLs
 //! (including protocol-relative `//cdn.example.com/app.js`),
 //! local file
@@ -1065,6 +1066,116 @@ fn date_time_value_end(input: &[u8], start: usize) -> Option<usize> {
         return None;
     }
     Some(time_suffix_end(input, time_end).unwrap_or(time_end))
+}
+
+const MONTH_NAMES: &[&[u8]] = &[
+    b"january",
+    b"jan",
+    b"february",
+    b"feb",
+    b"march",
+    b"mar",
+    b"april",
+    b"apr",
+    b"may",
+    b"june",
+    b"jun",
+    b"july",
+    b"jul",
+    b"august",
+    b"aug",
+    b"september",
+    b"sept",
+    b"sep",
+    b"october",
+    b"oct",
+    b"november",
+    b"nov",
+    b"december",
+    b"dec",
+];
+
+fn month_name_end(input: &[u8], start: usize) -> Option<usize> {
+    let rest = input.get(start..)?;
+    for name in MONTH_NAMES {
+        let end = start + name.len();
+        if rest.len() >= name.len()
+            && rest[..name.len()].eq_ignore_ascii_case(name)
+            && !input.get(end).is_some_and(u8::is_ascii_alphanumeric)
+        {
+            return Some(end);
+        }
+    }
+    None
+}
+
+fn day_number_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    let mut day = 0u32;
+    while let Some(&b) = input.get(end) {
+        if !b.is_ascii_digit() || end - start >= 2 {
+            break;
+        }
+        day = day * 10 + u32::from(b - b'0');
+        end += 1;
+    }
+    if end == start || input.get(end).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    (1..=31).contains(&day).then_some(end)
+}
+
+fn date_space_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    while input.get(end) == Some(&b' ') {
+        end += 1;
+    }
+    (end > start).then_some(end)
+}
+
+fn four_digit_year_end(input: &[u8], start: usize) -> Option<usize> {
+    let end = start + 4;
+    if input.len() < end || !input[start..end].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    if input.get(end).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(end)
+}
+
+fn named_month_date_body(input: &[u8], start: usize) -> Option<usize> {
+    if let Some(month_end) = month_name_end(input, start) {
+        let day_start = date_space_end(input, month_end)?;
+        let day_end = day_number_end(input, day_start)?;
+        let mut year_start = day_end;
+        if input.get(year_start) == Some(&b',') {
+            year_start += 1;
+            while input.get(year_start) == Some(&b' ') {
+                year_start += 1;
+            }
+        } else {
+            year_start = date_space_end(input, year_start)?;
+        }
+        return four_digit_year_end(input, year_start);
+    }
+    let day_end = day_number_end(input, start)?;
+    let month_start = date_space_end(input, day_end)?;
+    let month_end = month_name_end(input, month_start)?;
+    let year_start = date_space_end(input, month_end)?;
+    four_digit_year_end(input, year_start)
+}
+
+fn named_month_date_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = named_month_date_body(input, start)?;
+    if let Some(time_start) = date_space_end(input, end) {
+        if let Some(time_end) = date_like_end(input, time_start) {
+            if time_like(&input[time_start..time_end]) {
+                end = time_suffix_end(input, time_end).unwrap_or(time_end);
+            }
+        }
+    }
+    time_value_boundary(input, end).then_some(end)
 }
 
 fn ipv4_like_end(input: &[u8], start: usize) -> Option<usize> {
@@ -4141,6 +4252,14 @@ fn parse_json_value(
     repairs: &mut PlainRepairs,
     bare: BareWords,
 ) -> Option<TokenKind> {
+    if let Some(end) = named_month_date_end(input, *i) {
+        out.push(b'"');
+        out.extend_from_slice(&input[*i..end]);
+        out.push(b'"');
+        repairs.unquoted_values += 1;
+        *i = end;
+        return Some(TokenKind::Other);
+    }
     if bare.allowed() {
         if let Some(end) = date_time_value_end(input, *i) {
             out.push(b'"');
@@ -10321,6 +10440,51 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (11, 9, 0, 2)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn named_month_dates_become_strings() {
+        let input = concat!(
+            "{\"d\": 2 Jan 2024}\n",
+            "{\"d\": 02 January 2024}\n",
+            "{\"d\": Jan 2, 2024}\n",
+            "{\"d\": September 15 2023}\n",
+            "{\"d\": 2 Jan 2024 12:30}\n",
+            "{\"d\": Jan 2, 2024 3:45 PM}\n",
+            "[2 Jan 2024, Jan 2, 2024]\n",
+            "{\"d\": \"2 Jan 2024\"}\n",
+            "{\"d\": Jan 2,2024}\n",
+            "{\"d\": 2 jan 2024}\n",
+            "Jan 2, 2024\n",
+            "{\"d\": 2 Jan}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"d\": \"2 Jan 2024\"}\n",
+                "{\"d\": \"02 January 2024\"}\n",
+                "{\"d\": \"Jan 2, 2024\"}\n",
+                "{\"d\": \"September 15 2023\"}\n",
+                "{\"d\": \"2 Jan 2024 12:30\"}\n",
+                "{\"d\": \"Jan 2, 2024 3:45 PM\"}\n",
+                "[\"2 Jan 2024\", \"Jan 2, 2024\"]\n",
+                "{\"d\": \"2 Jan 2024\"}\n",
+                "{\"d\": \"Jan 2,2024\"}\n",
+                "{\"d\": \"2 jan 2024\"}\n",
+                "\"Jan 2, 2024\"\n",
+                "{\"d\": 2 Jan}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (12, 1, 10, 1));
+        assert_eq!(r.fixes.unquoted_value, 11);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (12, 11, 0, 1)
         );
         assert_eq!(r2.fixes.total(), 0);
     }
