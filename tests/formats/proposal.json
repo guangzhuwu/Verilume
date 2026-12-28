@@ -1,0 +1,14 @@
+{
+  "kind": "verilume.proposal",
+  "version": 1,
+  "id": "p-20261208T090000Z",
+  "target": "data/records.jsonl",
+  "key": [
+    "src",
+    "id"
+  ],
+  "reason": "Restore the corrected answer for the two records.",
+  "created": "2026-12-08T09:00:00Z",
+  "patch": "p-20261208T090000Z.patch.jsonl",
+  "rows": 1
+}

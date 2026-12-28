@@ -72,6 +72,7 @@ pub enum Cmd {
     VerifyFile,
     ReconcileCampaign,
     LedgerBrowser,
+    PatchProposals,
     /// Saves the current workspace audit as the shared Markdown and JSON report pair.
     ExportAuditReport,
     ColumnEditor,
@@ -341,7 +342,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 196] = [
+    pub const ALL: [Cmd; 197] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -385,6 +386,7 @@ impl Cmd {
         Cmd::VerifyFile,
         Cmd::ReconcileCampaign,
         Cmd::LedgerBrowser,
+        Cmd::PatchProposals,
         Cmd::ExportAuditReport,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
@@ -626,6 +628,7 @@ impl Cmd {
             Cmd::VerifyFile => "Verify file…",
             Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
             Cmd::LedgerBrowser => "Ledger browser…",
+            Cmd::PatchProposals => "Patch proposals…",
             Cmd::ExportAuditReport => "Export audit report…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
@@ -849,6 +852,7 @@ impl Cmd {
             | Cmd::VerifyFile
             | Cmd::ReconcileCampaign
             | Cmd::LedgerBrowser
+            | Cmd::PatchProposals
             | Cmd::ExportAuditReport => "Audit & Repair",
             Cmd::Undo
             | Cmd::Redo
@@ -1496,6 +1500,7 @@ impl VerilumeApp {
             Cmd::VerifyFile => self.verify_file(),
             Cmd::ReconcileCampaign => self.reconcile_campaign(),
             Cmd::LedgerBrowser => self.browse_ledgers(),
+            Cmd::PatchProposals => self.open_proposals(),
             Cmd::ExportAuditReport => self.export_audit_report(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
@@ -2403,6 +2408,7 @@ impl VerilumeApp {
                         Cmd::ApplyPatch,
                         Cmd::ReconcileCampaign,
                         Cmd::LedgerBrowser,
+                        Cmd::PatchProposals,
                         Cmd::ExportAuditReport,
                         Cmd::FindDuplicates,
                         Cmd::WorkspaceOpen,

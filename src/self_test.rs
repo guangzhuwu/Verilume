@@ -814,6 +814,8 @@ fn released(step: StepFn) -> StepFn {
         if !matches!(r, Step::Wait) {
             app.recon.open = false;
             app.ledger.open = false;
+            app.repair.open = false;
+            app.proposals.open = false;
         }
         r
     })
@@ -3670,7 +3672,7 @@ impl SelfTest {
             Box::new(|_app, _c| {
                 use crate::app::commands::palette_matches;
                 const GROUP: &str = "Audit & Repair";
-                const AUDIT: [Cmd; 10] = [
+                const AUDIT: [Cmd; 11] = [
                     Cmd::FindDuplicates,
                     Cmd::WorkspaceOpen,
                     Cmd::WorkspaceRefresh,
@@ -3680,6 +3682,7 @@ impl SelfTest {
                     Cmd::VerifyFile,
                     Cmd::ReconcileCampaign,
                     Cmd::LedgerBrowser,
+                    Cmd::PatchProposals,
                     Cmd::ExportAuditReport,
                 ];
                 // A campaign asks these ten in one order, so they are listed together. Where a
@@ -3692,6 +3695,7 @@ impl SelfTest {
                     ("repair records", Cmd::RepairRecords),
                     ("reconcile", Cmd::ReconcileCampaign),
                     ("ledger browser", Cmd::LedgerBrowser),
+                    ("patch proposals", Cmd::PatchProposals),
                     ("audit report", Cmd::ExportAuditReport),
                 ] {
                     if !Cmd::all().any(|c| c == want && palette_matches(query, c)) {
@@ -30673,6 +30677,103 @@ r-2
                         )
                     }
                 }
+            })),
+        );
+        // The proposal inbox is the doorway an agent's suggestion comes through: its metadata and
+        // patch live beside the records, previewing opens the repair window under the proposal's
+        // own key, and dismissing moves the pair aside rather than deleting it. The records file
+        // is never touched by filing, previewing or dismissing.
+        s(
+            "proposal inbox: a composite-key proposal previews without changing the records file \
+             and dismiss moves it aside",
+            released(Box::new(|app, c| {
+                const RECORDS: &str = concat!(
+                    "{\"src\":\"a\",\"id\":1,\"q\":\"old\"}\n",
+                    "{\"src\":\"b\",\"id\":1,\"q\":\"keep\"}\n"
+                );
+                const PATCH: &str = "{\"src\":\"a\",\"id\":1,\"q\":\"new\"}\n";
+                let root = c.file("proposal-inbox");
+                let records = root.join("records.jsonl");
+                if c.first() {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let made = std::fs::create_dir_all(&root)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            std::fs::write(&records, RECORDS).map_err(|e| e.to_string())
+                        });
+                    if let Err(e) = made {
+                        return Step::Fail(format!("writing proposal fixtures: {e}"));
+                    }
+                    let key = vec!["src".to_string(), "id".to_string()];
+                    if let Err(e) =
+                        verilume::proposal::create(&root, "records.jsonl", &key, PATCH, "fix q")
+                    {
+                        return Step::Fail(format!("filing the proposal: {e}"));
+                    }
+                }
+                if c.mark == 0 {
+                    app.open_proposals_at(root.clone());
+                    let listed = app.proposals.listing.proposals.len();
+                    let clean = app.proposals.open
+                        && listed == 1
+                        && app.proposals.listing.problems.is_empty();
+                    if !clean {
+                        return Step::Fail(format!(
+                            "the inbox listed {listed} with {} problems: {}",
+                            app.proposals.listing.problems.len(),
+                            app.proposals.note
+                        ));
+                    }
+                    let id = app.proposals.listing.proposals[0].id.clone();
+                    app.preview_proposal(&id);
+                    c.mark = 1;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if app.repair.busy.is_some() {
+                    return if c.over(Duration::from_secs(20)) {
+                        Step::Fail("the proposal preview neither finished nor answered".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let Some(p) = app.repair.preview.clone() else {
+                    return Step::Fail(format!("no preview: {}", app.repair.note));
+                };
+                let lines: Vec<u64> = p.applied.iter().map(|a| a.line).collect();
+                if lines != [1] || app.repair.key != "src,id" {
+                    return Step::Fail(format!(
+                        "preview lines {lines:?} under key {:?}",
+                        app.repair.key
+                    ));
+                }
+                let unchanged = std::fs::read_to_string(&records).unwrap_or_default() == RECORDS;
+                if !unchanged {
+                    return Step::Fail("the preview wrote the records file".into());
+                }
+                let id = app.proposals.listing.proposals[0].id.clone();
+                app.dismiss_proposal(&id);
+                if !app.proposals.listing.proposals.is_empty() {
+                    return Step::Fail("the dismissed proposal stayed listed".into());
+                }
+                let dir = root.join(".verilume").join("proposals");
+                let names: Vec<String> = std::fs::read_dir(&dir)
+                    .map(|it| {
+                        it.flatten()
+                            .map(|e| e.file_name().to_string_lossy().into_owned())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let kept = names.iter().filter(|n| n.ends_with(".dismissed")).count();
+                if kept != 2 || std::fs::read_to_string(&records).unwrap_or_default() != RECORDS {
+                    return Step::Fail(format!(
+                        "dismiss kept {kept} of {:?} and changed={}",
+                        names, !unchanged
+                    ));
+                }
+                app.repair.open = false;
+                app.proposals.open = false;
+                check(true, "")
             })),
         );
         // A walk the status bar cancels has to give the window back. The only honest way to ask

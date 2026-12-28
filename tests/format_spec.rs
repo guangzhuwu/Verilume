@@ -12,6 +12,7 @@ use verilume::ai::privacy::Privacy;
 use verilume::case::{self, Case, Report as CaseReport, SourceState};
 use verilume::headless;
 use verilume::mcp;
+use verilume::proposal;
 use verilume::repair::{self, Refusal, Value as PatchValue, Watch};
 use verilume::report::{self, Report, Row, Status};
 use verilume::settings_file;
@@ -32,6 +33,7 @@ const REPORT_MD: &str = include_str!("formats/report.md");
 const CASE_REPORT_JSON: &str = include_str!("formats/case-report.json");
 const CASE_REPORT_MD: &str = include_str!("formats/case-report.md");
 const MCP_HANDSHAKE: &str = include_str!("formats/mcp-handshake.jsonl");
+const PROPOSAL: &str = include_str!("formats/proposal.json");
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1178,6 +1180,43 @@ fn repair_and_ledger_commands_keep_their_json_fields_and_append_rounds() {
         (merged["first_at"].as_u64(), merged["last_at"].as_u64()),
         (Some(1700000000123), Some(1700000005000))
     );
+}
+
+#[test]
+fn proposal_fixture_lists_under_its_id_with_a_relative_target_and_composite_key() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join(".verilume").join("proposals");
+    fs::create_dir_all(&dir).unwrap();
+    let meta: Value = serde_json::from_str(PROPOSAL).unwrap();
+    let id = meta["id"].as_str().unwrap();
+    let patch = meta["patch"].as_str().unwrap();
+    fs::write(dir.join(format!("{id}.proposal.json")), PROPOSAL).unwrap();
+    fs::write(
+        dir.join(patch),
+        include_str!("formats/patch-composite.jsonl"),
+    )
+    .unwrap();
+    let listing = proposal::list(d.path()).unwrap();
+    assert!(listing.problems.is_empty(), "{:?}", listing.problems);
+    assert_eq!(listing.proposals.len(), 1);
+    let p = &listing.proposals[0];
+    assert_eq!(p.kind, "verilume.proposal");
+    assert_eq!(p.version, 1);
+    assert_eq!(p.id, "p-20261208T090000Z");
+    assert_eq!(p.target, "data/records.jsonl");
+    assert!(!Path::new(&p.target).is_absolute());
+    assert_eq!(p.key, vec!["src".to_string(), "id".to_string()]);
+    assert_eq!(
+        p.reason,
+        "Restore the corrected answer for the two records."
+    );
+    assert_eq!(p.created, "2026-12-08T09:00:00Z");
+    assert_eq!(p.rows, 1);
+    assert_eq!(
+        p.target_path(d.path()),
+        d.path().join("data").join("records.jsonl")
+    );
+    assert_eq!(p.patch_path(d.path()), dir.join(patch));
 }
 
 #[test]
@@ -2507,6 +2546,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "case-report.json",
         "case-report.md",
         "mcp-handshake.jsonl",
+        "proposal.json",
     ] {
         assert!(
             FORMATS.contains(fixture),
@@ -2565,6 +2605,8 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "-32022",
         "`verilume_help`",
         "`--allow-write`",
+        "`verilume.proposal`",
+        "`proposal.json`",
         "`# Verilume session state`",
         "`# Verilume session`",
         "`# BigText session state`",

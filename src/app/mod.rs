@@ -88,6 +88,7 @@ pub mod preview;
 pub mod print_ui;
 pub mod problems_panel;
 pub mod properties;
+pub mod proposals;
 pub mod quick_open;
 pub mod raise;
 pub mod reconcile;
@@ -699,6 +700,9 @@ pub struct VerilumeApp {
     /// File → Ledger browser…: what a campaign's ledgers recorded, field by field, in the order
     /// its rounds ran them.
     pub ledger: ledger_window::LedgerUi,
+    /// File → Patch proposals…: corrections an agent filed for a records file, previewed and
+    /// applied through the repair window so the ledger keeps the change reversible.
+    pub proposals: proposals::ProposalsUi,
     pub json_diff: json_diff_panel::JsonDiffUi,
     /// A comparison to start once its document is ready: (document, other file).
     pub diff_pending: Option<(u64, PathBuf)>,
@@ -1308,6 +1312,7 @@ impl VerilumeApp {
             ren: rename_all::RenameUi::default(),
             recon: reconcile::ReconUi::default(),
             ledger: ledger_window::LedgerUi::default(),
+            proposals: proposals::ProposalsUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
             diff_switches: extras::DiffSwitches::default(),
@@ -4059,6 +4064,7 @@ impl eframe::App for VerilumeApp {
         self.repair_window(&ctx);
         self.reconcile_window(&ctx);
         self.ledger_window(&ctx);
+        self.proposals_window(&ctx);
         self.palette_window(&ctx);
         self.quick_open_window(&ctx);
         self.file_ops_window(&ctx);

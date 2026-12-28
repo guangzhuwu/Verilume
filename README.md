@@ -338,7 +338,9 @@ report or log excerpt can be shared without leaking secrets.
   LM Studio, llama.cpp); API keys stay in the system keychain.
 - **MCP gateway:** `verilume-cli mcp --root ./data` exposes read-only inspection tools over local stdio
   with root-directory confinement, redaction, result size caps and no write tools unless explicitly
-  allowed to a new file.
+  allowed to a new file. With `--allow-write`, `verilume_propose` files a patch proposal under the
+  root's `.verilume/proposals` folder for review in **File → Audit & Repair → Patch proposals…**;
+  the records file stays untouched until a person previews and applies the patch through repair.
 
 ## Auditable repair in five steps
 

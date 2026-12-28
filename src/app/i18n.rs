@@ -239,6 +239,7 @@ mod tests {
         "app" / "repair_window.rs",
         "app" / "report_export.rs",
         "app" / "ledger_window.rs",
+        "app" / "proposals.rs",
         "app" / "reconcile.rs",
         "app" / "rename_all.rs",
         "app" / "registers.rs",

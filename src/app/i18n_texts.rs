@@ -1429,6 +1429,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Cut a patch per drifted file", "Вырезать патч для каждого изменившегося файла", "O'zgargan har bir fayl uchun patch yozish"],
     ["Ledger: {file}", "Журнал: {file}", "Jurnal: {file}"],
     ["Ledger browser…", "Просмотр журналов…", "Jurnallarni ko'rish…"],
+    ["Patch proposals…", "Предложения исправлений…", "Tuzatish takliflari…"],
     ["Reading the ledgers", "Чтение журналов", "Jurnallar o'qilmoqda"],
     ["Round", "Раунд", "Raund"],
     ["{entries} entries in the ledgers; {shown} read; {kept} changes listed.", "Записей в журналах: {entries}; прочитано: {shown}; изменений в списке: {kept}.", "Jurnallarda {entries} yozuv; {shown} tasi o'qildi; ro'yxatda {kept} o'zgarish."],

@@ -493,6 +493,15 @@ impl VerilumeApp {
         self.open_repair_on(target, patches, Kind::Preview);
     }
 
+    /// Opens the window on a proposal's patch under the key the proposal named. The patch is one
+    /// file and the records are its target; the run previews before anything is written.
+    pub(crate) fn open_repair_proposal(&mut self, target: PathBuf, patch: PathBuf, key: &[String]) {
+        let ledger = ledger_beside(&target);
+        self.repair.begin(target, Vec::new(), vec![patch], ledger);
+        self.repair.key = key.join(",");
+        self.repair_run(Kind::Preview);
+    }
+
     /// The same window, opened on whether the file already says what the patches say.
     pub(crate) fn open_repair_check(&mut self, target: PathBuf, patches: Vec<PathBuf>) {
         self.open_repair_on(target, patches, Kind::Checked);

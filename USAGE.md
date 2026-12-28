@@ -593,7 +593,14 @@ that would change a file (`replace`, `print`, `rename`, `repair`, `ledger`, `cas
 `sqldump`) are not offered, nor `ask`, which would spend the provider's credits, nor `mcp`, which
 would only start another server; naming one says why. `-o` and
 its like write nothing unless `--allow-write` was given, and then only to a name that is not there
-yet and is not a link. `--root DIR` says what the caller may read (repeatable; else the working directory), and a
+yet and is not a link. With `--allow-write`, `verilume_propose` files a correction proposal as a
+pair of new files under the `.verilume/proposals` folder of the root that holds the target: the
+target's relative path, the key fields (`id` unless told), a reason and a JSON Lines patch keyed by
+those fields. It never changes a records file and refuses a target outside the root, so the
+suggestion is a separate artifact until a person previews it in File → Audit & Repair → Patch
+proposals… and applies it through Repair records, which keeps its ledger. `--root DIR` says what
+the caller may read
+(repeatable; else the working directory), and a
 path reaching outside every root — or a link that leads out of one — is refused rather than run,
 including a file named in `args`, which is held to the same rule as one named in a parameter.
 `--settings FILE` takes the privacy of another settings file, and `--no-redact` passes the text
@@ -1459,6 +1466,15 @@ each answers when the word is typed out rather than on every keystroke, because 
 again after every round that lands. The list holds 400 changes and says how many entries it read to
 reach them, so forty rows are not read as proof that nothing else changed; a walk the status bar
 cancels gives the window back with the list it can stand behind rather than part of one.
+
+File → Audit & Repair → Patch proposals… lists the corrections an agent filed under the
+workspace root's `.verilume/proposals` folder. Each row names the records file, the key fields,
+the patch row count, the creation time and the reason; **Choose folder…** picks another root
+(including the proposals folder itself) and **Refresh** reads it again. **Preview** opens that
+patch in Repair records under the proposal's own key, composite keys included, so what is
+previewed is what the agent meant and nothing is written until the repair is applied and its
+ledger recorded. **Dismiss** renames the metadata and patch to `.dismissed` instead of deleting
+them. The records file is never changed by listing, previewing or dismissing.
 
 File → Print… (Ctrl+Alt+Shift+P) is the `print` command's sheet inside a window: the paper with its
 direction, the margins in millimetres and the type size in points, the line numbers and wrapping,

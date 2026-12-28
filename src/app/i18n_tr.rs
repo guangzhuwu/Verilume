@@ -1156,6 +1156,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Cut a patch per drifted file", "Sapan her dosya için bir yama kes"),
     ("Ledger: {file}", "Kayıt: {file}"),
     ("Ledger browser…", "Kayıt gezgini…"),
+    ("Patch proposals…", "Yama önerileri…"),
     ("Reading the ledgers", "Kayıtlar okunuyor"),
     ("Round", "Tur"),
     ("{entries} entries in the ledgers; {shown} read; {kept} changes listed.", "Kayıtlarda {entries} girdi; {shown} okundu; listede {kept} değişiklik."),

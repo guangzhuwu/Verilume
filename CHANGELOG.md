@@ -10,6 +10,28 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Agent proposals wait for a person**:
+  `verilume-cli mcp --allow-write` adds `verilume_propose`, which files a
+  correction as `<id>.proposal.json` plus `<id>.patch.jsonl` under the
+  `.verilume/proposals` folder of the root that holds the target, without
+  changing a records file. It takes
+  `target`, `patch`, `key` (text or list, default `id`) and `reason`, and
+  refuses a target outside the root, a path that already exists, a malformed
+  patch or a server started without `--allow-write`. **File → Audit & Repair
+  → Patch proposals…** lists each proposal's records file, key fields, rows,
+  time and reason; **Preview** opens the patch in Repair records under the
+  proposal's own key, composite keys included, so applying it keeps the
+  ordinary ledger undo; **Dismiss** renames both files to `.dismissed` rather
+  than deleting them. Listing, previewing and dismissing never change the
+  records file, and a listing refuses a bad `id` or a target link that leaves
+  the root. FORMATS.md, FEATURES.md, USAGE.md, README.md, README.zh.md, the
+  fixture `tests/formats/proposal.json` and the GUI self-test step describe
+  the contract. Red: the listing tests for a spaced `id` and an out-of-root
+  target link failed before the checks were added. Reverse mutation: changing
+  the default key in the normalizer to `changed` failed the empty-key test;
+  restored and green. Green: full gates pass: lib 1385, bins 369, self-test
+  495 passed and 49 skipped, cargo test --test format_spec 15 passed.
+
 - **Dotted dates stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep dotted dates
   (`02.01.2024`, `2024.01.02`, `1.2.2024`, a trailing time such as

@@ -803,6 +803,56 @@ a `tools/call` to `verilume_help` for `workspace`, and a `tools/call` to the hid
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"verilume_repair","arguments":{}}}
 ```
 
+## Patch proposals
+
+An agent's correction suggestion is a pair of files under the workspace root's
+`.verilume/proposals` folder: `<id>.proposal.json` holds the metadata below and
+`<id>.patch.jsonl` holds an ordinary patch keyed by the metadata's `key` fields. Creating a
+proposal adds only those two new files; it never changes a records file. Dismissing renames both
+to `.proposal.dismissed` and `.patch.dismissed` rather than deleting them. The metadata file is
+UTF-8 JSON with a trailing newline:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `kind` | string | Always `verilume.proposal`. |
+| `version` | integer | Currently `1`. Unknown versions are refused. |
+| `id` | string | File stem; letters, digits, `-` and `_`. Must match the metadata filename. |
+| `target` | string | Records file path relative to the root, using `/`; absolute paths and escapes are refused. |
+| `key` | array of strings | Record key fields, each trimmed and non-empty; omitted or empty defaults to `id` when created. |
+| `reason` | string, optional | Why the correction is suggested, at most 2000 characters. |
+| `created` | string | UTC time, RFC 3339 with a `Z` suffix. |
+| `patch` | string | Plain sibling filename under `.verilume/proposals`, not a path. |
+| `rows` | integer | Number of JSON Lines records in the patch. |
+
+The patch file is UTF-8 JSON Lines: each non-blank line is one record object carrying every key
+field as a non-null value and at least one field outside the key. It is bounded at 1 MiB. A
+listing refuses metadata whose `id` has characters outside letters, digits, `-` and `_` or whose
+filename does not match it, whose `target` escapes the root (including through a symbolic link),
+or whose patch is missing, linked or not a regular file; malformed metadata is reported without
+hiding valid proposals.
+
+`tests/formats/proposal.json`:
+
+```json
+{
+  "kind": "verilume.proposal",
+  "version": 1,
+  "id": "p-20261208T090000Z",
+  "target": "data/records.jsonl",
+  "key": [
+    "src",
+    "id"
+  ],
+  "reason": "Restore the corrected answer for the two records.",
+  "created": "2026-12-08T09:00:00Z",
+  "patch": "p-20261208T090000Z.patch.jsonl",
+  "rows": 1
+}
+```
+
+The proposal's patch uses the composite-key shape shown in `patch-composite.jsonl`, stored beside
+the metadata under the `patch` filename.
+
 ## Session and configuration compatibility
 
 Settings and sessions are line-oriented `key=value` text. Both readers tolerate a UTF-8 BOM on
@@ -875,6 +925,7 @@ turning off line-ending conversion so the files stay as shown:
 | `report.json` | Shared report in JSON. |
 | `report.md` | The same report in Markdown. |
 | `mcp-handshake.jsonl` | Modern MCP discover, tools/list, help and hidden-tool refusal. |
+| `proposal.json` | Patch proposal metadata with a relative target and composite key. |
 
 The compatibility fixtures under `tests/compat/` cover older settings, sessions, recovery and
 state files. Run the format guard with:

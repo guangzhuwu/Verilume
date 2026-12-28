@@ -38,6 +38,7 @@ use serde_json::{json, Map, Value};
 use crate::ai::config::AiConfig;
 use crate::ai::privacy::{Privacy, Redact};
 use crate::headless;
+use crate::proposal;
 
 /// The revision this speaks without a handshake: every request says what it speaks.
 const MODERN: &str = "2026-07-28";
@@ -489,6 +490,11 @@ fn instructions() -> String {
         "\nThese are not offered, because they would change the user's files: {}.",
         held.join(", ")
     ));
+    s.push_str(
+        "\nWith --allow-write, verilume_propose files a patch proposal under the root's \
+         .verilume/proposals folder without changing any records file; the user previews and \
+         applies it in the app, where the ledger makes the change reversible.",
+    );
     s
 }
 
@@ -533,6 +539,39 @@ fn tools() -> Vec<Value> {
             "properties": {
                 "command": { "type": "string", "description": "the command to read up on" },
             },
+        },
+    }));
+    ts.push(json!({
+        "name": "verilume_propose",
+        "title": "Verilume patch proposal",
+        "description": "Files a patch proposal for one records file under the workspace root's \
+                        .verilume/proposals folder without changing the records file. The user \
+                        previews, applies or dismisses it in Verilume. Requires --allow-write. \
+                        patch is JSON Lines text, one object per record, each holding every key \
+                        field and at least one field to change.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "description": "The records file, relative to the first root or absolute \
+                                    under a root.",
+                },
+                "patch": {
+                    "type": "string",
+                    "description": "JSON Lines text: one object per record, with every key \
+                                    field and at least one correction.",
+                },
+                "key": {
+                    "type": "string",
+                    "description": "Comma separated key fields; defaults to id.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Why the corrections are suggested; shown in the inbox.",
+                },
+            },
+            "required": ["target", "patch"],
         },
     }));
     ts
@@ -862,6 +901,9 @@ impl Server {
                 None => completed(index(), json!({ "commands": headless::commands() })),
             };
         }
+        if tool == "propose" {
+            return self.propose(&args);
+        }
         if !headless::commands().contains(&tool) {
             return refused(format!(
                 "no command {tool}; verilume_help with no argument lists them"
@@ -925,6 +967,123 @@ impl Server {
         );
         done.insert("isError".into(), json!(code >= 2));
         done
+    }
+
+    /// Files a patch proposal under the root that holds `target`, without touching the records
+    /// file. The proposal is a pair of new files, so a caller with --allow-write still cannot
+    /// overwrite a person's data or an older proposal.
+    fn propose(&self, args: &Map<String, Value>) -> Map<String, Value> {
+        if let Some(k) = args
+            .keys()
+            .find(|k| !matches!(k.as_str(), "target" | "patch" | "key" | "reason"))
+        {
+            return refused(format!(
+                "verilume_propose has no parameter {k}; it has key, patch, reason, target"
+            ));
+        }
+        if !self.allow_write {
+            return refused(
+                "verilume_propose writes a proposal file. Start the server with --allow-write \
+                 to let proposals be filed; the records files are never changed by it"
+                    .into(),
+            );
+        }
+        let Some(target) = args.get("target").and_then(Value::as_str) else {
+            return refused("verilume_propose needs target as a string".into());
+        };
+        let Some(patch_text) = args.get("patch").and_then(Value::as_str) else {
+            return refused("verilume_propose needs patch as a string".into());
+        };
+        let key: Vec<String> = match args.get("key") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::String(s)) => s
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+            Some(Value::Array(xs)) => {
+                let mut out = Vec::new();
+                for x in xs {
+                    let Some(s) = x.as_str() else {
+                        return refused("key should be text fields, one per entry".into());
+                    };
+                    if !s.trim().is_empty() {
+                        out.push(s.trim().to_string());
+                    }
+                }
+                out
+            }
+            Some(_) => {
+                return refused(
+                    "key should be a comma separated list or a list of field names".into(),
+                )
+            }
+        };
+        let reason = match args.get("reason") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(s)) => s.as_str(),
+            Some(_) => return refused("reason should be text".into()),
+        };
+        let here = match self.inside(target) {
+            Ok(p) => p,
+            Err(e) => return refused(e),
+        };
+        let real = match std::fs::canonicalize(&here) {
+            Ok(p) => p,
+            Err(e) => {
+                return refused(format!(
+                    "the target file {target} is not under the folders this server reads: {e}"
+                ))
+            }
+        };
+        let Some(root) = self.roots.iter().find(|r| {
+            std::fs::canonicalize(r)
+                .map(|rr| real.starts_with(rr))
+                .unwrap_or(false)
+        }) else {
+            return refused(format!(
+                "{target} is outside the folders this server reads ({}), so no proposal was filed",
+                self.names()
+            ));
+        };
+        let shown = real
+            .strip_prefix(
+                self.roots
+                    .iter()
+                    .find_map(|r| {
+                        std::fs::canonicalize(r)
+                            .ok()
+                            .filter(|rr| real.starts_with(rr))
+                    })
+                    .unwrap_or_else(|| root.clone()),
+            )
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| target.to_string());
+        let p = match proposal::create(root, &shown, &key, patch_text, reason) {
+            Ok(p) => p,
+            Err(e) => return refused(format!("verilume_propose refused: {e}")),
+        };
+        let text = format!(
+            "Filed proposal {} for {} ({} records; key fields: {}). No records file changed. \
+             Preview it in Verilume under Audit & Repair → Patch proposals…, then apply it \
+             through Repair records so the run keeps its ledger.",
+            p.id,
+            p.target,
+            p.rows,
+            p.key.join(",")
+        );
+        completed(
+            text,
+            json!({
+                "proposal": p.id,
+                "target": p.target,
+                "patch": format!("{}/{}", proposal::DIR, p.patch),
+                "rows": p.rows,
+                "key": p.key,
+                "created": p.created,
+            }),
+        )
     }
 
     /// The command line a call means, with every path it names put where the roots are.
@@ -1486,7 +1645,7 @@ mod tests {
     #[test]
     fn every_tool_is_named_and_typed_the_way_the_protocol_allows() {
         let ts = tools();
-        assert_eq!(ts.len(), headless::commands().len() - HIDDEN.len() + 1);
+        assert_eq!(ts.len(), headless::commands().len() - HIDDEN.len() + 2);
         for t in &ts {
             let name = t["name"].as_str().unwrap();
             assert!(!name.is_empty() && name.len() <= 128, "{name}");
@@ -1500,7 +1659,7 @@ mod tests {
             assert!(schema.is_object() && schema["type"] == "object", "{name}");
             let props = schema["properties"].as_object().unwrap();
             assert!(
-                props.contains_key("args") || name == "verilume_help",
+                props.contains_key("args") || name == "verilume_help" || name == "verilume_propose",
                 "{name}"
             );
             for (k, v) in props {
@@ -2745,5 +2904,140 @@ mod tests {
                 "{arg} would open a socket"
             );
         }
+    }
+
+    #[test]
+    fn propose_is_listed_and_requires_allow_write_before_it_writes_anything() {
+        let ts = tools();
+        let t = ts
+            .iter()
+            .find(|t| t["name"] == "verilume_propose")
+            .expect("the proposal tool is listed");
+        assert_eq!(t["inputSchema"]["required"], json!(["target", "patch"]));
+        assert!(t["description"]
+            .as_str()
+            .unwrap()
+            .contains("without changing"));
+
+        let d = tempfile::tempdir().unwrap();
+        let records = d.path().join("records.jsonl");
+        let before = "{\"id\":1,\"answer\":\"A\"}\n";
+        std::fs::write(&records, before).unwrap();
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "verilume_propose", "arguments": {
+                "target": "records.jsonl",
+                "patch": "{\"id\":1,\"answer\":\"B\"}",
+                "reason": "answer B"
+            }}),
+        );
+        let mut closed = Server::new(vec![d.path().to_path_buf()], None, false);
+        let r = results(&mut closed, &call);
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--allow-write"));
+        assert!(!d.path().join(".verilume").exists());
+        assert_eq!(std::fs::read_to_string(&records).unwrap(), before);
+
+        let mut open = Server::new(vec![d.path().to_path_buf()], None, true);
+        let r = results(&mut open, &call);
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+        assert_eq!(std::fs::read_to_string(&records).unwrap(), before);
+        let id = r["structuredContent"]["proposal"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(&id), "{text}");
+        assert!(text.contains("No records file changed"), "{text}");
+        let got = crate::proposal::list(d.path()).unwrap();
+        assert!(got.problems.is_empty(), "{:?}", got.problems);
+        assert_eq!(got.proposals.len(), 1);
+        let p = &got.proposals[0];
+        assert_eq!(p.id, id);
+        assert_eq!(p.target, "records.jsonl");
+        assert_eq!(p.key, vec!["id".to_string()]);
+        assert_eq!(p.reason, "answer B");
+        assert_eq!(p.rows, 1);
+        assert_eq!(
+            std::fs::read_to_string(p.patch_path(d.path())).unwrap(),
+            "{\"id\":1,\"answer\":\"B\"}\n"
+        );
+    }
+
+    #[test]
+    fn propose_refuses_bad_patch_text_unknown_fields_and_targets_outside_the_root() {
+        let d = tempfile::tempdir().unwrap();
+        let records = file(&d, "records.jsonl", "{\"id\":1}\n");
+        let outside = tempfile::tempdir().unwrap();
+        let secret = file(&outside, "secret.jsonl", "{\"id\":1}\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, true);
+        let bad = [
+            json!({"target": "records.jsonl", "patch": "not json"}),
+            json!({"target": "records.jsonl", "patch": "{\"id\":1}"}),
+            json!({"target": "records.jsonl", "patch": "{\"id\":1,\"x\":2}", "key": "answer"}),
+            json!({"target": "records.jsonl", "patch": "{\"id\":1,\"x\":2}", "extra": true}),
+            json!({"target": "missing.jsonl", "patch": "{\"id\":1,\"x\":2}"}),
+            json!({"target": secret, "patch": "{\"id\":1,\"x\":2}"}),
+            json!({"target": records, "patch": "{\"id\":1,\"x\":2}", "reason": 7}),
+        ];
+        for (i, a) in bad.iter().enumerate() {
+            let call = req(
+                json!(i),
+                "tools/call",
+                json!({"name": "verilume_propose", "arguments": a}),
+            );
+            let r = results(&mut s, &call);
+            assert_eq!(r["isError"], true, "case {i}: {a}");
+        }
+        assert!(crate::proposal::list(d.path())
+            .unwrap()
+            .proposals
+            .is_empty());
+        assert_eq!(std::fs::read_to_string(&records).unwrap(), "{\"id\":1}\n");
+    }
+
+    #[test]
+    fn propose_takes_composite_keys_as_text_or_a_list_and_reports_relative_paths() {
+        let d = tempfile::tempdir().unwrap();
+        file(&d, "records.jsonl", "{\"src\":\"a\",\"id\":1}\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, true);
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "verilume_propose", "arguments": {
+                "target": "records.jsonl",
+                "patch": "{\"src\":\"a\",\"id\":1,\"note\":\"fixed\"}\n",
+                "key": "src, id"
+            }}),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+        let sc = &r["structuredContent"];
+        assert_eq!(sc["target"], "records.jsonl");
+        assert_eq!(sc["key"], json!(["src", "id"]));
+        assert!(sc["patch"]
+            .as_str()
+            .unwrap()
+            .starts_with(".verilume/proposals/"));
+        assert!(
+            !sc.to_string().contains(&d.path().display().to_string()),
+            "{sc}"
+        );
+        let call = req(
+            json!(2),
+            "tools/call",
+            json!({"name": "verilume_propose", "arguments": {
+                "target": "records.jsonl",
+                "patch": "{\"src\":\"a\",\"id\":1,\"note\":\"fixed again\"}",
+                "key": ["src", "id"]
+            }}),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+        assert_eq!(crate::proposal::list(d.path()).unwrap().proposals.len(), 2);
     }
 }

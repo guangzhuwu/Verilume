@@ -67,6 +67,7 @@ pub mod patterns;
 pub mod pdf;
 pub mod pipe;
 pub mod print;
+pub mod proposal;
 pub mod redact;
 pub mod remote;
 pub mod rename;

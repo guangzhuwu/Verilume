@@ -1157,6 +1157,7 @@ pub static ES: &[(&str, &str)] = &[
     ("Cut a patch per drifted file", "Cortar un parche por archivo desviado"),
     ("Ledger: {file}", "Registro: {file}"),
     ("Ledger browser…", "Explorador de registros…"),
+    ("Patch proposals…", "Propuestas de parche…"),
     ("Reading the ledgers", "Leyendo los registros"),
     ("Round", "Ronda"),
     ("{entries} entries in the ledgers; {shown} read; {kept} changes listed.", "{entries} entradas en los registros; {shown} leídas; {kept} cambios en la lista."),

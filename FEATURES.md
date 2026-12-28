@@ -1648,6 +1648,12 @@ keyboard shortcuts.
   entries it read to reach them, so forty rows are not read as proof that nothing else changed, and
   a walk the status bar cancels gives the window back rather than leaving a part of a run that
   cannot be counted.
+- **File → Audit & Repair → Patch proposals…** is the inbox for corrections an agent files without
+  touching a records file: each pair under the root's `.verilume/proposals` folder names its target,
+  key fields, reason, creation time and patch row count. **Preview** opens the patch in Repair
+  records under the proposal's own key, composite keys included, so the preview is what the agent
+  meant and applying it keeps the ordinary ledger undo; **Dismiss** renames both files to
+  `.dismissed` rather than deleting them. Listing, previewing and dismissing never change records.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `verilume-cli schema`
@@ -1965,7 +1971,10 @@ keyboard shortcuts.
   path reaching outside one, or a link leading out of it, is refused rather than run — including a
   file named in the free-form argument list, which is held to the same folders as one named in a
   parameter. Writing needs
-  `--allow-write` and a name that is not there yet and is not a link. `verilume-cli mcp
+  `--allow-write` and a name that is not there yet and is not a link. With `--allow-write`,
+  `verilume_propose` files a patch proposal pair under the `.verilume/proposals` folder of the
+  root that holds the target, without changing any records file, ready for the app's proposal
+  inbox. `verilume-cli mcp
   --print-config` prints the setup a client asks for — the program to run, the folders it may read,
   and what it is allowed to do — so connecting Verilume to an agent is a paste rather than a search
   through the manual. **AI → AI settings** says the same in words inside the window — which folders,

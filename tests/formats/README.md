@@ -18,6 +18,7 @@ and check the documentation alongside them.
 | `report.json`, `report.md` | The shared report in JSON and Markdown |
 | `case-report.json`, `case-report.md` | An investigation case report in JSON and Markdown |
 | `mcp-handshake.jsonl` | Modern MCP requests: discover, tools/list, help and a hidden-tool refusal |
+| `proposal.json` | Patch proposal metadata with a relative target and composite key |
 
 The files are stored byte for byte (LF line endings); `tests/formats/.gitattributes` keeps line
 ending conversion away from them. Run the guard with:

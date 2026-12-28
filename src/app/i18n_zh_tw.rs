@@ -1143,6 +1143,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Cut a patch per drifted file", "為每個發生漂移的檔案各切一個修補檔"),
     ("Ledger: {file}", "賬簿：{file}"),
     ("Ledger browser…", "賬簿瀏覽器…"),
+    ("Patch proposals…", "修復提案…"),
     ("Reading the ledgers", "正在讀取賬簿"),
     ("Round", "輪次"),
     ("{entries} entries in the ledgers; {shown} read; {kept} changes listed.", "賬簿共 {entries} 條記錄；已讀 {shown} 條；列出 {kept} 處改動。"),
