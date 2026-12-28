@@ -3,6 +3,14 @@
 use egui::containers::menu::{self, MenuButton, MenuConfig, MenuState};
 use egui::{style::ScrollStyle, InnerResponse, IntoAtoms, Popup, PopupCloseBehavior, Response, Ui};
 
+/// Dense rows for menu popups so long menus still fit a short laptop window.
+pub fn compact(ui: &mut Ui) {
+    let sp = &mut ui.spacing_mut();
+    sp.item_spacing.y = 1.0;
+    sp.button_padding = egui::vec2(10.0, 1.0);
+    sp.interact_size.y = 18.0;
+}
+
 pub fn button<'a, R>(
     ui: &mut Ui,
     label: impl IntoAtoms<'a>,
@@ -57,6 +65,7 @@ pub fn scrollable<R>(
 
 fn show<R>(ui: &mut Ui, height: f32, reopened: bool, contents: impl FnOnce(&mut Ui) -> R) -> R {
     ui.set_max_height(height.max(1.0));
+    compact(ui);
     // A menu row stays on one line, so the popup is as wide as its widest label. Text wraps by
     // default in a vertical `Ui`, and the pass that sizes the popup measures a folding label at
     // the width it was guessed with, which is narrower than the row it then breaks in two.

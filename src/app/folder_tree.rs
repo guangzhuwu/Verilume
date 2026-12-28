@@ -714,25 +714,13 @@ impl VerilumeApp {
             drops.push((root.clone(), head.rect));
             drawn.push((root.clone(), head.rect));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .small_button("×")
-                    .on_hover_text(tr("Hide the side bar"))
-                    .clicked()
-                {
+                if super::theme::icon_button(ui, "×", tr("Hide the side bar")).clicked() {
                     act = Some(Act::Hide);
                 }
-                if ui
-                    .small_button("⟳")
-                    .on_hover_text(tr("Read the folders again"))
-                    .clicked()
-                {
+                if super::theme::icon_button(ui, "⟳", tr("Read the folders again")).clicked() {
                     act = Some(Act::Refresh);
                 }
-                if ui
-                    .small_button("⊟")
-                    .on_hover_text(tr("Collapse all folders"))
-                    .clicked()
-                {
+                if super::theme::icon_button(ui, "⊟", tr("Collapse all folders")).clicked() {
                     act = Some(Act::CollapseAll);
                 }
                 let glyph = if self.folder.order.desc {
@@ -769,6 +757,7 @@ impl VerilumeApp {
         let filter = ui.add(
             egui::TextEdit::singleline(&mut self.folder.filter)
                 .hint_text(tr("Filter names"))
+                .margin(egui::Margin::symmetric(8, 6))
                 .desired_width(f32::INFINITY),
         );
         if filter.changed() {
@@ -779,7 +768,7 @@ impl VerilumeApp {
             .docs
             .get(self.active)
             .and_then(|d| d.unpacked_from.clone().or_else(|| d.path.clone()));
-        let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+        let row_h = ui.text_style_height(&egui::TextStyle::Body) + 8.0;
         // The icons asked for until now get their turn in the frame, read for the square they are
         // drawn in.
         let side = (super::file_icons::BOX * ui.ctx().pixels_per_point()).round() as u32;

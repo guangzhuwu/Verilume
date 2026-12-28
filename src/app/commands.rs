@@ -15,6 +15,32 @@ use super::i18n::{tr, trf};
 use super::{text_menu, toggle_split, GotoDialog, GotoMode, VerilumeApp};
 use crate::menus;
 
+/// The product mark at the left of the menu bar: a drawn V in the accent colour and the name.
+/// Hover only, so it never takes a click or the first menu slot.
+fn brand_mark(ui: &mut egui::Ui) {
+    let pal = super::theme::Palette::current(ui);
+    let height = ui.spacing().interact_size.y.max(22.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(104.0, height), egui::Sense::hover());
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 10.0, rect.center().y),
+        egui::vec2(20.0, 20.0),
+    );
+    let painter = ui.painter();
+    super::theme::paint_mark(painter, icon, pal.accent, pal.on_accent);
+    painter.text(
+        egui::pos2(icon.right() + 7.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        "Verilume",
+        egui::FontId::proportional(15.0),
+        pal.text,
+    );
+    painter.vline(
+        rect.right() - 4.0,
+        rect.y_range().shrink(3.0),
+        egui::Stroke::new(1.0, pal.border),
+    );
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cmd {
     New,
@@ -2184,7 +2210,7 @@ impl VerilumeApp {
             let under = bar
                 .filter(|r| r.is_positive())
                 .map_or(ctx.content_rect().top(), |r| r.bottom());
-            (ctx.content_rect().bottom() - under - 16.0).max(160.0)
+            (ctx.content_rect().bottom() - under - 24.0).max(160.0)
         }
 
         /// A top-level menu whose rows scroll at the room the window has left for them. The rows
@@ -2197,6 +2223,7 @@ impl VerilumeApp {
         /// for their own height, and the scroll only governs the frames that are drawn.
         fn top_menu(ui: &mut egui::Ui, room: f32, title: &str, add: impl FnOnce(&mut egui::Ui)) {
             ui.menu_button(title, |ui| {
+                crate::menus::compact(ui);
                 // The child of a scroll area keeps the menu's own layout, so the rows are as wide
                 // as the widest of them, which is what a menu looks like without one.
                 if ui.is_sizing_pass() {
@@ -2239,6 +2266,7 @@ impl VerilumeApp {
         // rather than borrowed so a group nested in one can record itself too.
         let groups = RefCell::new(std::mem::take(&mut self.menu_groups));
         egui::MenuBar::new().ui(ui, |ui| {
+            brand_mark(ui);
             top_menu(ui, room, tr("File"), |ui| {
                 for c in [Cmd::New, Cmd::Open] {
                     run = run.or(self.item(ui, c));

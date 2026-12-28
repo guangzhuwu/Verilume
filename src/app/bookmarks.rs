@@ -291,6 +291,7 @@ impl VerilumeApp {
                                 let resp = ui.add_sized(
                                     [NOTE_W, h],
                                     egui::TextEdit::singleline(&mut note)
+                                        .id_salt(("bookmark_note", d.id, at))
                                         .hint_text(tr("Add a note")),
                                 );
                                 if focus == Some(at) {

@@ -688,7 +688,8 @@ impl VerilumeApp {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
-                .default_pos(egui::pos2(area.right() - 720.0, area.top() + 90.0).max(area.min))
+                .max_width(660.0)
+                .default_pos(egui::pos2(area.right() - 680.0, area.top() + 90.0).max(area.min))
                 .show(ctx, |ui| {
                     if !enabled {
                         ui.disable();
@@ -794,7 +795,7 @@ impl VerilumeApp {
             });
             if !self.search.status.is_empty() {
                 ui.separator();
-                ui.label(&self.search.status);
+                ui.add(egui::Label::new(&self.search.status).wrap());
             }
             self.regex_error(ui, codec);
         })
@@ -826,11 +827,14 @@ impl VerilumeApp {
                 }
             });
         });
-        // Room for the three buttons right of the field.
-        let width = (ui.available_width() - 96.0).max(160.0);
+        // Room for the three buttons right of the field: compact padding and gaps keep the row
+        // inside the fields column instead of widening the window over the document.
+        let width = (ui.available_width() - 144.0).max(160.0);
         ui.horizontal(|ui| {
             // The buttons beside the field are as tall as it.
             ui.spacing_mut().interact_size.y = WINDOW_FIELD_HEIGHT;
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().button_padding.x = 6.0;
             self.find_field(ui, width, Some(WINDOW_FIELD_MARGIN), act);
             self.history_button(ui);
             menus::button(ui, "★", |ui| self.saved_menu(ui))
@@ -898,12 +902,13 @@ impl VerilumeApp {
     }
 
     fn search_window_buttons(&mut self, ui: &mut egui::Ui, act: &mut SearchActions) {
-        let size = [WINDOW_BUTTON_WIDTH, 22.0];
+        let pal = super::theme::Palette::current(ui);
+        let size = [WINDOW_BUTTON_WIDTH, 26.0];
         let button = |ui: &mut egui::Ui, text: &str| ui.add_sized(size, egui::Button::new(text));
         // The default button: what Enter in the field does.
-        let selection = ui.visuals().selection;
-        let next = egui::Button::new(RichText::new(tr("Find next")).color(selection.stroke.color))
-            .fill(selection.bg_fill);
+        let next = egui::Button::new(RichText::new(tr("Find next")).color(pal.on_accent).strong())
+            .fill(pal.accent)
+            .stroke(egui::Stroke::NONE);
         if ui
             .add_sized(size, next)
             .on_hover_text(tr("Find next (F3)"))
@@ -942,7 +947,7 @@ impl VerilumeApp {
                 .add_enabled(
                     takers >= 2,
                     egui::Button::new(tr("Every tab"))
-                        .min_size(egui::vec2(WINDOW_BUTTON_WIDTH, 22.0)),
+                        .min_size(egui::vec2(WINDOW_BUTTON_WIDTH, 26.0)),
                 )
                 .on_disabled_hover_text(tr(
                     "Two tabs that take edits are needed to replace on every tab",
@@ -1123,7 +1128,12 @@ impl VerilumeApp {
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(8, 2))
                 .show(ui, |ui| {
-                    ui.label(RichText::new(regex_error_text(&e)).monospace().color(color));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(regex_error_text(&e)).monospace().color(color),
+                        )
+                        .wrap(),
+                    );
                 });
         }
     }

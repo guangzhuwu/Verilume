@@ -53,6 +53,26 @@ struct TabList {
     pick: Option<usize>,
 }
 
+/// The close mark of a tab: a quiet glyph that gains a soft square under the pointer.
+fn close_button(ui: &mut egui::Ui) -> (egui::Rect, bool) {
+    let pal = super::theme::Palette::current(ui);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::CLICK);
+    let hovered = resp.hovered();
+    if hovered {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(pal.radius_small), pal.hover);
+    }
+    let color = if hovered { pal.text } else { pal.muted };
+    let galley = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap("×".to_string(), egui::FontId::proportional(14.0), color));
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("Close tab")));
+    let resp = resp.on_hover_text(tr("Close tab"));
+    (rect, resp.clicked())
+}
+
 impl VerilumeApp {
     /// Keeps `mru` in step with the active tab and the open documents.
     pub(super) fn track_mru(&mut self) {
@@ -427,6 +447,16 @@ impl VerilumeApp {
                                         .sense(egui::Sense::click_and_drag()),
                                 );
                                 if i == self.active {
+                                    let pal = super::theme::Palette::current(ui);
+                                    let line = egui::Rect::from_min_max(
+                                        egui::pos2(r.rect.left() + 8.0, r.rect.bottom() - 2.0),
+                                        egui::pos2(r.rect.right() - 8.0, r.rect.bottom()),
+                                    );
+                                    ui.painter().rect_filled(
+                                        line,
+                                        egui::CornerRadius::same(1),
+                                        pal.accent,
+                                    );
                                     active_rect = Some(r.rect);
                                 }
                                 r.dnd_set_drag_payload(i);
@@ -491,12 +521,12 @@ impl VerilumeApp {
                                     }
                                 });
                                 if !d.pinned {
-                                    let x = ui.small_button("×");
-                                    if x.clicked() {
+                                    let (x_rect, x_click) = close_button(ui);
+                                    if x_click {
                                         close = Some(d.id);
                                     }
                                     if i == self.active {
-                                        active_rect = active_rect.map(|a| a.union(x.rect));
+                                        active_rect = active_rect.map(|a| a.union(x_rect));
                                     }
                                 }
                                 if i == self.active && reveal {
@@ -504,7 +534,7 @@ impl VerilumeApp {
                                         ui.scroll_to_rect(a, None);
                                     }
                                 }
-                                ui.separator();
+                                ui.add_space(2.0);
                             }
                         });
                     }),

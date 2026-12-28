@@ -615,13 +615,14 @@ fn notes_ui(ui: &mut egui::Ui, o: &Offer) {
 }
 
 /// What the dialog after an update keeps for itself around the notes: the heading, the line saying
-/// which version, the link under the notes and the row that answers. Measured as the 528 points that
-/// a box of 360 points of notes comes to, of which 168 are not notes.
-pub(crate) const OFFER_CHROME: f32 = 175.0;
+/// which version, the link under the notes and the row that answers. Measured as the points a box
+/// of 360 points of notes comes to, of which the chrome is not notes.
+pub(crate) const OFFER_CHROME: f32 = 210.0;
 
 /// What the "what's new" dialog keeps for itself: the links under the notes and the row that closes
-/// it, measured as the 483 points a box of 420 points of notes comes to, of which 63 are not notes.
-pub(crate) const WHATS_NEW_CHROME: f32 = 70.0;
+/// it, measured as the points a box of 420 points of notes comes to, of which the chrome is not
+/// notes.
+pub(crate) const WHATS_NEW_CHROME: f32 = 80.0;
 
 /// "What's new in X.Y.Z" and its notes for each version, newest first, in a scrolling box that leaves
 /// its dialog's own `chrome` points of the window, so that the row answering it stays where it shows.

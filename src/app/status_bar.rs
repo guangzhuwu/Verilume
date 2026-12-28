@@ -229,8 +229,27 @@ fn read_only_tip(reason: super::document::ReadOnlyReason) -> &'static str {
 
 /// A field that does something when clicked.
 fn field(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, tip: &str) -> egui::Response {
-    ui.add(egui::Button::new(text).frame(false))
-        .on_hover_cursor(CursorIcon::PointingHand)
+    let pal = super::theme::Palette::current(ui);
+    let text: egui::WidgetText = text.into();
+    let label = text.text().to_owned();
+    let galley = text.into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Button,
+    );
+    let size = galley.size() + egui::vec2(8.0, 4.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hovered = resp.hovered();
+    if hovered {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(pal.radius_small), pal.hover);
+    }
+    let pos = rect.center() - galley.size() / 2.0;
+    let color = if hovered { pal.text } else { pal.muted };
+    ui.painter().galley(pos, galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.clone()));
+    resp.on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(tip)
 }
 

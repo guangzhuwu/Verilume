@@ -481,10 +481,10 @@ enum ConfirmAction {
 pub(crate) const ERROR_WIDTH: f32 = 560.0;
 pub(crate) const ERROR_TEXT_HEIGHT: f32 = 320.0;
 /// The heading, the space above the buttons and the row of buttons, with the frame and the scroll
-/// bars around them: what the text leaves room for in the window. Measured, not guessed — a report
-/// of its own height needs this much more than it has, so the dialog of a 300-point window that
-/// gives the text 230 points is the 295 points the window holds.
-pub(crate) const ERROR_CHROME_HEIGHT: f32 = 70.0;
+/// bars around them: what the text leaves room for in the window. Measured with the current type
+/// and spacing scale — a report of its own height needs this much more than it has, so the dialog
+/// of a 300-point window that gives the text room is the box the window holds.
+pub(crate) const ERROR_CHROME_HEIGHT: f32 = 88.0;
 /// However short the window, a dialog's text keeps a line of it rather than nothing.
 pub(crate) const DIALOG_TEXT_MIN: f32 = 24.0;
 
@@ -2510,11 +2510,20 @@ impl VerilumeApp {
         }
         let Some(b) = d.banner.clone() else { return };
         let mut open_rotated: Option<PathBuf> = None;
+        let pal = theme::Palette::current(ui);
+        let tone = match &b {
+            Banner::Error(_) => pal.danger,
+            Banner::ChangedOnDisk { .. } | Banner::Rotated(_) => pal.warn,
+            _ => pal.accent,
+        };
         egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
-            .inner_margin(6.0)
+            .fill(pal.tint(tone, 0.14))
+            .stroke(egui::Stroke::new(1.0, tone.gamma_multiply(0.55)))
+            .corner_radius(pal.radius)
+            .inner_margin(egui::Margin::symmetric(12, 7))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.colored_label(tone, "●");
                     match &b {
                         Banner::Binary => {
                             ui.label(i18n::tr("This file looks binary."));
@@ -2760,6 +2769,7 @@ impl VerilumeApp {
         let c = self.confirm.as_mut()?;
         let is_close = matches!(c.action, ConfirmAction::CloseTab(_));
         let shown = egui::Modal::new(egui::Id::new("confirm")).show(ctx, |ui| {
+            let pal = theme::Palette::current(ui);
             ui.set_max_width(460.0);
             ui.heading(&c.title);
             ui.label(&c.message);
@@ -2787,7 +2797,23 @@ impl VerilumeApp {
                     ConfirmAction::Trash(_) if cfg!(windows) => "Move to the Recycle Bin",
                     ConfirmAction::Trash(_) => "Move to the Trash",
                 };
-                if ui.button(i18n::tr(primary)).clicked() {
+                let destructive = matches!(
+                    &c.action,
+                    ConfirmAction::CloseTab(_)
+                        | ConfirmAction::Exit
+                        | ConfirmAction::DeleteColumns { .. }
+                        | ConfirmAction::LinesOnDisk { .. }
+                        | ConfirmAction::Trash(_)
+                );
+                let fill = if destructive { pal.danger } else { pal.accent };
+                let go = egui::Button::new(
+                    egui::RichText::new(i18n::tr(primary))
+                        .color(pal.on_accent)
+                        .strong(),
+                )
+                .fill(fill)
+                .stroke(egui::Stroke::NONE);
+                if ui.add(go).clicked() {
                     decision = Some(1);
                 }
                 if matches!(&c.action, ConfirmAction::LowSpace(l) if matches!(l.resume, Resume::Open { .. })) && ui.button(i18n::tr("Choose folder…")).clicked() {
@@ -2832,9 +2858,24 @@ impl VerilumeApp {
         // which runs to dozens of lines: the text scrolls so the buttons stay in reach.
         let mut seen = ErrorSeen::default();
         let box_rect = ctx.content_rect();
-        let modal = egui::Modal::new(egui::Id::new("error")).show(ctx, |ui| {
+        let short = box_rect.height() < 150.0;
+        let mut modal = egui::Modal::new(egui::Id::new("error"));
+        if short {
+            let style = ctx.style_of(ctx.theme());
+            modal = modal.frame(egui::Frame::popup(&style).inner_margin(egui::Margin::same(6)));
+        }
+        let modal = modal.show(ctx, |ui| {
+            if short {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
+                ui.spacing_mut().interact_size.y = 20.0;
+            }
             ui.set_max_width(ERROR_WIDTH);
-            ui.heading(i18n::tr("Error"));
+            if short {
+                ui.label(egui::RichText::new(i18n::tr("Error")).strong().size(14.0));
+            } else {
+                ui.heading(i18n::tr("Error"));
+            }
             let lines = e.lines().count();
             let tall = dialog_room(ctx, ERROR_CHROME_HEIGHT, ERROR_TEXT_HEIGHT);
             // The room is a ceiling rather than an allocation: the scroll area takes the smaller
@@ -2855,13 +2896,24 @@ impl VerilumeApp {
             seen.win = box_rect.height();
             seen.text = Some(out.inner_rect);
             seen.need = out.content_size;
-            ui.add_space(6.0);
+            if !short {
+                ui.add_space(6.0);
+            }
             ui.horizontal(|ui| {
+                let pal = theme::Palette::current(ui);
                 let copy = ui.button(i18n::tr("Copy"));
                 if copy.clicked() {
                     ctx.copy_text(e.clone());
                 }
-                let ok = ui.button(i18n::tr("OK"));
+                let ok = ui.add(
+                    egui::Button::new(
+                        egui::RichText::new(i18n::tr("OK"))
+                            .color(pal.on_accent)
+                            .strong(),
+                    )
+                    .fill(pal.accent)
+                    .stroke(egui::Stroke::NONE),
+                );
                 // Keyboard and screen reader users land in the dialog, on its safe choice.
                 if ui.memory(|m| m.focused().is_none()) {
                     ok.request_focus();
@@ -3548,27 +3600,43 @@ impl eframe::App for VerilumeApp {
         // Empty until the bar draws the groups it has open, so a frame with no menu says so.
         self.menu_groups.clear();
         let zen = self.settings.zen;
+        let pal = theme::Palette::current(ui);
         if zen {
             self.zen_menu(&ctx);
         } else {
-            egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
+            egui::Panel::top("menu")
+                .frame(pal.bar(egui::Margin::symmetric(10, 4)))
+                .show(ui, |ui| self.menu_bar(ui));
             if self.settings.toolbar {
-                egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+                egui::Panel::top("toolbar")
+                    .frame(pal.bar(egui::Margin::symmetric(10, 5)))
+                    .show(ui, |ui| self.toolbar(ui));
             }
             // The status bar under everything, the side bar beside the tabs and the text.
-            egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+            egui::Panel::bottom("status")
+                .frame(pal.bar(egui::Margin::symmetric(10, 4)))
+                .show(ui, |ui| self.status_bar(ui));
             if self.folder.visible && self.folder.root.is_some() {
                 egui::Panel::left("folder")
                     .resizable(true)
-                    .default_size(240.0)
+                    .default_size(248.0)
                     .min_size(120.0)
                     .max_size(side_panel_max(ui))
+                    .frame(
+                        egui::Frame::new()
+                            .fill(pal.panel)
+                            .inner_margin(egui::Margin::symmetric(10, 8)),
+                    )
                     .show(ui, |ui| self.folder_panel(ui));
             }
-            egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
+            egui::Panel::top("tabs")
+                .frame(pal.bar(egui::Margin::symmetric(10, 5)))
+                .show(ui, |ui| self.tab_bar(ui));
             // Under the tabs: it comes and goes with the tab, and the tabs stay in place.
             if self.csv_bar_visible() {
-                egui::Panel::top("csvbar").show(ui, |ui| self.csv_bar(ui));
+                egui::Panel::top("csvbar")
+                    .frame(pal.bar(egui::Margin::symmetric(10, 4)))
+                    .show(ui, |ui| self.csv_bar(ui));
             }
         }
         self.match_count_tick();
@@ -3584,7 +3652,9 @@ impl eframe::App for VerilumeApp {
             self.search_window(&ui.ctx().clone(), !modal_open);
         }
         if self.level_bar_visible() && !zen {
-            egui::Panel::top("levels").show(ui, |ui| self.level_bar(ui));
+            egui::Panel::top("levels")
+                .frame(pal.bar(egui::Margin::symmetric(10, 5)))
+                .show(ui, |ui| self.level_bar(ui));
         }
         if self.search.show_results
             && self

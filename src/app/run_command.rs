@@ -261,7 +261,13 @@ impl VerilumeApp {
             let r = &mut self.run_cmd;
             ui.label(tr("The text goes to the command's standard input; its standard output comes back. Up and Down go through earlier commands."));
             ui.add_space(4.0);
-            let edit = ui.add(egui::TextEdit::singleline(&mut r.command).hint_text("sort | uniq -c").desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut r.command)
+                    .hint_text("sort | uniq -c")
+                    .margin(egui::Margin::symmetric(8, 6))
+                    .desired_width(f32::INFINITY)
+                    .font(egui::TextStyle::Monospace),
+            );
             if std::mem::take(&mut r.focus) {
                 edit.request_focus();
             }
@@ -307,11 +313,29 @@ impl VerilumeApp {
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(!r.command.trim().is_empty(), egui::Button::new(tr("Run"))).clicked() {
+                let pal = super::theme::Palette::current(ui);
+                let can_run = !r.command.trim().is_empty();
+                let go = if can_run {
+                    egui::Button::new(
+                        egui::RichText::new(tr("Run"))
+                            .color(pal.on_accent)
+                            .strong(),
+                    )
+                    .fill(pal.accent)
+                    .stroke(egui::Stroke::NONE)
+                } else {
+                    egui::Button::new(tr("Run"))
+                };
+                if ui.add_enabled(can_run, go).clicked() {
                     run = true;
                 }
                 ui.separator();
-                ui.add(egui::TextEdit::singleline(&mut r.tool_name).hint_text(tr("Tool name")).desired_width(140.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut r.tool_name)
+                        .hint_text(tr("Tool name"))
+                        .margin(egui::Margin::symmetric(8, 6))
+                        .desired_width(140.0),
+                );
                 let can_save = !r.command.trim().is_empty() && !r.tool_name.trim().is_empty();
                 if ui.add_enabled(can_save, egui::Button::new(tr("Save as external tool"))).on_hover_text(tr("Edit → External tools runs it; {file}, {dir}, {line}, {col} and {selection} are filled in")).clicked() {
                     save_tool = true;

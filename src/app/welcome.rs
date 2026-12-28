@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egui::RichText;
 use verilume::update::{parse_notes, Block, Version};
 
 use super::commands::Cmd;
@@ -56,6 +55,12 @@ pub struct SampleJob {
     pub written: Arc<AtomicU64>,
     pub done: Arc<AtomicBool>,
     pub error: Arc<Mutex<Option<String>>>,
+}
+
+/// The product mark: a rounded accent square with the drawn V.
+fn mark(ui: &mut egui::Ui, pal: &super::theme::Palette) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+    super::theme::paint_mark(ui.painter(), rect, pal.accent, pal.on_accent);
 }
 
 impl Welcome {
@@ -302,79 +307,179 @@ impl VerilumeApp {
         let mut sample = false;
         let width = (rect.width() - 48.0).clamp(280.0, 600.0);
         let key = |c: Cmd| self.keymap.get(c).map(|k| ctx.format_shortcut(&k));
-        egui::Area::new(egui::Id::new("welcome")).order(egui::Order::Middle).pivot(egui::Align2::CENTER_CENTER).fixed_pos(rect.center()).show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).inner_margin(22.0).show(ui, |ui| {
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Verilume").size(26.0).strong());
-                    ui.weak(Version::current().to_string());
-                });
-                ui.label(tr("An easy-to-use editor for huge files and massive small-file collections, with auditable data repair."));
-                ui.add_space(10.0);
-                ui.horizontal_wrapped(|ui| {
-                    for c in [Cmd::Open, Cmd::OpenFolder, Cmd::OpenRemote, Cmd::CompareTexts] {
-                        let b = ui.button(tr(c.label()));
-                        let b = match key(c) {
-                            Some(k) => b.on_hover_text(k),
-                            None => b,
-                        };
-                        if b.clicked() {
-                            run = Some(c);
+        egui::Area::new(egui::Id::new("welcome"))
+            .order(egui::Order::Middle)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(rect.center())
+            .show(ctx, |ui| {
+                let pal = super::theme::Palette::current(ui);
+                let card = pal
+                    .card()
+                    .inner_margin(egui::Margin::symmetric(26, 24))
+                    .shadow(egui::Shadow {
+                        offset: [0, 12],
+                        blur: 36,
+                        spread: 0,
+                        color: pal.shadow,
+                    });
+                card.show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.horizontal(|ui| {
+                        mark(ui, &pal);
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new("Verilume").size(26.0).strong());
+                        let ver = Version::current().to_string();
+                        egui::Frame::new()
+                            .fill(pal.raised)
+                            .stroke(egui::Stroke::new(1.0, pal.border))
+                            .corner_radius(egui::CornerRadius::same(pal.radius_small))
+                            .inner_margin(egui::Margin::symmetric(6, 2))
+                            .show(ui, |ui| {
+                                ui.label(egui::RichText::new(ver).size(11.5).color(pal.muted));
+                            });
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(tr(
+                            "An easy-to-use editor for huge files and massive small-file \
+                             collections, with auditable data repair.",
+                        ))
+                        .color(pal.muted),
+                    );
+                    ui.add_space(14.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for c in [
+                            Cmd::Open,
+                            Cmd::OpenFolder,
+                            Cmd::OpenRemote,
+                            Cmd::CompareTexts,
+                        ] {
+                            let label = tr(c.label());
+                            let r = if c == Cmd::Open {
+                                super::theme::primary_button(ui, label)
+                            } else {
+                                super::theme::secondary_button(ui, label)
+                            };
+                            let r = match key(c) {
+                                Some(k) => r.on_hover_text(k),
+                                None => r,
+                            };
+                            if r.clicked() {
+                                run = Some(c);
+                            }
+                        }
+                    });
+                    if !self.recent.is_empty() {
+                        ui.add_space(14.0);
+                        ui.label(
+                            egui::RichText::new(tr("Open recent"))
+                                .size(11.5)
+                                .strong()
+                                .color(pal.muted),
+                        );
+                        ui.add_space(2.0);
+                        for p in self.recent.iter().take(5) {
+                            let name = p
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| p.display().to_string());
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(egui::Link::new(egui::RichText::new(name).strong()))
+                                    .clicked()
+                                {
+                                    open = Some(p.clone());
+                                }
+                                if let Some(dir) = p.parent() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(dir.display().to_string())
+                                                .color(pal.muted)
+                                                .size(12.0),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                            });
                         }
                     }
-                });
-                if !self.recent.is_empty() {
-                    ui.add_space(10.0);
-                    ui.label(RichText::new(tr("Open recent")).strong());
-                    for p in self.recent.iter().take(5) {
-                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
-                        ui.horizontal(|ui| {
-                            if ui.link(name).clicked() {
-                                open = Some(p.clone());
+                    ui.add_space(12.0);
+                    pal.card()
+                        .fill(pal.tint(pal.accent, 0.10))
+                        .inner_margin(egui::Margin::symmetric(14, 12))
+                        .show(ui, |ui| match &self.welcome.sample {
+                            None => {
+                                ui.label(tr(
+                                    "No big file at hand? Verilume can write a 1 GB sample \
+                                     log to try it on.",
+                                ));
+                                ui.add_space(4.0);
+                                if super::theme::secondary_button(
+                                    ui,
+                                    tr("Create a 1 GB sample log"),
+                                )
+                                .clicked()
+                                {
+                                    sample = true;
+                                }
+                                let dir = self
+                                    .welcome
+                                    .sample_path
+                                    .clone()
+                                    .unwrap_or_else(default_sample_path);
+                                let dir = dir
+                                    .parent()
+                                    .map(|d| d.display().to_string())
+                                    .unwrap_or_default();
+                                ui.weak(trf(
+                                    "It goes to {dir} and opens when it is written.",
+                                    &[("dir", &dir)],
+                                ));
                             }
-                            if let Some(dir) = p.parent() {
-                                ui.weak(dir.display().to_string());
+                            Some(job) => {
+                                let f = job.written.load(Ordering::Relaxed) as f32
+                                    / job.size.max(1) as f32;
+                                let pct = format!("{:.0}", f.min(1.0) * 100.0);
+                                let label = trf("Writing the sample log… {p}%", &[("p", &pct)]);
+                                ui.add(egui::ProgressBar::new(f.min(1.0)).text(label));
+                                ctx.request_repaint_after(Duration::from_millis(100));
                             }
                         });
-                    }
-                }
-                ui.add_space(8.0);
-                ui.separator();
-                match &self.welcome.sample {
-                    None => {
-                        ui.label(tr(
-                            "No big file at hand? Verilume can write a 1 GB sample log to try it \
-                             on.",
-                        ));
-                        if ui.button(tr("Create a 1 GB sample log")).clicked() {
-                            sample = true;
-                        }
-                        let dir = self.welcome.sample_path.clone().unwrap_or_else(default_sample_path);
-                        let dir = dir.parent().map(|d| d.display().to_string()).unwrap_or_default();
-                        ui.weak(trf("It goes to {dir} and opens when it is written.", &[("dir", &dir)]));
-                    }
-                    Some(job) => {
-                        let f = job.written.load(Ordering::Relaxed) as f32 / job.size.max(1) as f32;
-                        let pct = format!("{:.0}", f.min(1.0) * 100.0);
-                        ui.add(egui::ProgressBar::new(f.min(1.0)).text(trf("Writing the sample log… {p}%", &[("p", &pct)])));
-                        ctx.request_repaint_after(Duration::from_millis(100));
-                    }
-                }
-                ui.add_space(8.0);
-                ui.separator();
-                egui::Grid::new("welcome-keys").num_columns(2).spacing([18.0, 4.0]).show(ui, |ui| {
-                    for c in [Cmd::Find, Cmd::FindInFiles, Cmd::GotoLine, Cmd::GotoFile, Cmd::Palette] {
-                        if let Some(k) = key(c) {
-                            ui.label(RichText::new(k).monospace());
-                            ui.label(tr(c.label()));
-                            ui.end_row();
-                        }
-                    }
+                    ui.add_space(12.0);
+                    egui::Grid::new("welcome-keys")
+                        .num_columns(2)
+                        .spacing([18.0, 6.0])
+                        .show(ui, |ui| {
+                            for c in [
+                                Cmd::Find,
+                                Cmd::FindInFiles,
+                                Cmd::GotoLine,
+                                Cmd::GotoFile,
+                                Cmd::Palette,
+                            ] {
+                                if let Some(k) = key(c) {
+                                    egui::Frame::new()
+                                        .fill(pal.raised)
+                                        .stroke(egui::Stroke::new(1.0, pal.border))
+                                        .corner_radius(egui::CornerRadius::same(pal.radius_small))
+                                        .inner_margin(egui::Margin::symmetric(6, 2))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                egui::RichText::new(k)
+                                                    .monospace()
+                                                    .size(12.0)
+                                                    .color(pal.text),
+                                            );
+                                        });
+                                    ui.label(egui::RichText::new(tr(c.label())).color(pal.muted));
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                    ui.weak(tr("Or just start typing: this page goes away by itself."));
                 });
-                ui.add_space(6.0);
-                ui.weak(tr("Or just start typing: this page goes away by itself."));
             });
-        });
         if let Some(c) = run {
             self.run(ctx, c);
         }

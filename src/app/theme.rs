@@ -1,12 +1,15 @@
-//! Themes: Dark, Light and two high-contrast ones, colour-blind-safe colours (Okabe-Ito) for
+//! Themes, design tokens, high-contrast and colour-blind-safe colours (Okabe-Ito) for
 //! everything Verilume paints itself, and the interface scale.
 //!
-//! The stock themes keep their colours: a painted colour goes through [`role`], which only
-//! changes it when colour-blind-safe colours or high contrast are on.
+//! Dark and Light are designed surfaces with semantic colours in [`Palette`]; a painted colour
+//! still goes through [`role`], which only changes it when colour-blind-safe colours or high
+//! contrast are on.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use egui::{Color32, Stroke, Visuals};
+use egui::{
+    vec2, Color32, CornerRadius, FontId, Frame, Margin, Shadow, Stroke, TextStyle, Visuals,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Theme {
@@ -70,8 +73,8 @@ impl Theme {
     /// Built fresh each time: `set_visuals_of` keeps what it is given in the dark or light slot.
     pub fn visuals(self) -> Visuals {
         match self {
-            Theme::Dark => Visuals::dark(),
-            Theme::Light => Visuals::light(),
+            Theme::Dark => designed(true),
+            Theme::Light => designed(false),
             Theme::HighContrastDark => high_contrast(
                 Visuals::dark(),
                 Color32::WHITE,
@@ -88,6 +91,413 @@ impl Theme {
             ),
         }
     }
+}
+
+/// Semantic surface, text and state colours shared by the chrome and the panels. The two
+/// designed themes use the palette below; high-contrast themes take their colours from the
+/// [`Visuals`] they were given, so nothing painted through a token loses contrast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub dark: bool,
+    pub high_contrast: bool,
+    pub canvas: Color32,
+    pub panel: Color32,
+    pub elevated: Color32,
+    pub field: Color32,
+    pub faint: Color32,
+    pub raised: Color32,
+    pub hover: Color32,
+    pub pressed: Color32,
+    pub border: Color32,
+    pub border_strong: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    pub accent_soft: Color32,
+    pub on_accent: Color32,
+    pub on_selection: Color32,
+    pub ok: Color32,
+    pub warn: Color32,
+    pub danger: Color32,
+    pub info: Color32,
+    pub shadow: Color32,
+    pub radius_small: u8,
+    pub radius: u8,
+    pub radius_large: u8,
+}
+
+impl Palette {
+    /// The palette of the theme the widget is drawn in.
+    pub fn of_visuals(v: &Visuals) -> Palette {
+        if v.override_text_color.is_some() {
+            Palette::from_accessible(v)
+        } else {
+            Palette::normal(v.dark_mode)
+        }
+    }
+
+    /// The palette of the interface `ui` sits in.
+    pub fn current(ui: &egui::Ui) -> Palette {
+        Palette::of_visuals(ui.visuals())
+    }
+
+    /// Whether this is one of the high-contrast themes (which paint flat markers, not soft
+    /// surfaces).
+    pub fn normal(dark: bool) -> Palette {
+        if dark {
+            Palette {
+                dark,
+                high_contrast: false,
+                canvas: hex(0x0D1015),
+                panel: hex(0x131821),
+                elevated: hex(0x1A202B),
+                field: hex(0x0F131A),
+                faint: hex(0x1A202A),
+                raised: hex(0x1E2531),
+                hover: hex(0x273040),
+                pressed: hex(0x323D51),
+                border: hex(0x2A3342),
+                border_strong: hex(0x3D4A60),
+                text: hex(0xE8EDF5),
+                muted: hex(0x94A0B4),
+                accent: hex(0x74ABFF),
+                accent_hover: hex(0x93BEFF),
+                accent_soft: hex(0x233A5E),
+                on_accent: hex(0x0A1220),
+                on_selection: hex(0xEEF5FF),
+                ok: hex(0x63C993),
+                warn: hex(0xE8B45E),
+                danger: hex(0xF07C86),
+                info: hex(0x6BB8FF),
+                shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+                radius_small: 4,
+                radius: 6,
+                radius_large: 9,
+            }
+        } else {
+            Palette {
+                dark,
+                high_contrast: false,
+                canvas: hex(0xFFFFFF),
+                panel: hex(0xF3F5F9),
+                elevated: hex(0xFFFFFF),
+                field: hex(0xFFFFFF),
+                faint: hex(0xE8ECF4),
+                raised: hex(0xF8FAFD),
+                hover: hex(0xEBF1FC),
+                pressed: hex(0xDDE7F8),
+                border: hex(0xD5DCE7),
+                border_strong: hex(0xB6C1D2),
+                text: hex(0x18202D),
+                muted: hex(0x5B6779),
+                accent: hex(0x2E6BE6),
+                accent_hover: hex(0x1F58CC),
+                accent_soft: hex(0xDCE7FF),
+                on_accent: Color32::WHITE,
+                on_selection: hex(0x17366E),
+                ok: hex(0x1D8A58),
+                warn: hex(0x9A6400),
+                danger: hex(0xC53A47),
+                info: hex(0x1B68C9),
+                shadow: Color32::from_rgba_unmultiplied(15, 23, 42, 45),
+                radius_small: 4,
+                radius: 6,
+                radius_large: 9,
+            }
+        }
+    }
+
+    /// High-contrast themes already choose pure colours: follow their visuals instead of
+    /// introducing softer surfaces or low-contrast accents.
+    fn from_accessible(v: &Visuals) -> Palette {
+        let dark = v.dark_mode;
+        let text = v.override_text_color.unwrap_or_else(|| v.text_color());
+        let muted = v.weak_text_color();
+        let accent = v.hyperlink_color;
+        Palette {
+            dark,
+            high_contrast: true,
+            canvas: v.extreme_bg_color,
+            panel: v.panel_fill,
+            elevated: v.window_fill,
+            field: v.text_edit_bg_color.unwrap_or(v.extreme_bg_color),
+            faint: faint_fill(v),
+            raised: v.widgets.inactive.bg_fill,
+            hover: v.widgets.hovered.bg_fill,
+            pressed: v.widgets.active.bg_fill,
+            border: v.widgets.noninteractive.bg_stroke.color,
+            border_strong: v.widgets.inactive.bg_stroke.color,
+            text,
+            muted,
+            accent,
+            accent_hover: accent,
+            accent_soft: v.selection.bg_fill,
+            on_accent: v.panel_fill,
+            on_selection: v.selection.stroke.color,
+            ok: role(hex(0x5AB45A), Tone::Ok, dark),
+            warn: role(hex(0xDC963C), Tone::Warn, dark),
+            danger: v.error_fg_color,
+            info: role(hex(0x5AA0DC), Tone::Info, dark),
+            shadow: Shadow::NONE.color,
+            radius_small: 4,
+            radius: 6,
+            radius_large: 8,
+        }
+    }
+
+    /// A raised card: an elevated surface with a hairline border.
+    pub fn card(&self) -> Frame {
+        Frame::new()
+            .fill(self.elevated)
+            .stroke(Stroke::new(1.0, self.border))
+            .corner_radius(CornerRadius::same(self.radius_large))
+            .inner_margin(Margin::same(14))
+    }
+
+    /// A bar across the window (menu, toolbar, tabs, status).
+    pub fn bar(&self, margin: Margin) -> Frame {
+        Frame::new().fill(self.panel).inner_margin(margin)
+    }
+
+    /// A quiet tinted surface for notices; flat in high contrast so the text keeps its ground.
+    pub fn tint(&self, color: Color32, amount: f32) -> Color32 {
+        if self.high_contrast {
+            return self.raised;
+        }
+        let base = self.raised;
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * amount).round() as u8;
+        Color32::from_rgb(
+            mix(base.r(), color.r()),
+            mix(base.g(), color.g()),
+            mix(base.b(), color.b()),
+        )
+    }
+}
+
+/// Paints the product mark: a rounded accent tile with the drawn V, sized to `rect`.
+pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, accent: Color32, on_accent: Color32) {
+    let w = rect.width();
+    let radius = (w * 0.27).round().clamp(3.0, 10.0) as u8;
+    painter.rect_filled(rect, CornerRadius::same(radius), accent);
+    let stroke = Stroke::new((w * 0.10).max(1.5), on_accent);
+    let dx = w * 0.275;
+    let dy = rect.height() * 0.30;
+    let bottom = rect.center_bottom() + vec2(0.0, -rect.height() * 0.30);
+    painter.line_segment([rect.left_top() + vec2(dx, dy), bottom], stroke);
+    painter.line_segment([rect.right_top() + vec2(-dx, dy), bottom], stroke);
+}
+
+/// A square icon control for bars and panel headers: quiet until hovered, then lit by the
+/// hover surface.
+pub fn icon_button(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
+    let pal = Palette::current(ui);
+    let enabled = ui.is_enabled();
+    let size = egui::vec2(24.0, 24.0);
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let hovered = enabled && resp.hovered();
+    if hovered {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(pal.radius_small), pal.hover);
+    }
+    let color = if !enabled {
+        pal.muted.gamma_multiply(0.55)
+    } else if hovered {
+        pal.text
+    } else {
+        pal.muted
+    };
+    let galley = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap(glyph.to_owned(), FontId::proportional(14.0), color));
+    let pos = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(pos, galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tip));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
+}
+
+/// The filled accent button for the main action of a surface.
+pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let pal = Palette::current(ui);
+    let enabled = ui.is_enabled();
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        FontId::proportional(14.0),
+        Color32::PLACEHOLDER,
+    );
+    let size = galley.size() + vec2(28.0, 14.0);
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let hovered = enabled && resp.hovered();
+    let fill = if !enabled {
+        pal.raised
+    } else if hovered {
+        pal.accent_hover
+    } else {
+        pal.accent
+    };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(pal.radius), fill);
+    let color = if enabled { pal.on_accent } else { pal.muted };
+    let pos = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(pos, galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// An outlined secondary button, slightly softer than the primary action.
+pub fn secondary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let pal = Palette::current(ui);
+    let enabled = ui.is_enabled();
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        FontId::proportional(14.0),
+        Color32::PLACEHOLDER,
+    );
+    let size = galley.size() + vec2(24.0, 14.0);
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let hovered = enabled && resp.hovered();
+    let fill = if !enabled {
+        pal.panel
+    } else if hovered {
+        pal.hover
+    } else {
+        pal.raised
+    };
+    let stroke = if hovered {
+        pal.border_strong
+    } else {
+        pal.border
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(pal.radius),
+        fill,
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    let color = if enabled { pal.text } else { pal.muted };
+    let pos = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(pos, galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The designed surfaces of the dark and light themes: quiet blue-black chrome around the
+/// document, crisp hairline borders, rounded fields and buttons, a soft accent selection.
+fn designed(dark: bool) -> Visuals {
+    let p = Palette::normal(dark);
+    let mut v = if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
+    v.override_text_color = None;
+    v.weak_text_color = Some(p.muted);
+    v.panel_fill = p.panel;
+    v.window_fill = p.elevated;
+    v.extreme_bg_color = p.canvas;
+    v.text_edit_bg_color = Some(p.field);
+    v.faint_bg_color = p.faint;
+    v.code_bg_color = p.raised;
+    v.hyperlink_color = p.accent;
+    v.warn_fg_color = p.warn;
+    v.error_fg_color = p.danger;
+    v.window_stroke = Stroke::new(1.0, p.border_strong);
+    v.window_corner_radius = CornerRadius::same(p.radius_large);
+    v.window_shadow = Shadow {
+        offset: [0, 8],
+        blur: 28,
+        spread: 0,
+        color: p.shadow,
+    };
+    v.popup_shadow = Shadow {
+        offset: [0, 6],
+        blur: 20,
+        spread: 0,
+        color: p.shadow,
+    };
+    v.menu_corner_radius = CornerRadius::same(7);
+    v.selection.bg_fill = p.accent_soft;
+    v.selection.stroke = Stroke::new(1.5, p.on_selection);
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = p.panel;
+    w.noninteractive.weak_bg_fill = p.panel;
+    w.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+    w.noninteractive.corner_radius = CornerRadius::same(p.radius_small);
+    w.inactive.bg_fill = p.raised;
+    w.inactive.weak_bg_fill = p.raised;
+    w.inactive.bg_stroke = Stroke::new(1.0, p.border);
+    w.inactive.fg_stroke = Stroke::new(1.0, p.text);
+    w.inactive.corner_radius = CornerRadius::same(p.radius);
+    w.inactive.expansion = 0.0;
+    w.hovered.bg_fill = p.hover;
+    w.hovered.weak_bg_fill = p.hover;
+    w.hovered.bg_stroke = Stroke::new(1.0, p.border_strong);
+    w.hovered.fg_stroke = Stroke::new(1.0, p.text);
+    w.hovered.corner_radius = CornerRadius::same(p.radius);
+    w.hovered.expansion = 0.0;
+    w.active.bg_fill = p.pressed;
+    w.active.weak_bg_fill = p.pressed;
+    w.active.bg_stroke = Stroke::new(1.0, p.accent);
+    w.active.fg_stroke = Stroke::new(1.0, p.text);
+    w.active.corner_radius = CornerRadius::same(p.radius);
+    w.active.expansion = 0.0;
+    w.open.bg_fill = p.hover;
+    w.open.weak_bg_fill = p.hover;
+    w.open.bg_stroke = Stroke::new(1.0, p.accent);
+    w.open.fg_stroke = Stroke::new(1.0, p.text);
+    w.open.corner_radius = CornerRadius::same(p.radius);
+    w.open.expansion = 0.0;
+    v
+}
+
+/// One type and spacing scale for every window, panel and dialog.
+fn apply_style(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style
+            .text_styles
+            .insert(TextStyle::Heading, FontId::proportional(22.0));
+        style
+            .text_styles
+            .insert(TextStyle::Body, FontId::proportional(14.0));
+        style
+            .text_styles
+            .insert(TextStyle::Button, FontId::proportional(14.0));
+        style
+            .text_styles
+            .insert(TextStyle::Small, FontId::proportional(11.5));
+        style
+            .text_styles
+            .insert(TextStyle::Monospace, FontId::monospace(13.0));
+        let sp = &mut style.spacing;
+        sp.item_spacing = vec2(8.0, 5.0);
+        sp.button_padding = vec2(10.0, 4.0);
+        sp.interact_size = vec2(40.0, 24.0);
+        sp.window_margin = Margin::same(14);
+        sp.menu_margin = Margin::same(8);
+        sp.menu_spacing = 4.0;
+        sp.indent = 18.0;
+        sp.icon_width = 14.0;
+        sp.icon_spacing = 6.0;
+        style.animation_time = 0.12;
+    });
 }
 
 /// Pure foreground on pure background, 1.5 px strokes, a bright focus colour and an opaque
@@ -180,6 +590,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme, system: bool, cvd: bool) {
         let fallback = fallback(std::time::Duration::from_millis(100));
         ctx.options_mut(|o| o.fallback_theme = fallback);
         ctx.set_theme(egui::ThemePreference::System);
+        apply_style(ctx);
         return;
     }
     STATE.store(
@@ -193,6 +604,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme, system: bool, cvd: bool) {
     };
     ctx.set_visuals_of(t, theme.visuals());
     ctx.set_theme(t);
+    apply_style(ctx);
 }
 
 /// The theme shown while Verilume follows the system.

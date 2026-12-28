@@ -80,9 +80,10 @@ const MAIN: &[Item] = &[
     Button(Cmd::Palette, icon::COMMAND),
 ];
 
-const BUTTON: Vec2 = vec2(24.0, 22.0);
-const GAP_W: f32 = 9.0;
-const ICON_SIZE: f32 = 16.0;
+const BUTTON: Vec2 = vec2(30.0, 26.0);
+const GAP_W: f32 = 15.0;
+const ICON_SIZE: f32 = 17.0;
+const TEXT_PAD: f32 = 12.0;
 
 impl VerilumeApp {
     pub(super) fn toolbar(&mut self, ui: &mut Ui) {
@@ -242,7 +243,7 @@ impl VerilumeApp {
 
     /// How wide an item is on the bar (as `csv_on_bar` draws it).
     fn csv_width(&self, ui: &Ui, e: Csv, s: &CsvState) -> f32 {
-        let tool_w = |text: &str| (text_width(ui, text) + 10.0).max(BUTTON.x);
+        let tool_w = |text: &str| (text_width(ui, text) + TEXT_PAD).max(BUTTON.x);
         let menu_w = |text: &str| text_width(ui, text) + 2.0 * ui.spacing().button_padding.x;
         match e {
             Csv::Gap => GAP_W,
@@ -709,11 +710,13 @@ fn tool(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> bool 
     } else {
         FontId::proportional(ui.style().text_styles[&egui::TextStyle::Button].size)
     };
-    let v = ui.visuals().clone();
-    let color = if enabled {
-        v.text_color()
+    let pal = super::theme::Palette::current(ui);
+    let color = if !enabled {
+        pal.muted.gamma_multiply(0.55)
+    } else if on {
+        pal.on_selection
     } else {
-        v.weak_text_color().gamma_multiply(0.6)
+        pal.text
     };
     let galley = ui
         .ctx()
@@ -722,7 +725,7 @@ fn tool(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> bool 
     let size = if icon {
         BUTTON
     } else {
-        vec2((galley.size().x + 10.0).max(BUTTON.x), BUTTON.y)
+        vec2((galley.size().x + TEXT_PAD).max(BUTTON.x), BUTTON.y)
     };
     let sense = if enabled {
         Sense::CLICK
@@ -730,18 +733,17 @@ fn tool(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> bool 
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    let accent = v.selection.bg_fill;
     let hovered = enabled && resp.hovered();
     let (fill, stroke) = match (on, hovered) {
-        (true, true) => (accent.gamma_multiply(0.6), accent),
-        (true, false) => (accent.gamma_multiply(0.4), accent.gamma_multiply(0.8)),
-        (false, true) => (accent.gamma_multiply(0.2), accent.gamma_multiply(0.5)),
+        (true, true) => (pal.accent_soft, pal.accent),
+        (true, false) => (pal.accent_soft, pal.accent.gamma_multiply(0.75)),
+        (false, true) => (pal.hover, pal.border),
         (false, false) => (Color32::TRANSPARENT, Color32::TRANSPARENT),
     };
     let p = ui.painter();
     p.rect(
         rect.shrink(1.0),
-        2.0,
+        egui::CornerRadius::same(pal.radius),
         fill,
         Stroke::new(1.0, stroke),
         StrokeKind::Inside,
@@ -761,10 +763,10 @@ fn tool(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> bool 
 
 fn gap(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(GAP_W, BUTTON.y), Sense::hover());
-    let color = ui.visuals().weak_text_color().gamma_multiply(0.5);
+    let pal = super::theme::Palette::current(ui);
     ui.painter().vline(
         ui.painter().round_to_pixel_center(rect.center().x),
-        rect.shrink2(vec2(0.0, 3.0)).y_range(),
-        Stroke::new(1.0, color),
+        rect.shrink2(vec2(0.0, 4.0)).y_range(),
+        Stroke::new(1.0, pal.border),
     );
 }
