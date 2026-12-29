@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::csv::{self, Dialect, ScanEnd};
 use crate::jobs::{CancelToken, Progress, Throttle};
+use crate::limits::Skips;
 use crate::text::TextBuf;
 use crate::timestamp;
 
@@ -44,6 +45,22 @@ pub struct ColumnChart {
     pub other: u64,
     /// Text: rows with values beyond the different ones counted.
     pub capped: u64,
+}
+
+impl ColumnChart {
+    /// Text rows left out under the distinct-text limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "csv_chart.texts",
+            self.capped,
+            "rows",
+            "TEXTS_MAX",
+            TEXTS_MAX as u64,
+            "texts",
+        );
+        s
+    }
 }
 
 fn nice(x: f64) -> f64 {

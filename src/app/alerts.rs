@@ -598,7 +598,15 @@ impl VerilumeApp {
             ui.horizontal(|ui| {
                 ui.strong(&d.title);
                 if d.follow {
-                    ui.colored_label(super::theme::ok_text(ui), tr("FOLLOW"));
+                    let label = if d.rotations > 0 {
+                        format!("{} ×{}", tr("FOLLOW"), d.rotations + 1)
+                    } else {
+                        tr("FOLLOW").to_string()
+                    };
+                    ui.colored_label(super::theme::ok_text(ui), label).on_hover_text(trf(
+                        "Following the file; it was rotated {n} times so far",
+                        &[("n", &d.rotations.to_string())],
+                    ));
                 }
             });
             if !d.follow && d.growing.is_none() {

@@ -6,6 +6,7 @@ use std::io::{self, Seek, Write};
 
 use crate::csv::{field_value, for_each_record, Dialect, ScanEnd};
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::text::TextBuf;
 
 /// An Excel sheet holds at most this many rows and columns.
@@ -52,6 +53,34 @@ pub struct Exported {
     pub rows: u64,
     /// Rows or columns past Excel's limits were left out.
     pub truncated: bool,
+    /// Rows past `XLSX_MAX_ROWS` left out.
+    pub skipped_rows: u64,
+    /// Column values past `XLSX_MAX_COLS` left out, summed over the rows written.
+    pub skipped_cols: u64,
+}
+
+impl Exported {
+    /// The Excel limits that left rows or columns out, each under its own stage name.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "table_export.xlsx_rows",
+            self.skipped_rows,
+            "rows",
+            "XLSX_MAX_ROWS",
+            XLSX_MAX_ROWS,
+            "rows",
+        );
+        s.record(
+            "table_export.xlsx_cols",
+            self.skipped_cols,
+            "values",
+            "XLSX_MAX_COLS",
+            XLSX_MAX_COLS as u64,
+            "columns",
+        );
+        s
+    }
 }
 
 fn json_string(s: &str) -> String {
@@ -266,6 +295,7 @@ pub fn export<W: Write + Seek>(
                     let mut emit = |row: &[String], z: &mut zip::ZipWriter<W>| -> io::Result<()> {
                         if xlsx_row >= XLSX_MAX_ROWS {
                             stats.truncated = true;
+                            stats.skipped_rows += 1;
                             return Ok(());
                         }
                         xlsx_row += 1;
@@ -278,7 +308,11 @@ pub fn export<W: Write + Seek>(
                                 None => s.push_str(&format!("<c r=\"{at}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", xml_text(v))),
                             }
                         }
-                        stats.truncated |= row.len() > XLSX_MAX_COLS;
+                        let extra = row.len().saturating_sub(XLSX_MAX_COLS) as u64;
+                        if extra > 0 {
+                            stats.truncated = true;
+                            stats.skipped_cols += extra;
+                        }
                         s.push_str("</row>");
                         z.write_all(s.as_bytes())
                     };
@@ -425,7 +459,9 @@ mod tests {
             st,
             Exported {
                 rows: 2,
-                truncated: false
+                truncated: false,
+                skipped_rows: 0,
+                skipped_cols: 0
             }
         );
         let mut z = zip::ZipArchive::new(io::Cursor::new(x)).unwrap();

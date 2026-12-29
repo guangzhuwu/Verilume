@@ -18,6 +18,7 @@ use egui::FontId;
 
 use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
+use verilume::limits::Skips;
 use verilume::report::Report;
 use verilume::workspace::{
     audit_entries_with_ledgers, checked_formats, AuditCounts, AuditOpts, AuditRow, AuditRun,
@@ -168,6 +169,7 @@ impl Audited {
                 schema: false,
                 shape: None,
                 chat: false,
+                skips: Skips::new(),
             },
             named: None,
             error: Some(error),
@@ -593,6 +595,9 @@ impl VerilumeApp {
                     &[("n", &fmt_count(verilume::workspace::DEFAULT_LIMIT as u64))],
                 ));
             }
+            if let Some(n) = a.run.skips.notice() {
+                ui.weak(format!("Short of the whole file: {n}"));
+            }
             ui.horizontal(|ui| {
                 for f in FILTERS {
                     let n = f.count(&a.run.counts);
@@ -855,6 +860,9 @@ pub(crate) fn audit_json(run: &AuditRun, scope: AuditScope, named: Option<u64>) 
         "over_limit": run.over_limit,
         "truncated": run.truncated,
         "cancelled": run.cancelled,
+        "skipped_over_limit": run.skips.total(),
+        "limit_bytes": run.skips.limit_bytes(),
+        "skips": run.skips.json(),
         "rows": run.rows,
     })
     .to_string()
@@ -939,6 +947,9 @@ pub(crate) fn audit_markdown(run: &AuditRun, scope: AuditScope, named: Option<u6
             "\nSome file had more to say than {} lines, so its count outruns the lines shown.",
             verilume::workspace::DEFAULT_LIMIT
         );
+    }
+    if let Some(n) = run.skips.notice() {
+        let _ = writeln!(out, "\nShort of the whole file: {n}");
     }
     if run.cancelled {
         let _ = writeln!(out, "\nThe audit stopped before it finished.");

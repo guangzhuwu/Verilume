@@ -1881,17 +1881,22 @@ fn write_kept(
     numbers: bool,
     target: Option<&str>,
     out: &mut dyn Write,
-) -> Res<u64> {
+    err_out: &mut dyn Write,
+) -> Res<(u64, filter::FilterRun)> {
     let cancel = CancelToken::new();
     let mut kept = 0;
+    let mut run = filter::FilterRun::default();
     let json = json();
     let numbers = numbers || json;
     with_output(target, out, |w| {
         let to_file = target.is_some() && !json;
         if to_file && !numbers {
-            kept = filter::write_lines_to(buf, m, spec, terms, &mut &mut *w, &cancel, None)?
-                .map(|n| n.lines)
-                .unwrap_or(0);
+            let got =
+                filter::write_lines_to_report(buf, m, spec, terms, &mut &mut *w, &cancel, None)?;
+            if let Some((written, r)) = got {
+                kept = written.lines;
+                run = r;
+            }
             return Ok(());
         }
         let codec = buf.codec;
@@ -1906,67 +1911,80 @@ fn write_kept(
         let mut prev: Option<u64> = None;
         // Line breaks counted up to an offset: (offset, breaks before it).
         let mut counted = (0u64, 0u64);
-        let end = filter::filter_lines_with(buf, m, spec, terms, &cancel, None, |ls, le, kind| {
-            let r = (|| -> io::Result<()> {
-                if let Some(pe) = prev.filter(|&pe| spec.has_context() && ls > pe && !json) {
-                    if to_file {
-                        w.write_all(&codec.encode("--"))?;
-                        w.write_all(&filter::line_break_before(buf, pe))?;
-                    } else {
-                        writeln!(w, "--")?;
-                    }
-                }
-                prev = Some(le);
-                let mut prefix = String::new();
-                if numbers {
-                    let mut n = counted.1;
-                    buf.for_each_chunk(counted.0..ls, |base, c| {
-                        n += codec.count_nl(c, base);
-                        true
-                    })
-                    .ok_or_else(|| io::Error::other("could not read the file"))?;
-                    counted = (ls, n);
-                    prefix = format!(
-                        "{}{}",
-                        n + 1,
-                        if kind == filter::LineKind::Hit {
-                            ':'
+        run = filter::filter_lines_with_report(
+            buf,
+            m,
+            spec,
+            terms,
+            &cancel,
+            None,
+            |ls, le, kind| {
+                let r = (|| -> io::Result<()> {
+                    if let Some(pe) = prev.filter(|&pe| spec.has_context() && ls > pe && !json) {
+                        if to_file {
+                            w.write_all(&codec.encode("--"))?;
+                            w.write_all(&filter::line_break_before(buf, pe))?;
                         } else {
-                            '-'
+                            writeln!(w, "--")?;
                         }
-                    );
+                    }
+                    prev = Some(le);
+                    let mut prefix = String::new();
+                    if numbers {
+                        let mut n = counted.1;
+                        buf.for_each_chunk(counted.0..ls, |base, c| {
+                            n += codec.count_nl(c, base);
+                            true
+                        })
+                        .ok_or_else(|| io::Error::other("could not read the file"))?;
+                        counted = (ls, n);
+                        prefix = format!(
+                            "{}{}",
+                            n + 1,
+                            if kind == filter::LineKind::Hit {
+                                ':'
+                            } else {
+                                '-'
+                            }
+                        );
+                    }
+                    let bytes = buf
+                        .read(ls.max(bom)..le)
+                        .ok_or_else(|| io::Error::other("could not read the file"))?;
+                    if json {
+                        let text = codec.decode_lossy(&bytes);
+                        let line: u64 = prefix.trim_end_matches([':', '-']).parse().unwrap_or(0);
+                        let rec = serde_json::json!({"file": file, "line": line, "offset": ls, "text": text.trim_end_matches(['\n', '\r']), "context": kind != filter::LineKind::Hit});
+                        return writeln!(w, "{rec}");
+                    }
+                    if to_file {
+                        w.write_all(&codec.encode(&prefix))?;
+                        w.write_all(&bytes)
+                    } else {
+                        let text = codec.decode_lossy(&bytes);
+                        writeln!(w, "{prefix}{}", text.trim_end_matches(['\n', '\r']))
+                    }
+                })();
+                if let Err(e) = r {
+                    err = Some(e);
+                    return false;
                 }
-                let bytes = buf
-                    .read(ls.max(bom)..le)
-                    .ok_or_else(|| io::Error::other("could not read the file"))?;
-                if json {
-                    let text = codec.decode_lossy(&bytes);
-                    let line: u64 = prefix.trim_end_matches([':', '-']).parse().unwrap_or(0);
-                    let rec = serde_json::json!({"file": file, "line": line, "offset": ls, "text": text.trim_end_matches(['\n', '\r']), "context": kind != filter::LineKind::Hit});
-                    return writeln!(w, "{rec}");
-                }
-                if to_file {
-                    w.write_all(&codec.encode(&prefix))?;
-                    w.write_all(&bytes)
-                } else {
-                    let text = codec.decode_lossy(&bytes);
-                    writeln!(w, "{prefix}{}", text.trim_end_matches(['\n', '\r']))
-                }
-            })();
-            if let Err(e) = r {
-                err = Some(e);
-                return false;
-            }
-            kept += 1;
-            true
-        });
+                kept += 1;
+                true
+            },
+        );
         match err {
             Some(e) => Err(e.into()),
-            None if end == crate::search::SearchEnd::Unavailable => fail("could not read the file"),
+            None if run.end == crate::search::SearchEnd::Unavailable => {
+                fail("could not read the file")
+            }
             None => Ok(()),
         }
     })?;
-    Ok(kept)
+    if let Some(notice) = run.notice() {
+        let _ = writeln!(err_out, "verilume filter: {notice}");
+    }
+    Ok((kept, run))
 }
 
 /// Flags of the context options (-A/-B/-C take a value).
@@ -2025,7 +2043,12 @@ fn time_range(a: &Args, buf: &TextBuf) -> Res<Option<(u64, u64)>> {
     }
 }
 
-fn cmd_filter(args: &[String], out: &mut dyn Write, count_only: bool) -> Res<i32> {
+fn cmd_filter(
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    count_only: bool,
+) -> Res<i32> {
     let flags = [
         &[
             "-v",
@@ -2111,7 +2134,7 @@ fn cmd_filter(args: &[String], out: &mut dyn Write, count_only: bool) -> Res<i32
     spec.range = time_range(&a, &buf)?;
     let n = if count_only {
         let mut n = 0u64;
-        filter::filter_lines_with(
+        let run = filter::filter_lines_with_report(
             &buf,
             &m,
             FilterSpec {
@@ -2128,9 +2151,22 @@ fn cmd_filter(args: &[String], out: &mut dyn Write, count_only: bool) -> Res<i32
             },
         );
         if json() {
-            writeln!(out, "{}", serde_json::json!({"file": file, "count": n}))?;
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({
+                    "file": file,
+                    "count": n,
+                    "skipped_over_limit": run.skips.total(),
+                    "limit_bytes": run.skips.limit_bytes(),
+                    "skips": run.skips.json(),
+                })
+            )?;
         } else {
             writeln!(out, "{n}")?;
+        }
+        if let Some(notice) = run.notice() {
+            let _ = writeln!(err, "verilume count: {notice}");
         }
         n
     } else {
@@ -2143,12 +2179,14 @@ fn cmd_filter(args: &[String], out: &mut dyn Write, count_only: bool) -> Res<i32
             a.flag(&["-n", "--line-numbers"]),
             a.opt(&["-o", "--output"]),
             out,
+            err,
         )?
+        .0
     };
     Ok(if n > 0 { 0 } else { 1 })
 }
 
-fn cmd_levels(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_levels(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &CONTEXT_FLAGS,
@@ -2185,7 +2223,9 @@ fn cmd_levels(args: &[String], out: &mut dyn Write) -> Res<i32> {
         a.flag(&["-n", "--line-numbers"]),
         a.opt(&["-o", "--output"]),
         out,
-    )?;
+        err,
+    )?
+    .0;
     Ok(if n > 0 { 0 } else { 1 })
 }
 
@@ -2283,7 +2323,13 @@ fn cmd_split(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if parts.is_empty() { 1 } else { 0 })
 }
 
-fn cmd_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn say_skips(err: &mut dyn Write, cmd: &str, skips: &crate::limits::Skips) {
+    if let Some(notice) = skips.notice() {
+        let _ = writeln!(err, "verilume {cmd}: {notice}");
+    }
+}
+
+fn cmd_stats(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(args, &["--fields"], &[])?;
     if a.rest.is_empty() {
         return fail("needs FILE");
@@ -2294,6 +2340,7 @@ fn cmd_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
             let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
                 .map_err(Fail)?
                 .unwrap_or_default();
+            say_skips(err, "stats", &f.skips());
             crate::json_fields::fields_to_csv(&f, &mut &mut *out)?;
         }
         return Ok(0);
@@ -2316,6 +2363,7 @@ fn cmd_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 "lf": st.lf, "crlf": st.crlf, "cr": st.cr, "final_line_break": st.final_break,
                 "longest_line": {"bytes": st.longest.0, "line": st.longest.1 + 1}, "nul": st.nul, "not_utf8": st.invalid_utf8,
                 "first_time": span.as_ref().map(|s| s.0.clone()), "last_time": span.map(|s| s.1),
+                "skipped_over_limit": st.skipped_over_limit, "limit_bytes": st.limit_bytes,
             });
             writeln!(out, "{rec}")?;
             continue;
@@ -2374,6 +2422,12 @@ fn cmd_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     "span: {}",
                     timestamp::format_delta(l.ms - f.ms).trim_start_matches('+')
                 )?;
+            }
+        }
+        if st.skipped_over_limit > 0 {
+            writeln!(out, "skipped over limit: {}", st.skipped_over_limit)?;
+            if st.limit_bytes > 0 {
+                writeln!(out, "largest byte limit: {}", st.limit_bytes)?;
             }
         }
         if a.rest.len() > 1 {
@@ -2555,10 +2609,12 @@ fn cmd_convert(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
         format,
     };
     let mut cut = false;
+    let mut skips = crate::limits::Skips::new();
     with_output(target, out, |w| {
         let st = table_export::export(&buf, spec, w, &CancelToken::new(), None)?;
         if let Some(st) = st {
             cut = st.truncated;
+            skips = st.skips();
         }
         Ok(())
     })?;
@@ -2572,10 +2628,16 @@ fn cmd_convert(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             crate::table_export::XLSX_MAX_COLS
         );
     }
+    if let Some(n) = skips.notice() {
+        let _ = writeln!(
+            err,
+            "verilume convert: {n} (the workbook is short, not clean)"
+        );
+    }
     Ok(0)
 }
 
-fn cmd_report(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_report(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &["--urls", "--minutes", "--slow"],
@@ -2601,6 +2663,7 @@ fn cmd_report(args: &[String], out: &mut dyn Write) -> Res<i32> {
         })?;
     let r =
         crate::logformat::report(&buf, &f, &CancelToken::new(), None, |_| {})?.unwrap_or_default();
+    say_skips(err, "report", &r.skips());
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         let w = &mut &mut *w;
         if a.flag(&["--urls"]) {
@@ -3145,7 +3208,7 @@ fn cmd_sqlite(args: &[String], out: &mut dyn Write) -> Res<i32> {
     }
 }
 
-fn cmd_values(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_values(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(args, &[], &["-o", "--output"])?;
     let [key, file] = &a.rest[..] else {
         return fail("needs FIELD and FILE");
@@ -3164,6 +3227,7 @@ fn cmd_values(args: &[String], out: &mut dyn Write) -> Res<i32> {
     }
     let c = crate::fields::value_counts(&buf, key, syntax, &CancelToken::new(), None)?
         .unwrap_or_default();
+    say_skips(err, "values", &c.skips());
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         Ok(crate::fields::counts_to_csv(&c, key, &mut &mut *w)?)
     })?;
@@ -3472,6 +3536,7 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
             // A quote the file never closes turns every line after it into one field, so the row
             // count of the column is short by however many lines it hid. The number alone reads as
             // a fact about the data, which is why the reason for it is said next to it.
+            say_skips(err, "csv stats", &st.skips());
             if st.unclosed {
                 writeln!(
                     err,
@@ -3500,6 +3565,9 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
                         "mean": st.mean(),
                         "distinct": st.distinct,
                         "unclosed_quote": st.unclosed,
+                        "skipped_over_limit": st.skips().total(),
+                        "limit_bytes": st.skips().limit_bytes(),
+                        "skips": st.skips().json(),
                         "top": top
                     })
                 )?;
@@ -3540,6 +3608,7 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
             })?;
             // A column with more values than the count holds loses the rest of them from the CSV,
             // and a file that reads as a whole grouping is the one mistake worth naming out loud.
+            say_skips(err, "csv group", &gr.skips());
             if gr.capped {
                 writeln!(
                     err,
@@ -4511,6 +4580,7 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
     };
     let r = crate::duplicates::find(Path::new(dir), &opts, &CancelToken::new(), None)
         .map_err(|e| Fail(format!("{dir}: {e}")))?;
+    say_skips(err, "dupes", &r.skips());
     let quote = |s: &str| {
         if s.contains([',', '"', '\n', '\r']) {
             format!("\"{}\"", s.replace('"', "\"\""))
@@ -5243,6 +5313,9 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
             "over_limit": run.over_limit,
             "truncated": run.truncated,
             "cancelled": run.cancelled,
+            "skipped_over_limit": run.skips.total(),
+            "limit_bytes": run.skips.limit_bytes(),
+            "skips": run.skips.json(),
             "ledgers": run.ledgers.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
             "schema": run.schema,
             "shape": run.shape.as_ref().map(|p| display_path(p)),
@@ -5321,6 +5394,20 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         let _ = writeln!(
             err,
             "verilume workspace: the audit opened --max {max} files; the rest are counted skipped"
+        );
+    }
+    if run.over_limit {
+        let _ = writeln!(
+            err,
+            "verilume workspace: some file had more than {} findings, so its count outruns its \
+             details (the audit is short, not clean)",
+            crate::workspace::DEFAULT_LIMIT
+        );
+    }
+    if let Some(n) = run.skips.notice() {
+        let _ = writeln!(
+            err,
+            "verilume workspace: {n} (the audit is short, not clean)"
         );
     }
     if let Some(out) = &report_at {
@@ -8945,6 +9032,7 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             skipped,
             failed,
             listed,
+            &crate::limits::Skips::new(),
         );
         writeln!(out, "{rec}")?;
     }
@@ -9333,6 +9421,7 @@ fn cmd_dir_diff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
         None,
     )
     .map_err(|e| Fail(format!("{fa} and {fb}: {e}")))?;
+    say_skips(err, "diff-dir", &r.skips());
     let quote = |s: &str| {
         if s.contains([',', '"', '\n', '\r']) {
             format!("\"{}\"", s.replace('"', "\"\""))
@@ -9621,7 +9710,7 @@ fn cmd_derive(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(0)
 }
 
-fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_pivot(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     use crate::csv_pivot::{Agg, Bucket, PivotSpec};
     let a = Args::parse(
         args,
@@ -9673,6 +9762,7 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
     };
     let p = crate::csv_pivot::pivot(&buf, g.dialect, spec, &CancelToken::new(), None)
         .map_err(|_| Fail("could not read the file".into()))?;
+    say_skips(err, "pivot", &p.skips());
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         Ok(crate::csv_pivot::pivot_to_csv(&p, agg, &mut &mut *w)?)
     })?;
@@ -10649,6 +10739,9 @@ fn validate_one(
                     crate::chat_check::PROBLEMS_MAX
                 )?;
             }
+            if let Some(n) = c.skips().notice() {
+                writeln!(err, "{where_}: {n} (the count is short, not clean)")?;
+            }
             return Ok(c.problems.len() as u64);
         }
         if kind == "json" || kind == "jsonl" {
@@ -10677,6 +10770,9 @@ fn validate_one(
                     "{where_}: the list stops at {} problems, so the file has more than that",
                     crate::json_check::PROBLEMS_MAX
                 )?;
+            }
+            if let Some(n) = c.skips().notice() {
+                writeln!(err, "{where_}: {n} (the count is short, not clean)")?;
             }
             return Ok(c.problems.len() as u64);
         }
@@ -10738,6 +10834,9 @@ fn validate_one(
                 "{where_}: the list stops at {} problems, so the file has more than that",
                 crate::csv_check::PROBLEMS_MAX
             )?;
+        }
+        if let Some(n) = c.skips().notice() {
+            writeln!(err, "{where_}: {n} (the count is short, not clean)")?;
         }
         Ok(c.problems.len() as u64)
     })();
@@ -10866,7 +10965,7 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
     }
     let batch = recursive.is_some() || files.len() > 1;
     if !batch {
-        return eval_check_one(args, out, err).map(|(code, _)| code);
+        return eval_check_one(args, out, err).map(|(code, _, _)| code);
     }
     if a.opt(&["--keep"]).is_some()
         || a.opt(&["--keep-train"]).is_some()
@@ -10894,6 +10993,7 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         each.push(arg.clone());
     }
     let (mut clean, mut dirty, mut skipped, mut failed, mut matches) = (0u64, 0, 0, 0, 0u64);
+    let mut skips = crate::limits::Skips::new();
     for path in &files {
         if crate::replace_files::ours(path) {
             skipped += 1;
@@ -10902,10 +11002,14 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         let mut run = each.clone();
         run.push(path.display().to_string());
         match eval_check_one(&run, out, err) {
-            Ok((0, _)) => clean += 1,
-            Ok((_, n)) => {
+            Ok((0, _, s)) => {
+                clean += 1;
+                skips.extend(&s);
+            }
+            Ok((_, n, s)) => {
                 dirty += 1;
                 matches += n as u64;
+                skips.extend(&s);
             }
             Err(Fail(m)) => {
                 failed += 1;
@@ -10921,6 +11025,7 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
             skipped,
             failed,
             matches,
+            &skips,
         );
         writeln!(out, "{rec}")?;
     }
@@ -10930,6 +11035,12 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         files.len()
     )?;
     writeln!(err, "findings: {matches}")?;
+    if let Some(n) = skips.notice() {
+        writeln!(
+            err,
+            "verilume eval-check: {n} (the list is short, not clean)"
+        )?;
+    }
     Ok(if failed > 0 {
         2
     } else if matches > 0 {
@@ -10940,7 +11051,11 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
 }
 
 /// Checks one EVAL, returning its exit code and how many matches it found.
-fn eval_check_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<(i32, usize)> {
+fn eval_check_one(
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Res<(i32, usize, crate::limits::Skips)> {
     let a = Args::parse(
         args,
         &[],
@@ -11145,6 +11260,9 @@ fn eval_check_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
                 display_path(path)
             )?;
         }
+        if let Some(n) = report.skips().notice() {
+            writeln!(w, "{n} (this count is short, not clean)")?;
+        }
         Ok(())
     };
     let mut report = None;
@@ -11209,7 +11327,8 @@ fn eval_check_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         )?;
     }
     let found = report.findings.len();
-    Ok((if found == 0 { 0 } else { 1 }, found))
+    let skips = report.skips();
+    Ok((if found == 0 { 0 } else { 1 }, found, skips))
 }
 
 /// What the records of a JSON file disagree about their shape being: the fields not every record
@@ -11217,9 +11336,14 @@ fn eval_check_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
 /// misspelled. It is the question a campaign asks before it writes patches, and the one it asks
 /// afterwards to see that its own field names did not grow.
 /// Reads one file's records and writes its shape census to `out`. Returns how many findings it has.
-fn schema_one<W: Write + ?Sized>(path: &Path, top: usize, many: bool, out: &mut W) -> Res<usize> {
+fn schema_one<W: Write + ?Sized>(
+    path: &Path,
+    top: usize,
+    many: bool,
+    out: &mut W,
+) -> Res<(usize, crate::limits::Skips)> {
     let here = display_path(path);
-    let run = (|| -> Res<usize> {
+    let run = (|| -> Res<(usize, crate::limits::Skips)> {
         let (buf, _) = open(path)?;
         let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
             .map_err(Fail)?
@@ -11228,10 +11352,11 @@ fn schema_one<W: Write + ?Sized>(path: &Path, top: usize, many: bool, out: &mut 
             return fail(format!("{here}: no JSON records"));
         }
         let d = f.drift();
+        let skips = f.skips();
         if json() {
             let rec = crate::json_findings::schema_record(path, &f, &d, top);
             writeln!(out, "{rec}")?;
-            return Ok(d.findings());
+            return Ok((d.findings(), skips));
         }
         let list = |w: &mut W, what: &str, items: &[String]| -> Res<()> {
             let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
@@ -11258,6 +11383,9 @@ fn schema_one<W: Write + ?Sized>(path: &Path, top: usize, many: bool, out: &mut 
                 crate::json_fields::PATHS_MAX
             )?;
         }
+        if let Some(n) = skips.notice() {
+            writeln!(out, "{n} (this list is short, not clean)")?;
+        }
         if !d.missing.is_empty() {
             let items: Vec<String> = d
                 .missing
@@ -11278,7 +11406,7 @@ fn schema_one<W: Write + ?Sized>(path: &Path, top: usize, many: bool, out: &mut 
                 .collect();
             list(out, "names that read as each other misspelled", &items)?;
         }
-        Ok(d.findings())
+        Ok((d.findings(), skips))
     })();
     run.map_err(|Fail(m)| {
         let named = format!("{here}: ");
@@ -11325,6 +11453,7 @@ fn cmd_schema(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
     }
     let batch = recursive.is_some() || files.len() > 1;
     let (mut found, mut clean, mut dirty, mut skipped, mut failed) = (0usize, 0u64, 0, 0, 0);
+    let mut skips = crate::limits::Skips::new();
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         for path in &files {
             if batch && crate::replace_files::ours(path) {
@@ -11332,10 +11461,14 @@ fn cmd_schema(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 continue;
             }
             match schema_one(path, top, batch, w) {
-                Ok(0) => clean += 1,
-                Ok(n) => {
+                Ok((0, s)) => {
+                    clean += 1;
+                    skips.extend(&s);
+                }
+                Ok((n, s)) => {
                     dirty += 1;
                     found += n;
+                    skips.extend(&s);
                 }
                 Err(Fail(m)) => {
                     if !batch {
@@ -11355,6 +11488,7 @@ fn cmd_schema(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                     skipped,
                     failed,
                     found as u64,
+                    &skips,
                 );
                 writeln!(w, "{rec}")?;
             }
@@ -11364,6 +11498,9 @@ fn cmd_schema(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 files.len()
             )?;
             writeln!(err, "findings: {found}")?;
+            if let Some(n) = skips.notice() {
+                writeln!(err, "verilume schema: {n} (the list is short, not clean)")?;
+            }
         }
         Ok(())
     })?;
@@ -11455,6 +11592,11 @@ fn shapediff_text<W: Write + ?Sized>(
     if !items.is_empty() {
         list(w, "held by every record in one file only", &items, top)?;
     }
+    let mut skips = before.skips();
+    skips.extend(&after.skips());
+    if let Some(n) = skips.notice() {
+        writeln!(w, "{n} (this comparison is short, not clean)")?;
+    }
     if d.findings() == 0 {
         writeln!(w, "shapes agree: the same fields, kinds and coverage.")?;
     }
@@ -11512,6 +11654,7 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     let reference_shape = shapediff_shape(reference)?;
     let as_json = json();
     let (mut clean, mut dirty, mut skipped, mut failed, mut listed) = (0u64, 0, 0, 0, 0u64);
+    let mut skips = crate::limits::Skips::new();
     for path in &files {
         if crate::replace_files::ours(path) {
             skipped += 1;
@@ -11520,6 +11663,9 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         match shapediff_shape(path) {
             Ok(after) => {
                 let d = reference_shape.shape_diff(&after);
+                let mut pair = reference_shape.skips();
+                pair.extend(&after.skips());
+                skips.extend(&pair);
                 if as_json {
                     let rec = crate::json_findings::shapediff_record(
                         reference,
@@ -11557,6 +11703,7 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             skipped,
             failed,
             listed,
+            &skips,
         );
         writeln!(out, "{rec}")?;
     }
@@ -11566,6 +11713,12 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         files.len()
     )?;
     writeln!(err, "findings: {listed}")?;
+    if let Some(n) = skips.notice() {
+        writeln!(
+            err,
+            "verilume shapediff: {n} (the comparison is short, not clean)"
+        )?;
+    }
     Ok(if failed > 0 {
         2
     } else if listed > 0 {
@@ -11604,7 +11757,7 @@ fn shapediff_one(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if d.findings() == 0 { 0 } else { 1 })
 }
 
-fn cmd_extract(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_extract(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &[
@@ -11636,6 +11789,7 @@ fn cmd_extract(args: &[String], out: &mut dyn Write) -> Res<i32> {
     }
     let cancel = CancelToken::new();
     let mut n = 0;
+    let mut skips = crate::limits::Skips::new();
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         if a.flag(&["--count"]) {
             let t = crate::extract::count(&buf, &m, group, 0..buf.len(), &cancel, None)?
@@ -11644,6 +11798,7 @@ fn cmd_extract(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 writeln!(w, "{c}\t{v}")?;
             }
             n = t.matches;
+            skips = t.skips();
         } else {
             n = crate::extract::write_values_to(
                 &buf,
@@ -11658,10 +11813,11 @@ fn cmd_extract(args: &[String], out: &mut dyn Write) -> Res<i32> {
         }
         Ok(())
     })?;
+    say_skips(err, "extract", &skips);
     Ok(if n > 0 { 0 } else { 1 })
 }
 
-fn cmd_patterns(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_patterns(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(args, &["--rare"], &["--top", "-o", "--output"])?;
     let [file] = &a.rest[..] else {
         return fail("needs FILE");
@@ -11680,6 +11836,7 @@ fn cmd_patterns(args: &[String], out: &mut dyn Write) -> Res<i32> {
     if let Some(n) = top {
         p.templates.truncate(n);
     }
+    say_skips(err, "patterns", &p.skips());
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         Ok(crate::patterns::to_csv(&p.templates, &mut &mut *w)?)
     })?;
@@ -11701,7 +11858,7 @@ fn range_between(a: &Args, buf: &TextBuf, from: &str, to: &str) -> Res<(u64, u64
         .map_err(|_| Fail("the file has no timestamps".into()))
 }
 
-fn cmd_compare_logs(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_compare_logs(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &[],
@@ -11753,6 +11910,9 @@ fn cmd_compare_logs(args: &[String], out: &mut dyn Write) -> Res<i32> {
         top,
         &|s| s.to_string(),
     );
+    let mut skips = c.a.skips();
+    skips.extend(&c.b.skips());
+    say_skips(err, "compare-logs", &skips);
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         Ok(w.write_all(md.as_bytes())?)
     })?;
@@ -12053,7 +12213,7 @@ fn cmd_case(args: &[String], out: &mut dyn Write) -> Res<i32> {
     }
 }
 
-fn cmd_traces(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_traces(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     use crate::trace::{self, Sort};
     let a = Args::parse(args, &[], &["--sort", "--top", "--grep"])?;
     let (file, id) = match &a.rest[..] {
@@ -12087,26 +12247,31 @@ fn cmd_traces(args: &[String], out: &mut dyn Write) -> Res<i32> {
         .unwrap_or_default();
     if tr.traces.is_empty() {
         if tr.log_lines > 0 {
-            eprintln!(
+            writeln!(
+                err,
                 "no spans: {} JSON lines have trace and span ids but no duration or end time \
                  (log lines written inside spans; filter --any by the id to follow one)",
                 tr.log_lines
-            );
+            )?;
         } else {
-            eprintln!("no spans (OTLP JSON, Jaeger, Zipkin or JSON lines with trace ids)");
+            writeln!(
+                err,
+                "no spans (OTLP JSON, Jaeger, Zipkin or JSON lines with trace ids)"
+            )?;
         }
         return Ok(1);
     }
     if tr.dropped > 0 {
-        eprintln!(
+        writeln!(
+            err,
             "only the first {} spans were read; {} more were left out",
             trace::SPANS_MAX,
             tr.dropped
-        );
+        )?;
     }
     if let Some(id) = id {
         let Some(t) = tr.find(id) else {
-            eprintln!("no trace {id} in {file}");
+            let _ = writeln!(err, "no trace {id} in {file}");
             return Ok(1);
         };
         out.write_all(tr.waterfall_text(t).as_bytes())?;
@@ -12195,6 +12360,7 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
     let bursts = a.flag(&["--bursts"]);
     let (buf, _) = open(Path::new(file))?;
     let g = crate::gaps::scan(&buf, min_ms, &CancelToken::new(), None, |_| {})?.unwrap_or_default();
+    say_skips(err, "gaps", &g.skips());
     // Line numbers, counted forward from gap to gap.
     let (mut at, mut line) = (0u64, 0u64);
     let mut line_of = |off: u64| -> Res<u64> {
@@ -12585,26 +12751,26 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         return code;
     }
     let r = match cmd.as_str() {
-        "filter" | "grep" => cmd_filter(rest, out, false),
-        "count" => cmd_filter(rest, out, true),
-        "levels" => cmd_levels(rest, out),
+        "filter" | "grep" => cmd_filter(rest, out, err, false),
+        "count" => cmd_filter(rest, out, err, true),
+        "levels" => cmd_levels(rest, out, err),
         "split" => cmd_split(rest, out),
         "redact" => cmd_redact(rest, out),
-        "stats" => cmd_stats(rest, out),
+        "stats" => cmd_stats(rest, out, err),
         "merge" => cmd_merge(rest, out),
         "convert" => cmd_convert(rest, out, err),
-        "report" => cmd_report(rest, out),
+        "report" => cmd_report(rest, out, err),
         "print" => cmd_print(rest, out, err),
         "sqldump" => cmd_sqldump(rest, out),
         "sqlite" => cmd_sqlite(rest, out),
-        "values" => cmd_values(rest, out),
+        "values" => cmd_values(rest, out, err),
         "gaps" => cmd_gaps(rest, out, err),
-        "traces" => cmd_traces(rest, out),
+        "traces" => cmd_traces(rest, out, err),
         "parquet" => cmd_parquet(rest, out),
-        "patterns" => cmd_patterns(rest, out),
-        "compare-logs" => cmd_compare_logs(rest, out),
+        "patterns" => cmd_patterns(rest, out, err),
+        "compare-logs" => cmd_compare_logs(rest, out, err),
         "case" => cmd_case(rest, out),
-        "extract" => cmd_extract(rest, out),
+        "extract" => cmd_extract(rest, out, err),
         "validate" => cmd_validate(rest, out, err),
         "jsonl-fix" => cmd_jsonl_fix(rest, out, err),
         "csv-fix" => cmd_csv_fix(rest, out, err),
@@ -12616,7 +12782,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "ledger-entries" => cmd_ledger_entries(rest, out, err),
         "proposal" => cmd_proposal(rest, out, err),
         "join" => cmd_join(rest, out),
-        "pivot" => cmd_pivot(rest, out),
+        "pivot" => cmd_pivot(rest, out, err),
         "derive" => cmd_derive(rest, out),
         "jsonl" | "query" => cmd_jsonl(rest, out),
         "jsondiff" => cmd_jsondiff(rest, out),
@@ -13606,6 +13772,7 @@ mod tests {
             serde_json::json!({
                 "status": "total", "files": 4, "clean": 1, "with_findings": 1,
                 "skipped": 1, "failed": 1, "findings": 1,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             })
         );
         assert!(
@@ -14676,12 +14843,16 @@ mod tests {
         let c: serde_json::Value =
             serde_json::from_str(run_args(&["count", "ERROR", &log, "--json"]).1.trim()).unwrap();
         assert_eq!(c["count"], 2);
+        assert_eq!(c["skipped_over_limit"], 0);
+        assert_eq!(c["limit_bytes"], 0);
         let st: serde_json::Value =
             serde_json::from_str(run_args(&["stats", &log, "--json"]).1.trim()).unwrap();
         assert_eq!(
             (st["lines"].as_u64(), st["crlf"].as_u64()),
             (Some(3), Some(3))
         );
+        assert_eq!(st["skipped_over_limit"], 0);
+        assert_eq!(st["limit_bytes"], 0);
         let no_saved = file(&d, "state.txt", b"# Verilume session state\nfont_size=14\n");
         let e: serde_json::Value = serde_json::from_str(
             run_args(&[
@@ -16249,7 +16420,10 @@ mod tests {
                 "unrepaired": 1,
                 "fixes": fixes,
                 "problems": [{"line": 2, "at": 9, "message": "a value is missing after the key"}],
-                "capped": false
+                "capped": false,
+                "skipped_over_limit": 0,
+                "limit_bytes": 0,
+                "skips": []
             })
         );
         assert_eq!(std::fs::read(&dirty).unwrap(), original);
@@ -16587,7 +16761,10 @@ mod tests {
                 "valid": 2,
                 "repaired": 1,
                 "unrepaired": 0,
-                "fixes": fixes
+                "fixes": fixes,
+                "skipped_over_limit": 0,
+                "limit_bytes": 0,
+                "skips": []
             })
         );
         assert_eq!(std::fs::read(&a).unwrap(), b"{'a': 1,}\n{\"ok\": true}\n");
@@ -17352,7 +17529,10 @@ mod tests {
                 "unrepaired": 1,
                 "fixes": {"stray_quote": 1, "unclosed_quote": 0},
                 "problems": [{"line": 2, "at": 4, "got": 1, "want": 2}],
-                "capped": false
+                "capped": false,
+                "skipped_over_limit": 0,
+                "limit_bytes": 0,
+                "skips": []
             })
         );
         assert_eq!(std::fs::read(&dirty).unwrap(), original);
@@ -17423,7 +17603,10 @@ mod tests {
                 "records": 4,
                 "repaired": 1,
                 "unrepaired": 0,
-                "fixes": {"stray_quote": 1, "unclosed_quote": 0}
+                "fixes": {"stray_quote": 1, "unclosed_quote": 0},
+                "skipped_over_limit": 0,
+                "limit_bytes": 0,
+                "skips": []
             })
         );
         assert_eq!(std::fs::read(&a).unwrap(), b"a,b\n1,c\"d\n");
@@ -18669,6 +18852,9 @@ mod tests {
                 },
                 "matches": 2,
                 "capped": false,
+                "skipped_over_limit": 0,
+                "limit_bytes": 0,
+                "skips": [],
             })
         );
         let (code, out, _) = run_args(&["eval-check", &eval, "--json", "--top", "1"]);
@@ -18806,6 +18992,7 @@ mod tests {
             serde_json::json!({
                 "status": "total", "files": 4, "clean": 1, "with_findings": 1,
                 "skipped": 1, "failed": 1, "findings": 2,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             })
         );
         assert!(
@@ -20548,6 +20735,7 @@ mod tests {
                 "mixed": [{"path": "score", "types": "string | number"}],
                 "clashes": [{"a": "explanation", "b": "explaintion", "edits": 2}],
                 "findings": 5,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             }),
             "{v}"
         );
@@ -20583,6 +20771,7 @@ mod tests {
             serde_json::json!({
                 "status": "total", "files": 2, "clean": 1, "with_findings": 1,
                 "skipped": 0, "failed": 0, "findings": 5,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             })
         );
         assert_eq!(run_args(&["schema"]).0, 2);
@@ -20659,6 +20848,7 @@ mod tests {
             serde_json::json!({
                 "status": "total", "files": 3, "clean": 1, "with_findings": 1,
                 "skipped": 1, "failed": 0, "findings": 2,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             })
         );
         assert_eq!(
@@ -20765,6 +20955,7 @@ mod tests {
                 "kinds": [{"path": "score", "from": "number", "to": "string | number"}],
                 "optional": [{"path": "tags", "from": [3, 3], "to": [2, 3]}],
                 "findings": 5,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             }),
             "{v}"
         );
@@ -20900,6 +21091,7 @@ mod tests {
             serde_json::json!({
                 "status": "total", "files": 4, "clean": 1, "with_findings": 1,
                 "skipped": 1, "failed": 1, "findings": 3,
+                "skipped_over_limit": 0, "limit_bytes": 0, "skips": [],
             })
         );
         assert!(
@@ -26743,5 +26935,37 @@ x,-9
         // The whole usage is unchanged, and an unknown command is still an error.
         assert_eq!(run_args(&["help"]).1, USAGE);
         assert_eq!(run_args(&["nosuch", "--help"]).0, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn special_files_and_unreadable_directories_name_the_cause_not_damage() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let pipe = d.path().join("in.pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("mkfifo");
+        assert!(made.success(), "mkfifo failed: {made}");
+        let (code, out, err) = run_args(&["stats", pipe.to_str().unwrap()]);
+        assert_eq!(code, 2, "{out} {err}");
+        assert!(out.is_empty(), "{out}");
+        assert!(err.contains("named pipe") && err.contains("FIFO"), "{err}");
+        assert!(!err.to_lowercase().contains("damaged"), "{err}");
+
+        let locked = d.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        let old = std::fs::metadata(&locked).unwrap().permissions();
+        let mut closed = old.clone();
+        closed.set_mode(0o000);
+        std::fs::set_permissions(&locked, closed).unwrap();
+        let (code, out, err) = run_args(&["stats", locked.to_str().unwrap()]);
+        std::fs::set_permissions(&locked, old).unwrap();
+        assert_eq!(code, 2, "{out} {err}");
+        assert!(out.is_empty(), "{out}");
+        let lower = err.to_lowercase();
+        assert!(lower.contains("permission"), "{err}");
+        assert!(!lower.contains("damaged"), "{err}");
     }
 }

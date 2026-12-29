@@ -7,6 +7,7 @@ use std::io;
 
 use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress, Throttle};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 use crate::timestamp::{self, Clock, Stamp};
@@ -64,12 +65,40 @@ pub struct Gaps {
     /// In file order, and none of them overlapping another.
     pub bursts: Vec<Burst>,
     pub capped: bool,
+    /// Gaps beyond [`GAPS_MAX`] that were not listed.
+    pub skipped_gaps: u64,
     /// Whether the bursts ran out of room, which the gaps did not.
     pub burst_capped: bool,
+    /// Bursts beyond [`BURSTS_MAX`] that were not listed.
+    pub skipped_bursts: u64,
     /// Whether the times have dates.
     pub dated: bool,
     /// Lines with a timestamp.
     pub stamped: u64,
+}
+
+impl Gaps {
+    /// Gaps and bursts left out under their limits, each named with its limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "gaps.gaps",
+            self.skipped_gaps,
+            "gaps",
+            "GAPS_MAX",
+            GAPS_MAX as u64,
+            "gaps",
+        );
+        s.record(
+            "gaps.bursts",
+            self.skipped_bursts,
+            "bursts",
+            "BURSTS_MAX",
+            BURSTS_MAX as u64,
+            "bursts",
+        );
+        s
+    }
 }
 
 /// The burst being gathered: where its first line starts and what time it wore, where the last line
@@ -141,6 +170,7 @@ pub fn scan(
             out.gaps.push(g);
         } else {
             out.capped = true;
+            out.skipped_gaps += 1;
         }
     };
     // A run short of BURST_LINES is simply a few lines close together, which is what a working
@@ -159,6 +189,7 @@ pub fn scan(
             });
         } else {
             out.burst_capped = true;
+            out.skipped_bursts += 1;
         }
     };
     while let Some((off, line)) = lines.next()? {

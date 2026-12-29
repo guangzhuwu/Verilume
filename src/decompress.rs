@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -313,14 +314,42 @@ fn zip_name(raw: &[u8], code_page: Option<&'static encoding_rs::Encoding>) -> Op
     }
 }
 
-/// The regular files of an archive (at most [`MEMBERS_MAX`]). `None` when cancelled.
-pub fn list_members(
+/// What an archive listing held and what its member limit left out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberList {
+    pub members: Vec<Member>,
+    pub skips: Skips,
+}
+
+impl MemberList {
+    pub fn skips(&self) -> &Skips {
+        &self.skips
+    }
+}
+
+fn member_skips(skipped: u64) -> Skips {
+    let mut skips = Skips::new();
+    skips.record(
+        "decompress.members",
+        skipped,
+        "members",
+        "MEMBERS_MAX",
+        MEMBERS_MAX as u64,
+        "members",
+    );
+    skips
+}
+
+/// The regular files of an archive (at most [`MEMBERS_MAX`]) and the count the limit left out.
+/// `None` when cancelled.
+pub fn list_members_report(
     path: &Path,
     archive: Archive,
     cancel: &CancelToken,
     progress: &Progress,
-) -> io::Result<Option<Vec<Member>>> {
+) -> io::Result<Option<MemberList>> {
     let mut out = Vec::new();
+    let mut skipped = 0u64;
     let r = (|| -> io::Result<()> {
         match archive {
             Archive::Zip => {
@@ -328,21 +357,25 @@ pub fn list_members(
                     zip::ZipArchive::new(File::open(path)?).map_err(|e| damaged("zip", e))?;
                 progress.set_total(z.len() as u64);
                 let code_page = zip_code_page(&z);
-                for i in 0..z.len().min(MEMBERS_MAX) {
+                for i in 0..z.len() {
                     if cancel.is_cancelled() {
                         return Err(io::Error::other("cancelled"));
                     }
                     let f = z.by_index_raw(i).map_err(|e| damaged("zip", e))?;
                     if f.is_file() {
-                        let name = match zip_name(f.name_raw(), code_page) {
-                            Some(name) => name,
-                            None => f.name().map_err(|e| damaged("zip", e))?.into_owned(),
-                        };
-                        out.push(Member {
-                            name,
-                            size: f.size(),
-                            modified: f.last_modified().and_then(zip_time),
-                        });
+                        if out.len() >= MEMBERS_MAX {
+                            skipped += 1;
+                        } else {
+                            let name = match zip_name(f.name_raw(), code_page) {
+                                Some(name) => name,
+                                None => f.name().map_err(|e| damaged("zip", e))?.into_owned(),
+                            };
+                            out.push(Member {
+                                name,
+                                size: f.size(),
+                                modified: f.last_modified().and_then(zip_time),
+                            });
+                        }
                     }
                     progress.set_done(i as u64 + 1);
                 }
@@ -353,14 +386,18 @@ pub fn list_members(
                     let e = e?;
                     let h = e.header();
                     if h.entry_type().is_file() {
-                        let name = e.path()?.to_string_lossy().into_owned();
-                        out.push(Member {
-                            name,
-                            size: e.size(),
-                            modified: h.mtime().ok().map(|s| UNIX_EPOCH + Duration::from_secs(s)),
-                        });
                         if out.len() >= MEMBERS_MAX {
-                            break;
+                            skipped += 1;
+                        } else {
+                            let name = e.path()?.to_string_lossy().into_owned();
+                            out.push(Member {
+                                name,
+                                size: e.size(),
+                                modified: h
+                                    .mtime()
+                                    .ok()
+                                    .map(|s| UNIX_EPOCH + Duration::from_secs(s)),
+                            });
                         }
                     }
                 }
@@ -369,10 +406,23 @@ pub fn list_members(
         Ok(())
     })();
     match r {
-        Ok(()) => Ok(Some(out)),
+        Ok(()) => Ok(Some(MemberList {
+            members: out,
+            skips: member_skips(skipped),
+        })),
         Err(_) if cancel.is_cancelled() => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// The regular files of an archive (at most [`MEMBERS_MAX`]). `None` when cancelled.
+pub fn list_members(
+    path: &Path,
+    archive: Archive,
+    cancel: &CancelToken,
+    progress: &Progress,
+) -> io::Result<Option<Vec<Member>>> {
+    Ok(list_members_report(path, archive, cancel, progress)?.map(|l| l.members))
 }
 
 /// The last part of a member's path, safe as a file name.
@@ -1114,6 +1164,18 @@ mod tests {
                 .collect()
         });
         assert_eq!(folders.len(), threads * each);
+    }
+
+    #[test]
+    fn member_skips_name_their_stage_count_and_limit() {
+        let skips = member_skips(3);
+        let hits = skips.hits();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].stage, "decompress.members");
+        assert_eq!(hits[0].skipped, 3);
+        assert_eq!(hits[0].limit_name, "MEMBERS_MAX");
+        assert_eq!(hits[0].limit, MEMBERS_MAX as u64);
+        assert!(member_skips(0).is_empty());
     }
 
     #[test]

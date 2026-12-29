@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use crate::encoding::{Encoding, NlByte};
 use crate::jobs::{CancelToken, Progress, Throttle};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 use crate::timestamp::{self, Stamp};
@@ -31,6 +32,18 @@ pub struct Stats {
     /// The text ends with a line break.
     pub final_break: bool,
     pub done: bool,
+    /// Records or lines skipped by a stage that applied a limit to this file.
+    pub skipped_over_limit: u64,
+    /// The largest byte limit that skipped work, or 0 when the skips were not byte limits.
+    pub limit_bytes: u64,
+}
+
+impl Stats {
+    /// Counts a stage's skips on this file: the total skipped and the largest byte limit behind them.
+    pub fn absorb_skips(&mut self, skips: &Skips) {
+        self.skipped_over_limit += skips.total();
+        self.limit_bytes = self.limit_bytes.max(skips.limit_bytes());
+    }
 }
 
 /// The walk's state between chunks.
@@ -325,6 +338,43 @@ mod tests {
         let s = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
         let b = TextBuf::new(s.clone(), LineIndex::new(s.len()), Codec::utf8());
         scan(&b, &CancelToken::new(), None, |_| {}).unwrap()
+    }
+
+    #[test]
+    fn absorbs_skip_counts_and_largest_byte_limit() {
+        let mut s = Stats::default();
+        let mut a = Skips::new();
+        a.record(
+            "filter.field",
+            2,
+            "records",
+            "FIELD_LINE_MAX",
+            4 << 20,
+            "bytes",
+        );
+        s.absorb_skips(&a);
+        let mut b = Skips::new();
+        b.record(
+            "filter.term",
+            3,
+            "lines",
+            "TERM_LINE_MAX",
+            16 << 20,
+            "bytes",
+        );
+        b.record(
+            "csv.distinct",
+            5,
+            "values",
+            "DISTINCT_MAX",
+            100_000,
+            "values",
+        );
+        s.absorb_skips(&b);
+        assert_eq!(s.skipped_over_limit, 10);
+        assert_eq!(s.limit_bytes, 16 << 20);
+        let clean = Stats::default();
+        assert_eq!((clean.skipped_over_limit, clean.limit_bytes), (0, 0));
     }
 
     #[test]

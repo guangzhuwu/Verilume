@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -190,6 +191,22 @@ pub struct Traces {
     pub dropped: u64,
     /// Lines that are not JSON.
     pub other_lines: u64,
+}
+
+impl Traces {
+    /// Spans left out under the span limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "trace.spans",
+            self.dropped,
+            "spans",
+            "SPANS_MAX",
+            SPANS_MAX as u64,
+            "spans",
+        );
+        s
+    }
 }
 
 /// A row of a trace's waterfall.

@@ -6,6 +6,7 @@ use std::io::{self, Write};
 
 use crate::jobs::{CancelToken, Progress};
 use crate::json;
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 use crate::timestamp::{self, Clock};
@@ -295,6 +296,22 @@ pub struct ValueCounts {
     pub other: u64,
     /// Whether the times have dates.
     pub dated: bool,
+}
+
+impl ValueCounts {
+    /// Lines left out under the distinct-value limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "fields.values",
+            self.other,
+            "lines",
+            "VALUES_MAX",
+            VALUES_MAX as u64,
+            "values",
+        );
+        s
+    }
 }
 
 /// Counts the values of `key` over the document in one streaming pass. UTF-8 (or another

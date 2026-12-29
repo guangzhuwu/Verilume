@@ -296,6 +296,8 @@ pub struct Document {
     /// With a conversion to LF or CRLF, a CR without LF after it becomes a line break too.
     pub eol_lone_cr: bool,
     pub looks_binary: bool,
+    /// How the opening bytes were classified, with the evidence that decided it.
+    pub class: verilume::encoding::FileClass,
     /// Byte runs the file holds that make no character in the encoding it is read as, counted when
     /// the text was installed over the first 128 KB (over the whole of a smaller file), and left
     /// empty when everything decoded. A sniff can pick an encoding the bytes do not fit, and the
@@ -605,6 +607,7 @@ impl Document {
             eol_on_save: None,
             eol_lone_cr: false,
             looks_binary: false,
+            class: verilume::encoding::FileClass::Text,
             undecoded: None,
             read_only: false,
             hex: false,
@@ -756,6 +759,7 @@ impl Document {
         self.opened = FileStamp::of(&self.buf.source);
         self.line_ending = det.line_ending;
         self.looks_binary = det.looks_binary;
+        self.class = det.class;
         if det.looks_binary && self.banner.is_none() {
             self.banner = Some(Banner::Binary);
         }
@@ -2498,6 +2502,7 @@ mod tests {
             codec: verilume::encoding::Codec::utf8(),
             line_ending: LineEnding::Lf,
             looks_binary: false,
+            class: verilume::encoding::FileClass::Text,
         };
         let mut d = Document::loading(1, path.clone());
         d.install(src.clone(), as_utf8, None, verilume::jobs::noop_waker());

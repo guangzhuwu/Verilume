@@ -16,6 +16,7 @@ use std::time::SystemTime;
 
 use crate::find_files::wildcard;
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 
 /// Rows a run reports before it says it stopped rather than go on, and how deep it goes before it
 /// calls what it cannot see unknown. A folder past the depth is not compared, and the run counts it
@@ -131,6 +132,8 @@ pub struct Report {
     pub too_deep: u64,
     pub cancelled: bool,
     pub capped: bool,
+    /// Rows refused or cut once the row limit was reached.
+    pub skipped_rows: u64,
     /// What could not be read, with what the system said about it: a folder that would not list has
     /// no answer in it, and the window has to be able to say so.
     pub errors: Vec<(PathBuf, String)>,
@@ -140,6 +143,28 @@ impl Report {
     /// Names one side has alone either way, which is what a copy across would move.
     pub fn missing(&self) -> u64 {
         self.only_a + self.only_b
+    }
+
+    /// Rows and folders left out under the row and depth limits, each named with its limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "folder_diff.rows",
+            self.skipped_rows,
+            "rows",
+            "MAX_ROWS",
+            MAX_ROWS as u64,
+            "rows",
+        );
+        s.record(
+            "folder_diff.depth",
+            self.too_deep,
+            "folders",
+            "MAX_DEPTH",
+            MAX_DEPTH as u64,
+            "levels",
+        );
+        s
     }
 }
 
@@ -368,7 +393,10 @@ impl Run<'_> {
         match sub.cut {
             Cut::Whole => {}
             Cut::TooDeep => self.out.too_deep += 1,
-            Cut::TooMany => self.out.capped = true,
+            Cut::TooMany => {
+                self.out.capped = true;
+                self.out.skipped_rows += 1;
+            }
             Cut::Cancelled => {
                 self.stopped = true;
                 self.out.cancelled = true;
@@ -473,6 +501,7 @@ impl Run<'_> {
     fn push(&mut self, row: Row) {
         if self.out.rows.len() >= MAX_ROWS {
             self.out.capped = true;
+            self.out.skipped_rows += 1;
             self.stopped = true;
             return;
         }

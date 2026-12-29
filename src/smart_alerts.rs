@@ -13,6 +13,7 @@ use std::io;
 
 use crate::filter;
 use crate::jobs::CancelToken;
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::logformat::{self, Format, Split, Splitter};
 use crate::loglevel::Level;
@@ -118,6 +119,10 @@ pub struct Watcher {
     known: HashSet<u64>,
     /// The part of the log to learn the known patterns from, before the first look.
     learn: Option<(u64, u64)>,
+    /// Message patterns left out once `KNOWN_MAX` was reached.
+    known_skipped: u64,
+    /// Error times dropped from the front once `TIMES_MAX` was reached.
+    times_skipped: u64,
 }
 
 fn hash(s: &str) -> u64 {
@@ -137,7 +142,31 @@ impl Watcher {
             armed: true,
             known: HashSet::new(),
             learn: Some((start.saturating_sub(LEARN_BYTES), start)),
+            known_skipped: 0,
+            times_skipped: 0,
         }
+    }
+
+    /// What the pattern and error-time limits left out, each under its own stage name.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "smart_alerts.known",
+            self.known_skipped,
+            "lines",
+            "KNOWN_MAX",
+            KNOWN_MAX as u64,
+            "patterns",
+        );
+        s.record(
+            "smart_alerts.times",
+            self.times_skipped,
+            "error times",
+            "TIMES_MAX",
+            TIMES_MAX as u64,
+            "error times",
+        );
+        s
     }
 
     /// Whether the log has request times, once its first look said (`None` before).
@@ -163,11 +192,18 @@ impl Watcher {
         let mut r = LineReader::at(buf, from);
         let mut n = 0u32;
         while let Some((off, l)) = r.next()? {
-            if off >= to || self.known.len() >= KNOWN_MAX {
+            if off >= to {
                 break;
             }
             let (t, _) = patterns::template(&l[..l.len().min(LINE_MAX)]);
-            self.known.insert(hash(&t));
+            let h = hash(&t);
+            if self.known.contains(&h) {
+                // Already known: nothing to add.
+            } else if self.known.len() < KNOWN_MAX {
+                self.known.insert(h);
+            } else {
+                self.known_skipped += 1;
+            }
             n += 1;
             if n.is_multiple_of(4096) && cancel.is_cancelled() {
                 return Ok(false);
@@ -210,6 +246,8 @@ impl Watcher {
             times,
             armed,
             known,
+            known_skipped,
+            times_skipped,
             ..
         } = self;
         let rules = *rules;
@@ -253,6 +291,7 @@ impl Watcher {
                 if level == Some(Level::Error) || status >= 500 {
                     if times.len() == TIMES_MAX {
                         times.pop_front();
+                        *times_skipped += 1;
                     }
                     times.push_back(t);
                     if *armed && times.len() as u64 > limit as u64 {
@@ -273,12 +312,20 @@ impl Watcher {
             }
             if let Some(serious) = rules.new_patterns {
                 let counts = !serious || matches!(level, Some(Level::Error | Level::Warn));
-                if counts && known.len() < KNOWN_MAX && known.insert(hash(&template)) {
-                    out.push(Signal {
-                        kind: Kind::NewPattern { template },
-                        offset: off,
-                        text: text(l),
-                    });
+                if counts {
+                    let h = hash(&template);
+                    if known.contains(&h) {
+                        // Known already: not a new pattern.
+                    } else if known.len() < KNOWN_MAX {
+                        known.insert(h);
+                        out.push(Signal {
+                            kind: Kind::NewPattern { template },
+                            offset: off,
+                            text: text(l),
+                        });
+                    } else {
+                        *known_skipped += 1;
+                    }
                 }
             }
             if let (Some(limit), Some(s)) = (rules.slow, secs) {
@@ -517,5 +564,34 @@ mod tests {
         assert_eq!(Rules::parse(&r.line()), r);
         assert_eq!(Rules::parse(""), Rules::default());
         assert_eq!(Rules::parse("surge=0/5;slow=-1;x=1"), Rules::default());
+    }
+    #[test]
+    fn watcher_skips_name_their_stage_counts_and_limits() {
+        let mut w = Watcher::new(Rules::default(), 0);
+        let clean = w.skips();
+        assert!(clean.is_empty());
+        w.known_skipped = 4;
+        w.times_skipped = 5;
+        let skips = w.skips();
+        let hits = skips.hits();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(
+            (
+                hits[0].stage,
+                hits[0].skipped,
+                hits[0].limit_name,
+                hits[0].limit
+            ),
+            ("smart_alerts.known", 4, "KNOWN_MAX", KNOWN_MAX as u64)
+        );
+        assert_eq!(
+            (
+                hits[1].stage,
+                hits[1].skipped,
+                hits[1].limit_name,
+                hits[1].limit
+            ),
+            ("smart_alerts.times", 5, "TIMES_MAX", TIMES_MAX as u64)
+        );
     }
 }

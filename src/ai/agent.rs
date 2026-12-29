@@ -546,7 +546,12 @@ mod tests {
         assert!(reqs[0].json().get("tools").is_none());
         let m = reqs[1].json()["messages"].as_array().unwrap().clone();
         let last = m.last().unwrap()["content"].as_str().unwrap().to_string();
-        assert!(last.starts_with("Result of count: {\"lines\":2}"), "{last}");
+        assert!(
+            last.starts_with(
+                "Result of count: {\"limit_bytes\":0,\"lines\":2,\"skipped_over_limit\":0,\"skips\":[]}"
+            ),
+            "{last}"
+        );
         assert!(last.contains("last step"));
     }
 

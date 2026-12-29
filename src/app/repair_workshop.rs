@@ -10,6 +10,7 @@ use verilume::fix_journal::{
 };
 use verilume::jobs::{CancelToken, Progress};
 use verilume::json_fix::FixOptions;
+use verilume::limits::Skips;
 use verilume::repair_workshop::{
     self, CsvOverrides, Discovery, RowStatus, ScanOptions, Totals, WorkshopOptions, WorkshopReport,
 };
@@ -168,6 +169,7 @@ pub struct RowView {
     pub reason: String,
     pub journal: Option<PathBuf>,
     pub quarantine: Option<PathBuf>,
+    pub skips: Skips,
 }
 
 /// A whole workshop report ready to draw.
@@ -176,10 +178,12 @@ pub struct RunView {
     pub preview: bool,
     pub rows: Vec<RowView>,
     pub totals: Totals,
+    pub skips: Skips,
 }
 
 impl RunView {
     pub fn from_report(report: &WorkshopReport) -> Self {
+        let mut skips = Skips::new();
         let rows = report
             .rows
             .iter()
@@ -194,6 +198,7 @@ impl RunView {
                         unrepaired: 0,
                     }
                 };
+                skips.extend(&row.skips);
                 RowView {
                     path: display_path(&row.path),
                     state,
@@ -201,6 +206,7 @@ impl RunView {
                     reason: row.reason.clone(),
                     journal: row.journal.clone(),
                     quarantine: row.quarantine.clone(),
+                    skips: row.skips.clone(),
                 }
             })
             .collect();
@@ -208,6 +214,7 @@ impl RunView {
             preview: report.preview,
             rows,
             totals: report.totals(),
+            skips,
         }
     }
 }
@@ -364,6 +371,7 @@ pub fn workshop_report(run: &WorkshopReport) -> Report {
         out.notice(format!("skipped: {} files left out", run.skipped));
     }
     for row in &run.rows {
+        out.add_skips(&row.skips);
         let status = match row.status {
             RowStatus::Changed | RowStatus::Clean => Status::Ok,
             RowStatus::WouldChange => Status::Findings,
@@ -922,6 +930,9 @@ impl VerilumeApp {
                                 ("unrepaired", &view.totals.unrepaired.to_string()),
                             ],
                         ));
+                        if let Some(notice) = view.skips.notice() {
+                            ui.weak(format!("Short of the whole file: {notice}"));
+                        }
                         egui::ScrollArea::vertical()
                             .id_salt("workshop_rows")
                             .auto_shrink([false, false])
@@ -954,6 +965,9 @@ impl VerilumeApp {
                                         }
                                         if !row.reason.is_empty() {
                                             ui.weak(row.reason.as_str());
+                                        }
+                                        if let Some(notice) = row.skips.notice() {
+                                            ui.weak(format!("Short of the whole file: {notice}"));
                                         }
                                         if let Some(path) = &row.journal {
                                             ui.weak(format!(
@@ -1140,6 +1154,7 @@ mod tests {
         Counts, QuarantineOutcome, QuarantineReport, UndoReport, UndoRow, UndoStatus,
     };
     use verilume::jobs::CancelToken;
+    use verilume::limits::Skips;
     use verilume::repair_workshop::{
         self, Row, RowStatus, ScanOptions, Totals, WorkshopOptions, WorkshopReport,
     };
@@ -1172,6 +1187,7 @@ mod tests {
             reason: reason.to_string(),
             journal: journal.map(PathBuf::from),
             quarantine: quarantine.map(PathBuf::from),
+            skips: Skips::new(),
         }
     }
 
@@ -1434,17 +1450,26 @@ mod tests {
     #[test]
     fn exported_workshop_report_carries_rows_summary_and_redacts() {
         let token = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+        let mut skipped = row(
+            "data/a.jsonl",
+            RowStatus::Changed,
+            counts(3, 2, 1),
+            &format!("failed for alice@example.com with {token}"),
+            Some("data/fix.jsonl"),
+            Some("data/quarantine/a.jsonl"),
+        );
+        skipped.skips.record(
+            "json_fix.problems",
+            3,
+            "lines",
+            "PROBLEMS_MAX",
+            10_000,
+            "problems",
+        );
         let report = WorkshopReport {
             preview: false,
             rows: vec![
-                row(
-                    "data/a.jsonl",
-                    RowStatus::Changed,
-                    counts(3, 2, 1),
-                    &format!("failed for alice@example.com with {token}"),
-                    Some("data/fix.jsonl"),
-                    Some("data/quarantine/a.jsonl"),
-                ),
+                skipped,
                 row(
                     "data/b.csv",
                     RowStatus::Refused,
@@ -1475,9 +1500,12 @@ mod tests {
         assert_eq!(exported.rows[1].status, Status::Refused);
         assert_eq!(exported.rows[1].changed, None);
         assert_eq!(exported.rows[1].reason, "read-only");
-
         let md = exported.markdown();
         let value = exported.json();
+        assert_eq!(exported.skips.total(), 3);
+        assert_eq!(value["skipped_over_limit"], 3);
+        assert_eq!(value["skips"][0]["stage"], "json_fix.problems");
+        assert!(md.contains("## Skipped over limit"), "{md}");
         let json_text = serde_json::to_string_pretty(&value).unwrap();
         assert_eq!(value["summary"]["ok"], 1);
         assert_eq!(value["summary"]["refused"], 1);

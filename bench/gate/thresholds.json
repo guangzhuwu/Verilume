@@ -52,5 +52,6 @@
   "scroll_indexing_max_ms": { "kind": "latency", "ratio": 2.0 },
   "scroll_idle_avg_ms": { "kind": "latency", "ratio": 1.35 },
   "scroll_idle_p99_ms": { "kind": "latency", "ratio": 1.5 },
-  "scroll_idle_max_ms": { "kind": "latency", "ratio": 2.0 }
+  "scroll_idle_max_ms": { "kind": "latency", "ratio": 2.0 },
+  "long_line_max_ms": { "max": 500 }
 }

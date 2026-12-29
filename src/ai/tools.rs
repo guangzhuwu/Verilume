@@ -18,6 +18,7 @@ use super::profile::{clip, Profile};
 use crate::encoding::Codec;
 use crate::filter::{self, FilterSpec, LineKind};
 use crate::jobs::CancelToken;
+use crate::limits::{attach_json, Skips};
 use crate::loglevel::{Level, Levels};
 use crate::search::{self, Matcher, Query, SearchEnd};
 use crate::text::TextBuf;
@@ -1647,13 +1648,13 @@ fn filter_count(
     m: &Matcher,
     spec: FilterSpec,
     sample: usize,
-) -> Result<(u64, Sampler), String> {
+) -> Result<(u64, Sampler, filter::FilterRun), String> {
     let mut s = Sampler::new(sample);
     let mut n = 0u64;
     let buf = r.buf;
     let cancel = r.cancel;
     let mut hits: Vec<(u64, u64)> = Vec::new();
-    let end = filter::filter_lines(buf, m, spec, cancel, None, |ls, le, kind| {
+    let run = filter::filter_lines_with_report(buf, m, spec, &[], cancel, None, |ls, le, kind| {
         if kind == LineKind::Hit {
             n += 1;
             if hits.len() < sample {
@@ -1662,11 +1663,15 @@ fn filter_count(
         }
         true
     });
-    ended(end)?;
+    ended(run.end)?;
     for (ls, le) in hits {
         s.push(r, ls, le);
     }
-    Ok((n, s))
+    Ok((n, s, run))
+}
+
+fn skips_json(v: &mut Value, run: &filter::FilterRun) {
+    attach_json(v, &run.skips);
 }
 
 /// The level a matched level word names: the last word in it (`level=error` → ERROR).
@@ -1829,8 +1834,9 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 range,
                 ..Default::default()
             };
-            let (n, _) = filter_count(r, &m, spec, 0)?;
+            let (n, _, run) = filter_count(r, &m, spec, 0)?;
             let mut v = json!({"lines": n});
+            skips_json(&mut v, &run);
             range_json(&mut v, r, range);
             if !*invert {
                 regex_hint(&mut v, pat, n);
@@ -1851,8 +1857,9 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 range,
                 ..Default::default()
             };
-            let (n, s) = filter_count(r, &m, spec, RESULT_LINES)?;
+            let (n, s, run) = filter_count(r, &m, spec, RESULT_LINES)?;
             let mut v = json!({"lines": n, "first_lines": s.out});
+            skips_json(&mut v, &run);
             sampled(&mut v, &s);
             range_json(&mut v, r, range);
             if !*invert {
@@ -1931,11 +1938,19 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
             };
             let mut s = Sampler::new(RESULT_LINES);
             let mut hits = Vec::new();
-            let end = filter::filter_lines(buf, &m, spec, r.cancel, None, |ls, le, _| {
-                hits.push((ls, le));
-                hits.len() < RESULT_LINES
-            });
-            ended(end)?;
+            let run = filter::filter_lines_with_report(
+                buf,
+                &m,
+                spec,
+                &[],
+                r.cancel,
+                None,
+                |ls, le, _| {
+                    hits.push((ls, le));
+                    hits.len() < RESULT_LINES
+                },
+            );
+            ended(run.end)?;
             for (ls, le) in hits {
                 s.push(r, ls, le);
             }
@@ -1945,6 +1960,7 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 "shown_levels": levels.names(),
                 "first_lines": s.out,
             });
+            skips_json(&mut v, &run);
             range_json(&mut v, r, range);
             let mut o = Output::new(v, "{n} lines", Some(shown));
             o.lines = s.lines;
@@ -2000,21 +2016,37 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
         Call::MessagePatterns { pat, rare, top } => {
             let q = pat.as_ref().map(Pattern::query);
             let mut starts = None;
+            let mut filter_skips = Skips::new();
             if let Some(q) = &q {
                 let m = matcher(r, q)?;
                 let mut v: Vec<u64> = Vec::new();
-                let end = filter::filter_lines(
+                let mut over = 0u64;
+                let run = filter::filter_lines_with_report(
                     buf,
                     &m,
                     FilterSpec::default(),
+                    &[],
                     r.cancel,
                     None,
                     |ls, _, _| {
-                        v.push(ls);
-                        v.len() < 4_000_000
+                        if v.len() < MESSAGE_PATTERN_MATCHES_MAX as usize {
+                            v.push(ls);
+                        } else {
+                            over += 1;
+                        }
+                        true
                     },
                 );
-                ended(end)?;
+                ended(run.end)?;
+                filter_skips = run.skips;
+                filter_skips.record(
+                    "ai.message_patterns.matches",
+                    over,
+                    "matches",
+                    "MESSAGE_PATTERN_MATCHES_MAX",
+                    MESSAGE_PATTERN_MATCHES_MAX,
+                    "matches",
+                );
                 starts = Some(v);
             }
             let mut p = crate::patterns::build(buf, starts.as_deref(), r.cancel, None, |_| {})
@@ -2034,7 +2066,10 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 })
                 .collect();
             let n = p.templates.len() as u64;
-            let v = json!({"lines": p.lines, "templates": n, "top": list});
+            let mut v = json!({"lines": p.lines, "templates": n, "top": list});
+            let mut skips = filter_skips;
+            skips.extend(&p.skips());
+            attach_json(&mut v, &skips);
             let mut o = Output::new(v, "{n} message patterns", Some(n));
             o.show = Some(Show::Patterns(q));
             o
@@ -2115,11 +2150,9 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 })
                 .collect();
             let n = g.gaps.len() as u64;
-            let mut o = Output::new(
-                json!({"gaps": n, "longest": list}),
-                "{n} time gaps",
-                Some(n),
-            );
+            let mut v = json!({"gaps": n, "longest": list});
+            attach_json(&mut v, &g.skips());
+            let mut o = Output::new(v, "{n} time gaps", Some(n));
             o.lines = gaps
                 .iter()
                 .take(10)
@@ -2396,8 +2429,12 @@ fn column_arg(a: &Args, k: &str) -> Result<String, String> {
     }
 }
 
+/// The most match starts `message_patterns` keeps; matches past it are counted as skipped.
+const MESSAGE_PATTERN_MATCHES_MAX: u64 = 4_000_000;
 /// Values extracted by [`extract_values`] before it stops counting more matches.
 const EXTRACT_MAX: u64 = 2_000_000;
+/// Different values kept by [`extract_values`]; the rest are counted as other.
+const EXTRACT_VALUES_MAX: usize = 100_000;
 
 fn extract_values(r: &mut Run, pat: &Pattern, top: usize) -> Result<Output, String> {
     let buf = r.buf;
@@ -2405,13 +2442,14 @@ fn extract_values(r: &mut Run, pat: &Pattern, top: usize) -> Result<Output, Stri
     let m = matcher(r, &q)?;
     let groups = m.regex().map(|re| re.captures_len()).unwrap_or(1);
     let mut map: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
-    let (mut matches, mut capped, mut other) = (0u64, false, 0u64);
+    let (mut matches, mut extracted, mut skipped_matches, mut other) = (0u64, 0u64, 0u64, 0u64);
     let end = search::search_forward(buf, &m, 0..buf.len(), r.cancel, None, |s, e| {
         matches += 1;
-        if matches > EXTRACT_MAX {
-            capped = true;
-            return false;
+        if extracted >= EXTRACT_MAX {
+            skipped_matches += 1;
+            return true;
         }
+        extracted += 1;
         let v = if groups > 1 {
             search::group_text(buf, &m, s, e, 1).unwrap_or_default()
         } else {
@@ -2420,7 +2458,7 @@ fn extract_values(r: &mut Run, pat: &Pattern, top: usize) -> Result<Output, Stri
                 .unwrap_or_default()
         };
         let v: String = v.chars().take(200).collect();
-        if map.len() < 100_000 || map.contains_key(&v) {
+        if map.len() < EXTRACT_VALUES_MAX || map.contains_key(&v) {
             *map.entry(v).or_default() += 1;
         } else {
             other += 1;
@@ -2436,13 +2474,31 @@ fn extract_values(r: &mut Run, pat: &Pattern, top: usize) -> Result<Output, Stri
         .map(|(v, n)| json!({"value": (r.redact)(v), "matches": n}))
         .collect();
     let n = values.len() as u64;
-    let mut v = json!({"matches": matches.min(EXTRACT_MAX), "distinct_values": n, "top": list});
-    if capped {
+    let mut v = json!({"matches": matches, "distinct_values": n, "top": list});
+    if skipped_matches > 0 {
         v["stopped_after"] = json!(EXTRACT_MAX);
     }
     if other > 0 {
         v["matches_of_other_values"] = json!(other);
     }
+    let mut skips = Skips::new();
+    skips.record(
+        "ai.extract.matches",
+        skipped_matches,
+        "matches",
+        "EXTRACT_MAX",
+        EXTRACT_MAX,
+        "matches",
+    );
+    skips.record(
+        "ai.extract.values",
+        other,
+        "matches",
+        "EXTRACT_VALUES_MAX",
+        EXTRACT_VALUES_MAX as u64,
+        "values",
+    );
+    attach_json(&mut v, &skips);
     let mut o = Output::new(v, "{n} values", Some(n));
     o.show = Some(Show::FindAll {
         query: q,
@@ -2608,6 +2664,7 @@ fn column_stats(r: &mut Run, column: &str) -> Result<Output, String> {
     if st.unclosed {
         v["unclosed_quote"] = json!(true);
     }
+    attach_json(&mut v, &st.skips());
     Ok(Output::new(v, "{n} rows", Some(st.rows)))
 }
 
@@ -2651,6 +2708,7 @@ fn group_by(r: &mut Run, column: &str, sum: Option<&str>, top: usize) -> Result<
     if gr.unclosed {
         v["unclosed_quote"] = json!(true);
     }
+    attach_json(&mut v, &gr.skips());
     Ok(Output::new(v, "{n} groups", Some(n)))
 }
 
@@ -2659,6 +2717,7 @@ fn top_values(r: &mut Run, field: &str, top: usize) -> Result<Output, String> {
     if buf.codec.unit() != 1 {
         return Err("counting values needs a UTF-8 file".into());
     }
+    let mut skips = Skips::new();
     let (values, lines, without): (Vec<(String, u64)>, u64, u64) = if let Some(f) = log_format(buf)
     {
         // A web server or syslog log: the column's values.
@@ -2674,7 +2733,7 @@ fn top_values(r: &mut Run, field: &str, top: usize) -> Result<Output, String> {
             })?;
         let mut sp = crate::logformat::Splitter::new(&f);
         let mut map: std::collections::HashMap<Vec<u8>, u64> = std::collections::HashMap::new();
-        let (mut with, mut without) = (0u64, 0u64);
+        let (mut with, mut without, mut skipped) = (0u64, 0u64, 0u64);
         let mut lr = crate::lines::LineReader::new(buf);
         let mut n = 0u32;
         while let Some((_, l)) = lr.next().map_err(|e| e.to_string())? {
@@ -2692,9 +2751,21 @@ fn top_values(r: &mut Run, field: &str, top: usize) -> Result<Output, String> {
                     *map.entry(x.to_vec()).or_default() += 1;
                     with += 1;
                 }
-                _ => without += 1,
+                Some(_) => {
+                    without += 1;
+                    skipped += 1;
+                }
+                None => without += 1,
             }
         }
+        skips.record(
+            "top_values.values",
+            skipped,
+            "lines",
+            "VALUES_MAX",
+            100_000,
+            "values",
+        );
         let mut v: Vec<(String, u64)> = map
             .into_iter()
             .map(|(k, n)| (String::from_utf8_lossy(&k).into_owned(), n))
@@ -2714,6 +2785,7 @@ fn top_values(r: &mut Run, field: &str, top: usize) -> Result<Output, String> {
         let c = crate::fields::value_counts(buf, field, syntax, r.cancel, None)
             .map_err(|e| e.to_string())?
             .ok_or(CANCELLED)?;
+        skips.extend(&c.skips());
         (
             c.values
                 .iter()
@@ -2729,7 +2801,8 @@ fn top_values(r: &mut Run, field: &str, top: usize) -> Result<Output, String> {
         .map(|(v, n)| json!({"value": (r.redact)(&clip(v)), "lines": n}))
         .collect();
     let n = values.len() as u64;
-    let v = json!({"field": field, "lines_with_field": lines, "lines_without": without, "distinct_values": n, "top": list});
+    let mut v = json!({"field": field, "lines_with_field": lines, "lines_without": without, "distinct_values": n, "top": list});
+    attach_json(&mut v, &skips);
     let mut o = Output::new(v, "{n} values", Some(n));
     o.show = Some(Show::TopValues(field.to_string()));
     Ok(o)
@@ -3029,6 +3102,30 @@ mod tests {
             "{}",
             clean.for_model
         );
+    }
+
+    #[test]
+    fn limited_tools_report_zero_skips_on_clean_input() {
+        let csv = "city,amount\nTashkent,3\n";
+        let jl = "{\"level\":\"error\"}\n{\"level\":\"info\"}\n";
+        let cases = [
+            (LOG, "count", json!({"pattern": "ERROR"})),
+            (LOG, "filter_lines", json!({"pattern": "INFO"})),
+            (LOG, "levels", json!({"levels": ["error"]})),
+            (LOG, "message_patterns", json!({"pattern": "timeout"})),
+            (LOG, "time_gaps", json!({"min": "5m"})),
+            (LOG, "extract_values", json!({"pattern": "timeout"})),
+            (jl, "top_values", json!({"field": "level"})),
+            (csv, "column_stats", json!({"column": "amount"})),
+            (csv, "group_by", json!({"column": "city"})),
+        ];
+        for (text, name, input) in cases {
+            let o = go(text, name, input).unwrap();
+            let v = &o.for_model;
+            assert_eq!(v["skipped_over_limit"], json!(0), "{name}: {v}");
+            assert_eq!(v["limit_bytes"], json!(0), "{name}: {v}");
+            assert_eq!(v["skips"], json!([]), "{name}: {v}");
+        }
     }
 
     /// Three tools answer with the first lines a search matched, cut by a byte budget as well as a

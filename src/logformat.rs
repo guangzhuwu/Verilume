@@ -18,6 +18,7 @@ use regex_automata::meta::Regex;
 use regex_automata::util::captures::Captures;
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 use crate::timestamp;
@@ -1624,6 +1625,32 @@ pub struct Report {
     pub minutes: Vec<Minute>,
     /// Slowest first.
     pub slow: Vec<Slow>,
+    /// Timed requests not among the slowest [`SLOW_MAX`].
+    pub skipped_slow: u64,
+}
+
+impl Report {
+    /// Requests left out under the URL and slow-list limits, each named with its limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "logformat.urls",
+            self.other_urls,
+            "requests",
+            "URLS_MAX",
+            URLS_MAX as u64,
+            "urls",
+        );
+        s.record(
+            "logformat.slow",
+            self.skipped_slow,
+            "requests",
+            "SLOW_MAX",
+            SLOW_MAX as u64,
+            "slow_entries",
+        );
+        s
+    }
 }
 
 struct SlowEntry {
@@ -1673,6 +1700,7 @@ struct Acc {
     timed: u64,
     urls: HashMap<Box<[u8]>, UrlAcc>,
     other_urls: u64,
+    skipped_slow: u64,
     minutes: BTreeMap<i64, Minute>,
     cur: Option<Minute>,
     slow: BinaryHeap<Reverse<SlowEntry>>,
@@ -1704,6 +1732,7 @@ impl Acc {
             timed: 0,
             urls: HashMap::new(),
             other_urls: 0,
+            skipped_slow: 0,
             minutes: BTreeMap::new(),
             cur: None,
             slow: BinaryHeap::new(),
@@ -1844,6 +1873,8 @@ impl Acc {
                     self.slow.pop();
                 }
                 self.slow.push(Reverse(e));
+            } else {
+                self.skipped_slow += 1;
             }
         }
     }
@@ -1899,6 +1930,7 @@ impl Acc {
             timed: self.timed,
             urls,
             other_urls: self.other_urls,
+            skipped_slow: self.skipped_slow,
             minutes: minutes.into_values().collect(),
             slow: slow.into_iter().map(|e| e.s.clone()).collect(),
         }

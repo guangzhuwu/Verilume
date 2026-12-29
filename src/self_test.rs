@@ -846,6 +846,106 @@ fn veil_state(_app: &mut VerilumeApp) -> Step {
     Step::Skip("only the macOS desktop is disturbed by a tool run".into())
 }
 
+/// Bytes of the invalid-run fixture: broken UTF-8 at the start, middle and end, separated by
+/// long valid lines so there is room to edit well away from every run.
+fn invalid_run_fixture() -> Vec<u8> {
+    let mut b = b"\xC3\x28 \xE2\x28 \xA1\xFF invalid at start\n".to_vec();
+    b.extend_from_slice(
+        b"valid line one with lots of ordinary words so the edit site stays far away \
+from every broken run\n",
+    );
+    b.extend_from_slice(b"middle \xC3\x28 \x80\x81 bytes and valid filler words\n");
+    b.extend_from_slice(
+        b"another valid line carefully holding the quiet word far from each \
+invalid run here and around it\n",
+    );
+    b.extend_from_slice(b"tail \xC3\x28 \xA1\xFF\n");
+    b
+}
+
+/// The byte runs of `bytes` that are not valid UTF-8, as half-open ranges.
+fn invalid_run_ranges(bytes: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let mut runs = Vec::new();
+    let mut at = 0usize;
+    for chunk in bytes.utf8_chunks() {
+        at += chunk.valid().len();
+        if !chunk.invalid().is_empty() {
+            let len = chunk.invalid().len();
+            runs.push(at..at + len);
+            at += len;
+        }
+    }
+    runs
+}
+
+/// The occurrence of "quiet" farthest from every invalid run.
+fn edit_far_from_invalid_runs(
+    bytes: &[u8],
+    runs: &[std::ops::Range<usize>],
+) -> std::ops::Range<usize> {
+    let needle = b"quiet";
+    let mut best: Option<(std::ops::Range<usize>, usize)> = None;
+    let mut at = 0usize;
+    while let Some(i) = bytes[at..].windows(needle.len()).position(|w| w == needle) {
+        let start = at + i;
+        let end = start + needle.len();
+        let distance = runs
+            .iter()
+            .map(|r| {
+                if r.end <= start {
+                    start - r.end
+                } else {
+                    r.start.saturating_sub(end)
+                }
+            })
+            .min()
+            .unwrap_or(usize::MAX);
+        if best.as_ref().is_none_or(|(_, d)| distance > *d) {
+            best = Some((start..end, distance));
+        }
+        at = end;
+    }
+    let found = best.expect("the fixture holds quiet");
+    assert!(
+        found.1 >= 32,
+        "no edit site far from the invalid runs: {}",
+        found.1
+    );
+    found.0
+}
+
+/// Checks that every invalid run in `original` still holds its exact bytes in `disk` after an edit
+/// replaced `edit` with `replacement_len` bytes, and no U+FFFD reached the file.
+fn invalid_runs_survived(
+    disk: &[u8],
+    original: &[u8],
+    runs: &[std::ops::Range<usize>],
+    edit: std::ops::Range<usize>,
+    replacement_len: usize,
+) -> Result<(), String> {
+    let shift = replacement_len as isize - (edit.end - edit.start) as isize;
+    for run in runs {
+        let moved = if run.start >= edit.end {
+            ((run.start as isize) + shift) as usize
+        } else {
+            run.start
+        };
+        let want = &original[run.clone()];
+        let Some(got) = disk.get(moved..moved + want.len()) else {
+            return Err(format!("invalid run {run:?} is missing at {moved}"));
+        };
+        if got != want {
+            return Err(format!(
+                "invalid run {run:?} changed at {moved}: {got:02x?} against {want:02x?}"
+            ));
+        }
+    }
+    if disk.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]) {
+        return Err("a U+FFFD reached the file".into());
+    }
+    Ok(())
+}
+
 fn setup_files(dir: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir)?;
@@ -857,6 +957,10 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
     p.set_readonly(true);
     std::fs::set_permissions(dir.join("ro.txt"), p)?;
     std::fs::write(dir.join("grow.log"), "line 1\nline 2\n")?;
+    std::fs::write(dir.join("append-follow.log"), "one\ntwo\n")?;
+    std::fs::write(dir.join("append-idle.log"), "alpha\nbeta\n")?;
+    std::fs::write(dir.join("replace-same.log"), "original file\nsecond line\n")?;
+    std::fs::write(dir.join("grow-save.log"), "count me\nsecond line\n")?;
     std::fs::write(dir.join("move.txt"), "will be moved\n")?;
     std::fs::write(dir.join("delete.txt"), "will be deleted\n")?;
     std::fs::write(dir.join("empty.txt"), "")?;
@@ -1000,6 +1104,7 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
     nul.extend_from_slice(&[0; 40]);
     nul.extend_from_slice(b"\n\xFF\xFE invalid \xC3\x28\n");
     std::fs::write(dir.join("nul.bin"), nul)?;
+    std::fs::write(dir.join("invalid-runs.txt"), invalid_run_fixture())?;
     let mut hex = b"MZ".to_vec();
     hex.extend(0u8..=255);
     std::fs::write(dir.join("hex.bin"), hex)?;
@@ -7932,6 +8037,355 @@ impl SelfTest {
             }),
         );
         s(
+            "follow: bytes appended are shown without rereading the whole file",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.open_path(c.file("append-follow.log"));
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if !wait_ready(app) {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail("the file did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        doc(app).follow = true;
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let d = doc(app);
+                        let kind = d.buf.source.kind_name();
+                        if kind != "chunked" || d.reloading || !d.is_ready() {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail(format!("backing {kind}, reloading {}", d.reloading))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let mut f = match std::fs::OpenOptions::new()
+                            .append(true)
+                            .open(c.file("append-follow.log"))
+                        {
+                            Ok(f) => f,
+                            Err(e) => {
+                                return Step::Fail(format!("could not open the followed file: {e}"))
+                            }
+                        };
+                        if let Err(e) = f.write_all(b"three\nfour\n") {
+                            return Step::Fail(format!("could not append bytes: {e}"));
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let d = doc(app);
+                        if d.reloading {
+                            if d.reload_prefix.is_none() {
+                                return Step::Fail(
+                                    "appended bytes reread the whole file instead of continuing the index"
+                                        .into(),
+                                );
+                            }
+                            c.mark = 3;
+                            return Step::Wait;
+                        }
+                        if matches!(d.banner, Some(Banner::ChangedOnDisk { .. })) {
+                            return Step::Fail(
+                                "appended bytes raised a change banner instead of being followed"
+                                    .into(),
+                            );
+                        }
+                        if c.waited() > Duration::from_secs(8) {
+                            return Step::Fail("no reload followed the append".into());
+                        }
+                        Step::Wait
+                    }
+                    _ => {
+                        let reloading = doc(app).reloading;
+                        if reloading || !wait_ready(app) {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail(format!("reload did not settle, reloading {reloading}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let t = text(app);
+                        let want = "one\ntwo\nthree\nfour\n";
+                        if t != want {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail(format!("text {t:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let path = c.file("append-follow.log");
+                        let d = doc(app);
+                        let stale = d.opened.stale(&path);
+                        check(
+                            d.buf.line_count() == (5, true)
+                                && !matches!(d.banner, Some(Banner::ChangedOnDisk { .. }))
+                                && stale.is_none(),
+                            format!(
+                                "lines {:?}, banner {}, witness {stale:?}",
+                                d.buf.line_count(),
+                                d.banner.is_some()
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
+            "bytes appended while not following are left alone and witnessed",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.open_path(c.file("append-idle.log"));
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if !wait_ready(app) {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail("the file did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let mut f = match std::fs::OpenOptions::new()
+                            .append(true)
+                            .open(c.file("append-idle.log"))
+                        {
+                            Ok(f) => f,
+                            Err(e) => return Step::Fail(format!("could not open the file: {e}")),
+                        };
+                        if let Err(e) = f.write_all(b"gamma\ndelta\n") {
+                            return Step::Fail(format!("could not append bytes: {e}"));
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    _ => {
+                        let path = c.file("append-idle.log");
+                        let d = doc(app);
+                        let stale = d.opened.stale(&path);
+                        let grown = matches!(
+                            d.banner,
+                            Some(Banner::ChangedOnDisk {
+                                deleted: false,
+                                grown: true
+                            })
+                        );
+                        if !grown || stale != Some(verilume::witness::Stale::Appended { by: 12 }) {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail(format!(
+                                    "banner {}, witness {stale:?}",
+                                    d.banner.is_some()
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let t = text(app);
+                        let d = doc(app);
+                        check(
+                            t == "alpha\nbeta\n" && d.buf.line_count() == (3, true) && !d.reloading,
+                            format!(
+                                "text {t:?}, lines {:?}, reloading {}",
+                                d.buf.line_count(),
+                                d.reloading
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
+            "same-path replacement is witnessed as a different file and a save refuses",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.open_path(c.file("replace-same.log"));
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if !wait_ready(app) {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail("the file did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let path = c.file("replace-same.log");
+                        let tmp = c.file("replace-same.log.new");
+                        let r = std::fs::write(&tmp, "different file\nanother line\n")
+                            .and_then(|_| std::fs::remove_file(&path))
+                            .and_then(|_| std::fs::rename(&tmp, &path));
+                        if let Err(e) = r {
+                            return Step::Fail(format!("could not replace the file: {e}"));
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let path = c.file("replace-same.log");
+                        {
+                            let d = doc(app);
+                            let stale = d.opened.stale(&path);
+                            let reported = matches!(
+                                d.banner,
+                                Some(Banner::ChangedOnDisk {
+                                    deleted: false,
+                                    grown: false
+                                })
+                            );
+                            if !reported || stale != Some(verilume::witness::Stale::Replaced) {
+                                return if c.waited() > Duration::from_secs(8) {
+                                    Step::Fail(format!(
+                                        "banner {}, witness {stale:?}",
+                                        d.banner.is_some()
+                                    ))
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                            d.banner = None;
+                            d.edit(0..8, b"edited", crate::app::document::EditKind::Other);
+                        }
+                        app.save(false);
+                        let title = app.test_confirm_title();
+                        let message = app.test_confirm_message().unwrap_or_default();
+                        let want = crate::app::i18n::trf(
+                            "{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.",
+                            &[("file", "replace-same.log")],
+                        );
+                        let no_write = doc(app).save_job.is_none();
+                        let disk = std::fs::read(&path).unwrap_or_default();
+                        if app.test_has_confirm()
+                            && title.as_deref()
+                                == Some(crate::app::i18n::tr("File changed on disk"))
+                            && message == want
+                            && no_write
+                            && disk == b"different file\nanother line\n"
+                        {
+                            app.test_cancel_confirm();
+                            c.mark = 2;
+                            return Step::Wait;
+                        }
+                        Step::Fail(format!(
+                            "title {title:?}, message {message:?}, no write {no_write}, disk {:?}",
+                            String::from_utf8_lossy(&disk)
+                        ))
+                    }
+                    _ => {
+                        let disk = std::fs::read(c.file("replace-same.log")).unwrap_or_default();
+                        check(
+                            disk == b"different file\nanother line\n" && !app.test_has_confirm(),
+                            format!("disk {:?}", String::from_utf8_lossy(&disk)),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
+            "save into a grown file is refused naming the byte count",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.open_path(c.file("grow-save.log"));
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if !wait_ready(app) {
+                            return if c.waited() > Duration::from_secs(8) {
+                                Step::Fail("the file did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let mut f = match std::fs::OpenOptions::new()
+                            .append(true)
+                            .open(c.file("grow-save.log"))
+                        {
+                            Ok(f) => f,
+                            Err(e) => return Step::Fail(format!("could not open the file: {e}")),
+                        };
+                        if let Err(e) = f.write_all(b"appended one\n") {
+                            return Step::Fail(format!("could not append bytes: {e}"));
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let path = c.file("grow-save.log");
+                        {
+                            let d = doc(app);
+                            let stale = d.opened.stale(&path);
+                            let grown = matches!(
+                                d.banner,
+                                Some(Banner::ChangedOnDisk {
+                                    deleted: false,
+                                    grown: true
+                                })
+                            );
+                            if !grown
+                                || stale != Some(verilume::witness::Stale::Appended { by: 13 })
+                            {
+                                return if c.waited() > Duration::from_secs(8) {
+                                    Step::Fail(format!(
+                                        "banner {}, witness {stale:?}",
+                                        d.banner.is_some()
+                                    ))
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                            d.edit(0..5, b"saved", crate::app::document::EditKind::Other);
+                        }
+                        let disk_before = b"count me\nsecond line\nappended one\n".to_vec();
+                        if std::fs::read(&path).unwrap_or_default() != disk_before {
+                            return Step::Fail("the append did not land as expected".into());
+                        }
+                        app.save(false);
+                        let title = app.test_confirm_title();
+                        let message = app.test_confirm_message().unwrap_or_default();
+                        let want = crate::app::i18n::trf(
+                            "{file} grew by {size} after it was opened, as a log being written does. Saving would drop what was appended; Reload reads it first.",
+                            &[("file", "grow-save.log"), ("size", "13 B")],
+                        );
+                        let no_write = doc(app).save_job.is_none();
+                        let disk = std::fs::read(&path).unwrap_or_default();
+                        if app.test_has_confirm()
+                            && title.as_deref()
+                                == Some(crate::app::i18n::tr("File changed on disk"))
+                            && message == want
+                            && no_write
+                            && disk == disk_before
+                        {
+                            app.test_cancel_confirm();
+                            c.mark = 2;
+                            return Step::Wait;
+                        }
+                        Step::Fail(format!(
+                            "title {title:?}, message {message:?}, no write {no_write}, disk {:?}",
+                            String::from_utf8_lossy(&disk)
+                        ))
+                    }
+                    _ => {
+                        let disk = std::fs::read(c.file("grow-save.log")).unwrap_or_default();
+                        check(
+                            disk == b"count me\nsecond line\nappended one\n"
+                                && !app.test_has_confirm(),
+                            format!("disk {:?}", String::from_utf8_lossy(&disk)),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
             "an archive lists its files; the one picked (a .gz inside) opens unpacked",
             Box::new(|app, c| {
                 if c.first() {
@@ -10790,6 +11244,188 @@ impl SelfTest {
                         &t[..t.len().min(30)]
                     ),
                 )
+            }),
+        );
+        s(
+            "undecodable bytes survive edits, saves, undo, a view change and a reload",
+            Box::new(|app, c| {
+                use crate::app::document::EditKind;
+                use verilume::encoding::Encoding;
+                let original = invalid_run_fixture();
+                let runs = invalid_run_ranges(&original);
+                let edit = edit_far_from_invalid_runs(&original, &runs);
+                let replacement = b"QUIET";
+                if c.first() {
+                    app.open_path(c.file("invalid-runs.txt"));
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        doc(app).edit(
+                            edit.start as u64..edit.end as u64,
+                            replacement,
+                            EditKind::Other,
+                        );
+                        app.save(false);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let d = doc(app);
+                        if d.save_job.is_some() || d.is_modified() || !d.is_ready() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail("the first save did not finish".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let disk = std::fs::read(c.file("invalid-runs.txt")).unwrap_or_default();
+                        if !disk.windows(replacement.len()).any(|w| w == replacement) {
+                            return Step::Fail("the edit did not reach the file".into());
+                        }
+                        if let Err(e) = invalid_runs_survived(
+                            &disk,
+                            &original,
+                            &runs,
+                            edit.clone(),
+                            replacement.len(),
+                        ) {
+                            return Step::Fail(e);
+                        }
+                        doc(app).undo();
+                        let back = {
+                            let d = doc(app);
+                            d.buf
+                                .read(0..d.buf.len())
+                                .map(|b| b.to_vec())
+                                .unwrap_or_default()
+                        };
+                        if back != original {
+                            return Step::Fail("undo did not restore the bytes".into());
+                        }
+                        app.save(false);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let d = doc(app);
+                        if d.save_job.is_some() || d.is_modified() || !d.is_ready() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail("the undo save did not finish".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let disk = std::fs::read(c.file("invalid-runs.txt")).unwrap_or_default();
+                        if disk != original {
+                            return Step::Fail("undoing the edit did not restore the file".into());
+                        }
+                        app.test_reopen_with(Some(Encoding::Latin1));
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let d = doc(app);
+                        if !d.is_ready()
+                            || d.reloading
+                            || d.buf.codec.enc != Encoding::Latin1
+                            || d.view.first_paint.is_none()
+                        {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail(format!(
+                                    "the view did not change: {} ready {}",
+                                    d.buf.codec.enc.name(),
+                                    d.is_ready()
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let disk = std::fs::read(c.file("invalid-runs.txt")).unwrap_or_default();
+                        let held = {
+                            let d = doc(app);
+                            d.buf
+                                .read(0..d.buf.len())
+                                .map(|b| b.to_vec())
+                                .unwrap_or_default()
+                        };
+                        if disk != original || held != original {
+                            return Step::Fail("the view change rewrote bytes".into());
+                        }
+                        doc(app).edit(
+                            edit.start as u64..edit.end as u64,
+                            replacement,
+                            EditKind::Other,
+                        );
+                        app.save(false);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        let d = doc(app);
+                        if d.save_job.is_some() || d.is_modified() || !d.is_ready() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail("the Latin-1 save did not finish".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let disk = std::fs::read(c.file("invalid-runs.txt")).unwrap_or_default();
+                        if !disk.windows(replacement.len()).any(|w| w == replacement) {
+                            return Step::Fail("the Latin-1 edit did not reach the file".into());
+                        }
+                        if let Err(e) = invalid_runs_survived(
+                            &disk,
+                            &original,
+                            &runs,
+                            edit.clone(),
+                            replacement.len(),
+                        ) {
+                            return Step::Fail(e);
+                        }
+                        app.test_reload();
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    _ => {
+                        let d = doc(app);
+                        if !d.is_ready()
+                            || d.reloading
+                            || d.buf.codec.enc != Encoding::Latin1
+                            || d.view.first_paint.is_none()
+                        {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail("the reload did not finish".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let disk = std::fs::read(c.file("invalid-runs.txt")).unwrap_or_default();
+                        let held = {
+                            let d = doc(app);
+                            d.buf
+                                .read(0..d.buf.len())
+                                .map(|b| b.to_vec())
+                                .unwrap_or_default()
+                        };
+                        if held != disk {
+                            return Step::Fail("the reload changed the bytes it holds".into());
+                        }
+                        match invalid_runs_survived(
+                            &held,
+                            &original,
+                            &runs,
+                            edit.clone(),
+                            replacement.len(),
+                        ) {
+                            Ok(()) => Step::Next,
+                            Err(e) => Step::Fail(e),
+                        }
+                    }
+                }
             }),
         );
         s(

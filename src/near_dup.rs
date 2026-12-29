@@ -10,6 +10,7 @@ use std::io;
 use serde_json::Value;
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -293,6 +294,24 @@ pub struct Report {
     pub corpus: Option<ReadStats>,
     pub findings: Vec<Finding>,
     pub capped: bool,
+    /// Findings beyond [`FINDINGS_MAX`] that were not listed.
+    pub skipped_findings: u64,
+}
+
+impl Report {
+    /// Findings left out under the finding limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "near_dup.findings",
+            self.skipped_findings,
+            "records",
+            "FINDINGS_MAX",
+            FINDINGS_MAX as u64,
+            "findings",
+        );
+        s
+    }
 }
 
 /// What a cleaning run found and wrote: the same report a check gives, plus the lines kept and
@@ -533,6 +552,7 @@ pub fn check_within(
     let mut index = Index::new();
     let mut findings = Vec::new();
     let mut capped = false;
+    let mut skipped_findings = 0u64;
     let stats = {
         let mut visit = |line: u64, at: u64, sketch: Sketch| {
             if let Some((id, similarity)) = index.best(&sketch.sig, opts.threshold) {
@@ -547,6 +567,7 @@ pub fn check_within(
                     });
                 } else {
                     capped = true;
+                    skipped_findings += 1;
                 }
             }
             index.insert(line, at, sketch.sig);
@@ -561,6 +582,7 @@ pub fn check_within(
         corpus: None,
         findings,
         capped,
+        skipped_findings,
     }))
 }
 
@@ -585,6 +607,7 @@ pub fn check_against(
     };
     let mut findings = Vec::new();
     let mut capped = false;
+    let mut skipped_findings = 0u64;
     let scanned = {
         let mut visit = |line: u64, at: u64, sketch: Sketch| {
             if let Some((id, similarity)) = index.best(&sketch.sig, opts.threshold) {
@@ -599,6 +622,7 @@ pub fn check_against(
                     });
                 } else {
                     capped = true;
+                    skipped_findings += 1;
                 }
             }
         };
@@ -612,6 +636,7 @@ pub fn check_against(
         corpus: Some(corpus),
         findings,
         capped,
+        skipped_findings,
     }))
 }
 
@@ -619,6 +644,7 @@ struct CleanRun {
     scanned: ReadStats,
     findings: Vec<Finding>,
     capped: bool,
+    skipped_findings: u64,
     kept: u64,
     dropped: u64,
 }
@@ -648,6 +674,7 @@ impl CleanIndex {
         }
         let mut findings = Vec::new();
         let mut capped = false;
+        let mut skipped_findings = 0u64;
         let mut kept = 0u64;
         let mut dropped = 0u64;
         let mut scratch = Vec::new();
@@ -671,6 +698,7 @@ impl CleanIndex {
                             });
                         } else {
                             capped = true;
+                            skipped_findings += 1;
                         }
                         dropped += 1;
                         return Ok(());
@@ -694,6 +722,7 @@ impl CleanIndex {
             scanned,
             findings,
             capped,
+            skipped_findings,
             kept,
             dropped,
         }))
@@ -726,6 +755,7 @@ pub fn clean_within(
             corpus: None,
             findings: run.findings,
             capped: run.capped,
+            skipped_findings: run.skipped_findings,
         },
         kept: run.kept,
         dropped: run.dropped,
@@ -765,6 +795,7 @@ pub fn clean_against(
             corpus: Some(corpus),
             findings: run.findings,
             capped: run.capped,
+            skipped_findings: run.skipped_findings,
         },
         kept: run.kept,
         dropped: run.dropped,
@@ -816,6 +847,7 @@ pub fn clean_train(
             corpus: Some(run.scanned),
             findings,
             capped: run.capped,
+            skipped_findings: run.skipped_findings,
         },
         kept: run.kept,
         dropped: run.dropped,

@@ -27,6 +27,7 @@ use crate::index::LineIndex;
 use crate::jobs::{CancelToken, Progress};
 use crate::json_check;
 use crate::json_fields::{self, Fields};
+use crate::limits::Skips;
 use crate::repair::{self, FileState, ReconAsk};
 use crate::report::{Report as SharedReport, Row as ReportRow, Status};
 use crate::text::TextBuf;
@@ -284,6 +285,8 @@ pub struct AuditRun {
     pub shape: Option<PathBuf>,
     /// Whether JSON Lines were read as chat conversations.
     pub chat: bool,
+    /// Records or lines a checker left out because its own limit was reached, each under its stage.
+    pub skips: Skips,
 }
 
 /// The extensions an audit has a checker for. A file outside this list is reported against the
@@ -338,6 +341,10 @@ pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedRe
     if run.cancelled {
         report.notice("the audit stopped before it finished".to_string());
     }
+    if let Some(n) = run.skips.notice() {
+        report.notice(n);
+    }
+    report.add_skips(&run.skips);
     for r in &run.rows {
         let status = match r.status {
             AuditStatus::Ok => Status::Ok,
@@ -421,6 +428,8 @@ struct Report {
     first_line: Option<u64>,
     /// The details were cut at the limit.
     over: bool,
+    /// What a checker or field counter left out over its own limit.
+    skips: Skips,
 }
 
 /// The one-based line a byte offset falls on. A checker reports positions inside the same buffer
@@ -509,6 +518,7 @@ fn audit_entries_with(
     let workers = opts.jobs.clamp(1, MAX_JOBS).min(look.max(1));
     let next = Arc::new(AtomicUsize::new(0));
     let mut slots: Vec<Option<AuditRow>> = entries.iter().map(|_| None).collect();
+    let mut skip_slots: Vec<Option<Skips>> = entries.iter().map(|_| None).collect();
     let mut over_limit = false;
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
@@ -541,12 +551,14 @@ fn audit_entries_with(
                 .unwrap_or_else(|p| std::panic::resume_unwind(p))
             {
                 over_limit |= looked.over;
+                skip_slots[at] = Some(looked.skips);
                 slots[at] = Some(looked.row);
             }
         }
     });
     let mut rows = Vec::with_capacity(entries.len());
     let mut counts = AuditCounts::default();
+    let mut skips = Skips::new();
     for (at, entry) in entries.iter().enumerate() {
         if at >= look {
             // Past the cut the file was never opened, so nothing about it is known: not its size,
@@ -579,8 +591,12 @@ fn audit_entries_with(
                 schema: opts.schema,
                 shape: shape_path,
                 chat: opts.chat,
+                skips,
             };
         };
+        if let Some(s) = skip_slots[at].take() {
+            skips.extend(&s);
+        }
         counts.add(row.status);
         rows.push(row);
     }
@@ -595,6 +611,7 @@ fn audit_entries_with(
         schema: opts.schema,
         shape: shape_path,
         chat: opts.chat,
+        skips,
     }
 }
 
@@ -603,6 +620,7 @@ fn audit_entries_with(
 struct Looked {
     row: AuditRow,
     over: bool,
+    skips: Skips,
 }
 
 /// One file, opened and looked at. `None` only when the token was seen part way through reading
@@ -626,6 +644,7 @@ fn audit_entry(
         ledger: None,
     };
     let mut over = false;
+    let mut skips = Skips::new();
     let turn = match p.turn {
         Turn::Missing => AuditStatus::Missing,
         Turn::Unreadable(why) => {
@@ -647,6 +666,7 @@ fn audit_entry(
                 row.details = seen.details;
                 row.first_line = seen.first_line;
                 over = seen.over;
+                skips = seen.skips;
                 if seen.findings > 0 {
                     AuditStatus::Findings
                 } else if p.changed {
@@ -672,7 +692,7 @@ fn audit_entry(
             }
         }
     }
-    Some(Looked { row, over })
+    Some(Looked { row, over, skips })
 }
 
 /// The ledgers of one campaign, folded once and indexed by where each records file can be found.
@@ -858,6 +878,7 @@ fn inspect(text: &TextBuf, path: &str, opts: &AuditOpts) -> io::Result<Option<Re
             details: Vec::new(),
             first_line: None,
             over: false,
+            skips: Skips::new(),
         })),
     }
 }
@@ -946,6 +967,7 @@ fn table(text: &TextBuf, preferred: u8, opts: &AuditOpts) -> io::Result<Option<R
         details: lines,
         first_line: first_at.map(|at| line_at(text, at)),
         over,
+        skips: checked.skips(),
     }))
 }
 
@@ -964,6 +986,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
     let mut tally: BTreeMap<String, u64> = BTreeMap::new();
     let mut found = 0u64;
     let mut first_at: Option<u64> = None;
+    let mut skips = Skips::new();
     let as_chat = lines && opts.chat;
     let capped = if as_chat {
         let mut note = |p: &chat_check::ChatProblem| {
@@ -974,7 +997,10 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             *tally.entry(p.message.clone()).or_insert(0) += 1;
         };
         match chat_check::check_lines(text, opts.cancel, None, &mut note)? {
-            Some(checked) => checked.capped,
+            Some(checked) => {
+                skips.extend(&checked.skips());
+                checked.capped
+            }
             None => return Ok(None),
         }
     } else if lines {
@@ -988,7 +1014,10 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             *tally.entry(p.message.clone()).or_insert(0) += 1;
         };
         match json_check::check_lines(text, opts.cancel, None, &mut note)? {
-            Some(checked) => checked.capped,
+            Some(checked) => {
+                skips.extend(&checked.skips());
+                checked.capped
+            }
             None => return Ok(None),
         }
     } else {
@@ -1003,6 +1032,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             found += 1;
             *tally.entry(p.message.clone()).or_insert(0) += 1;
         }
+        skips.extend(&checked.skips());
         checked.capped
     };
     let mut ranked: Vec<(u64, &String)> = tally.iter().map(|(m, n)| (*n, m)).collect();
@@ -1021,6 +1051,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
     if opts.schema || opts.shape.is_some() {
         match json_fields::field_stats(text, opts.cancel, None) {
             Ok(Some(fields)) => {
+                skips.extend(&fields.skips());
                 if opts.schema {
                     let d = fields.drift();
                     extra_findings += d.findings() as u64;
@@ -1060,6 +1091,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
         details,
         first_line: first_at.map(|at| line_at(text, at)),
         over,
+        skips,
     }))
 }
 

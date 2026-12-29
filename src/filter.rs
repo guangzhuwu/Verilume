@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use crate::csv::{self, Dialect};
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
 use crate::timestamp;
@@ -130,6 +131,67 @@ fn each_line(
     Some(line >= range.end || f(line, range.end))
 }
 
+/// What a filter run did and what its limits left out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilterRun {
+    pub end: SearchEnd,
+    pub skips: Skips,
+    pub kept: u64,
+    /// Lines (or records, for a column filter) examined under [`FIELD_LINE_MAX`].
+    pub field_seen: u64,
+    pub field_skipped: u64,
+    /// Lines examined under [`TERM_LINE_MAX`].
+    pub term_seen: u64,
+    pub term_skipped: u64,
+}
+
+impl Default for FilterRun {
+    fn default() -> FilterRun {
+        FilterRun {
+            end: SearchEnd::Completed,
+            skips: Skips::new(),
+            kept: 0,
+            field_seen: 0,
+            field_skipped: 0,
+            term_seen: 0,
+            term_skipped: 0,
+        }
+    }
+}
+
+impl FilterRun {
+    /// Whether every line or record any limit looked at was skipped, so the answer is empty
+    /// because nothing was processed rather than because nothing was found.
+    pub fn none_processed(&self) -> bool {
+        self.kept == 0
+            && ((self.field_seen > 0 && self.field_skipped == self.field_seen)
+                || (self.term_seen > 0 && self.term_skipped == self.term_seen))
+    }
+
+    /// The notice a reader needs about skipped work, and that an empty result is short rather
+    /// than clean.
+    pub fn notice(&self) -> Option<String> {
+        let mut notice = self.skips.notice()?;
+        if self.none_processed() {
+            notice.push_str("; none processed (the result is short, not clean)");
+        }
+        Some(notice)
+    }
+}
+
+#[derive(Default)]
+struct Tally {
+    seen: u64,
+    skipped: u64,
+}
+
+impl Tally {
+    fn record_skip(&mut self) {
+        self.seen += 1;
+        self.skipped += 1;
+    }
+}
+
 /// Byte range of field `col` in the line `ls..le`, if the line has that field.
 fn field_range(
     buf: &TextBuf,
@@ -138,10 +200,13 @@ fn field_range(
     ls: u64,
     le: u64,
     fields: &mut Vec<Range<usize>>,
+    tally: &mut Tally,
 ) -> Option<Range<u64>> {
     if le - ls > FIELD_LINE_MAX {
+        tally.record_skip();
         return None;
     }
+    tally.seen += 1;
     let b = buf.read(ls..le)?;
     csv::split_fields(&buf.codec, d, &b, fields);
     fields
@@ -160,12 +225,17 @@ pub struct Term<'a> {
 const TERM_LINE_MAX: u64 = 16 << 20;
 
 /// Whether the line `ls..le` meets every term (`None` on a read error).
-fn terms_hold(buf: &TextBuf, terms: &[Term], ls: u64, le: u64) -> Option<bool> {
+fn terms_hold(buf: &TextBuf, terms: &[Term], ls: u64, le: u64, tally: &mut Tally) -> Option<bool> {
     if terms.is_empty() {
         return Some(true);
     }
     let c = &buf.codec;
     let ls = ls.max(c.bom_len as u64);
+    if le.saturating_sub(ls) > TERM_LINE_MAX {
+        tally.record_skip();
+    } else {
+        tally.seen += 1;
+    }
     let b = buf.read(ls..le.min(ls + TERM_LINE_MAX).max(ls))?;
     let mut line: &[u8] = &b;
     for cut in [c.nl_unit(), c.cr_unit()] {
@@ -215,13 +285,29 @@ pub fn filter_lines_with(
     terms: &[Term],
     cancel: &CancelToken,
     progress: Option<&Progress>,
-    mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
+    on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> SearchEnd {
+    filter_lines_with_report(buf, m, spec, terms, cancel, progress, on_line).end
+}
+
+/// [`filter_lines_with`] returning what its limits skipped as well as how the run ended.
+pub fn filter_lines_with_report(
+    buf: &TextBuf,
+    m: &Matcher,
+    spec: FilterSpec,
+    terms: &[Term],
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
+) -> FilterRun {
     let mut spec = spec;
     // A document without timestamps has no entries to keep together.
     spec.entries = spec.entries && !spec.invert && looks_timed(buf);
     let mut failed = false;
-    let mut check = |ls: u64, le: u64| match terms_hold(buf, terms, ls, le) {
+    let mut term = Tally::default();
+    let mut field = Tally::default();
+    let mut kept = 0u64;
+    let mut check = |ls: u64, le: u64| match terms_hold(buf, terms, ls, le, &mut term) {
         Some(ok) => ok,
         None => {
             failed = true;
@@ -229,10 +315,18 @@ pub fn filter_lines_with(
         }
     };
     if !spec.has_context() {
-        let end = hit_lines(buf, m, spec, cancel, progress, |ls, le| {
-            !check(ls, le) || on_line(ls, le, LineKind::Hit)
+        let end = hit_lines(buf, m, spec, cancel, progress, &mut field, |ls, le| {
+            !check(ls, le) || {
+                kept += 1;
+                on_line(ls, le, LineKind::Hit)
+            }
         });
-        return if failed { SearchEnd::Unavailable } else { end };
+        return finish_run(
+            if failed { SearchEnd::Unavailable } else { end },
+            &field,
+            &term,
+            kept,
+        );
     }
     let (start, stop) = spec.bounds(buf.len());
     let mut around = Around {
@@ -244,23 +338,56 @@ pub fn filter_lines_with(
         stamped: false,
         failed: false,
     };
-    let end = hit_lines(buf, m, spec, cancel, progress, |ls, le| {
-        !check(ls, le) || around.hit(ls, le, &mut on_line)
+    let end = hit_lines(buf, m, spec, cancel, progress, &mut field, |ls, le| {
+        !check(ls, le) || {
+            kept += 1;
+            around.hit(ls, le, &mut on_line)
+        }
     });
     if around.failed || failed {
-        return SearchEnd::Unavailable;
+        return finish_run(SearchEnd::Unavailable, &field, &term, kept);
     }
     if end != SearchEnd::Completed {
-        return end;
+        return finish_run(end, &field, &term, kept);
     }
     if !around.flush(buf.len(), &mut on_line) {
-        return if around.failed {
+        let end = if around.failed {
             SearchEnd::Unavailable
         } else {
             SearchEnd::Stopped
         };
+        return finish_run(end, &field, &term, kept);
     }
-    SearchEnd::Completed
+    finish_run(SearchEnd::Completed, &field, &term, kept)
+}
+
+fn finish_run(end: SearchEnd, field: &Tally, term: &Tally, kept: u64) -> FilterRun {
+    let mut skips = Skips::new();
+    skips.record(
+        "filter.field",
+        field.skipped,
+        "records",
+        "FIELD_LINE_MAX",
+        FIELD_LINE_MAX,
+        "bytes",
+    );
+    skips.record(
+        "filter.term",
+        term.skipped,
+        "lines",
+        "TERM_LINE_MAX",
+        TERM_LINE_MAX,
+        "bytes",
+    );
+    FilterRun {
+        end,
+        skips,
+        kept,
+        field_seen: field.seen,
+        field_skipped: field.skipped,
+        term_seen: term.seen,
+        term_skipped: term.skipped,
+    }
 }
 
 /// Like [`filter_lines_with`], over the lines starting at `starts` (in order; a filter's earlier
@@ -273,8 +400,21 @@ pub fn filter_given(
     terms: &[Term],
     cancel: &CancelToken,
     progress: Option<&Progress>,
-    mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
+    on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> SearchEnd {
+    filter_given_report(buf, starts, spec, terms, cancel, progress, on_line).end
+}
+
+/// [`filter_given`] returning what its limits skipped as well as how the run ended.
+pub fn filter_given_report(
+    buf: &TextBuf,
+    starts: &[u64],
+    spec: FilterSpec,
+    terms: &[Term],
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
+) -> FilterRun {
     let mut spec = spec;
     spec.invert = false;
     spec.entries = spec.entries && looks_timed(buf);
@@ -290,10 +430,13 @@ pub fn filter_given(
         stamped: false,
         failed: false,
     };
+    let mut term = Tally::default();
+    let field = Tally::default();
+    let mut kept = 0u64;
     for (i, &ls) in starts.iter().enumerate() {
         if i % 4096 == 0 {
             if cancel.is_cancelled() {
-                return SearchEnd::Cancelled;
+                return finish_run(SearchEnd::Cancelled, &field, &term, kept);
             }
             if let Some(p) = progress {
                 p.set_done(i as u64);
@@ -303,37 +446,40 @@ pub fn filter_given(
             break;
         }
         let Some(le) = line_end_near(buf, ls) else {
-            return SearchEnd::Unavailable;
+            return finish_run(SearchEnd::Unavailable, &field, &term, kept);
         };
-        match terms_hold(buf, terms, ls, le) {
+        match terms_hold(buf, terms, ls, le, &mut term) {
             Some(true) => {}
             Some(false) => continue,
-            None => return SearchEnd::Unavailable,
+            None => return finish_run(SearchEnd::Unavailable, &field, &term, kept),
         }
+        kept += 1;
         let go = if spec.has_context() {
             around.hit(ls, le, &mut on_line)
         } else {
             on_line(ls, le, LineKind::Hit)
         };
         if !go {
-            return if around.failed {
+            let end = if around.failed {
                 SearchEnd::Unavailable
             } else {
                 SearchEnd::Stopped
             };
+            return finish_run(end, &field, &term, kept);
         }
     }
     if spec.has_context() && !around.flush(buf.len(), &mut on_line) {
-        return if around.failed {
+        let end = if around.failed {
             SearchEnd::Unavailable
         } else {
             SearchEnd::Stopped
         };
+        return finish_run(end, &field, &term, kept);
     }
     if let Some(p) = progress {
         p.set_done(starts.len() as u64);
     }
-    SearchEnd::Completed
+    finish_run(SearchEnd::Completed, &field, &term, kept)
 }
 
 /// Adds the lines around the hits. A hit's after-context is passed on only when the next hit
@@ -523,16 +669,18 @@ fn line_end_near(buf: &TextBuf, ls: u64) -> Option<u64> {
 }
 
 /// The lines with a match (or, inverted, without one), without context.
+#[allow(clippy::too_many_arguments)]
 fn hit_lines(
     buf: &TextBuf,
     m: &Matcher,
     spec: FilterSpec,
     cancel: &CancelToken,
     progress: Option<&Progress>,
+    counts: &mut Tally,
     mut on_line: impl FnMut(u64, u64) -> bool,
 ) -> SearchEnd {
     if let Some((d, col)) = spec.column {
-        return hit_records(buf, m, spec, d, col, cancel, progress, on_line);
+        return hit_records(buf, m, spec, d, col, cancel, progress, counts, on_line);
     }
     let (from, len) = spec.bounds(buf.len());
     let codec = buf.codec;
@@ -558,7 +706,7 @@ fn hit_lines(
                     return true;
                 }
                 let field = match spec.column {
-                    Some((d, col)) => field_range(buf, d, col, ls, le, &mut fields),
+                    Some((d, col)) => field_range(buf, d, col, ls, le, &mut fields, counts),
                     None => None,
                 };
                 cur = Some((ls, le, false, field));
@@ -636,11 +784,13 @@ fn hit_records(
     col: usize,
     cancel: &CancelToken,
     progress: Option<&Progress>,
+    counts: &mut Tally,
     mut on_line: impl FnMut(u64, u64) -> bool,
 ) -> SearchEnd {
     let (from, len) = spec.bounds(buf.len());
     let (mut failed, mut stopped) = (false, false);
     let end = csv::for_each_record_in(buf, d, from..len, cancel, progress, |rec| {
+        counts.seen += 1;
         let hit = match rec.fields.get(col) {
             Some(f) if f.end - f.start <= FIELD_LINE_MAX => {
                 let Some(b) = buf.read(f.clone()) else {
@@ -663,7 +813,11 @@ fn hit_records(
                 );
                 found
             }
-            _ => false,
+            Some(_) => {
+                counts.skipped += 1;
+                false
+            }
+            None => false,
         };
         if hit == spec.invert {
             return true;
@@ -733,8 +887,21 @@ pub fn write_lines_to<W: Write>(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<Written>> {
+    Ok(write_lines_to_report(buf, m, spec, terms, out, cancel, progress)?.map(|(w, _)| w))
+}
+
+/// [`write_lines_to`] returning what its limits skipped as well as the written counts.
+pub fn write_lines_to_report<W: Write>(
+    buf: &TextBuf,
+    m: &Matcher,
+    spec: FilterSpec,
+    terms: &[Term],
+    out: &mut W,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<(Written, FilterRun)>> {
     write_kept(buf, spec, out, |on_line| {
-        filter_lines_with(buf, m, spec, terms, cancel, progress, on_line)
+        filter_lines_with_report(buf, m, spec, terms, cancel, progress, on_line)
     })
 }
 
@@ -747,9 +914,11 @@ pub fn write_pred_lines_to<W: Write>(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<Written>> {
-    write_kept(buf, spec, out, |on_line| {
-        filter_predicate(buf, spec, keep, cancel, progress, on_line)
-    })
+    Ok(write_kept(buf, spec, out, |on_line| FilterRun {
+        end: filter_predicate(buf, spec, keep, cancel, progress, on_line),
+        ..Default::default()
+    })?
+    .map(|(w, _)| w))
 }
 
 /// Writes the lines that `run` passes on, with the byte order mark and "--" between groups.
@@ -757,8 +926,8 @@ fn write_kept<W: Write>(
     buf: &TextBuf,
     spec: FilterSpec,
     out: &mut W,
-    run: impl FnOnce(&mut dyn FnMut(u64, u64, LineKind) -> bool) -> SearchEnd,
-) -> io::Result<Option<Written>> {
+    run: impl FnOnce(&mut dyn FnMut(u64, u64, LineKind) -> bool) -> FilterRun,
+) -> io::Result<Option<(Written, FilterRun)>> {
     let bom = buf.codec.bom_len as u64;
     let mut w = Written::default();
     if bom > 0 {
@@ -770,7 +939,7 @@ fn write_kept<W: Write>(
     }
     let mut err: Option<io::Error> = None;
     let mut prev: Option<u64> = None;
-    let end = run(&mut |ls, le, _| {
+    let run = run(&mut |ls, le, _| {
         if let Some(pe) = prev.filter(|&pe| spec.has_context() && ls > pe) {
             let mut sep = buf.codec.encode("--");
             sep.extend(line_break_before(buf, pe));
@@ -798,8 +967,8 @@ fn write_kept<W: Write>(
     if let Some(e) = err {
         return Err(e);
     }
-    match end {
-        SearchEnd::Completed => Ok(Some(w)),
+    match run.end {
+        SearchEnd::Completed => Ok(Some((w, run))),
         SearchEnd::Cancelled => Ok(None),
         _ => Err(io::Error::other("Could not read the document")),
     }
@@ -1544,5 +1713,124 @@ mod tests {
             (line_start_at(&t, 7), line_end_at(&t, 7)),
             (Some(6), Some(8))
         );
+    }
+
+    #[test]
+    fn field_limit_skips_are_reported_with_their_limit() {
+        let mut data = b"1,".to_vec();
+        data.extend(std::iter::repeat_n(b'a', FIELD_LINE_MAX as usize + 1));
+        data.extend_from_slice(b"needle\n");
+        let (_f, t) = buf_with(&data, Codec::utf8());
+        let q = Query {
+            pattern: "needle".into(),
+            case_sensitive: true,
+            ..Default::default()
+        };
+        let m = Matcher::new(&q, t.codec).unwrap();
+        let spec = FilterSpec {
+            column: Some((Dialect::new(b','), 1)),
+            ..Default::default()
+        };
+        let mut kept = 0;
+        let run =
+            filter_lines_with_report(&t, &m, spec, &[], &CancelToken::new(), None, |_, _, _| {
+                kept += 1;
+                true
+            });
+        assert_eq!(kept, 0);
+        let hit = run
+            .skips
+            .hits()
+            .iter()
+            .find(|h| h.limit_name == "FIELD_LINE_MAX")
+            .expect("field skip reported");
+        assert_eq!(hit.skipped, 1);
+        assert_eq!(hit.limit, FIELD_LINE_MAX);
+        assert_eq!(hit.stage, "filter.field");
+        assert!(run.none_processed(), "{run:?}");
+        let notice = run.notice().unwrap();
+        assert!(notice.contains("none processed"), "{notice}");
+        assert!(!notice.contains("no findings"), "{notice}");
+    }
+
+    #[test]
+    fn term_limit_skips_are_reported_with_their_limit() {
+        let mut data = b"x".to_vec();
+        data.extend(std::iter::repeat_n(b'a', TERM_LINE_MAX as usize));
+        data.extend_from_slice(b" tail\n");
+        let (_f, t) = buf_with(&data, Codec::utf8());
+        let main = Matcher::new(
+            &Query {
+                pattern: "x".into(),
+                case_sensitive: true,
+                ..Default::default()
+            },
+            t.codec,
+        )
+        .unwrap();
+        let term = Matcher::new(
+            &Query {
+                pattern: "tail".into(),
+                case_sensitive: true,
+                ..Default::default()
+            },
+            t.codec,
+        )
+        .unwrap();
+        let terms = [Term {
+            m: &term,
+            negated: false,
+        }];
+        let mut kept = 0;
+        let run = filter_lines_with_report(
+            &t,
+            &main,
+            FilterSpec::default(),
+            &terms,
+            &CancelToken::new(),
+            None,
+            |_, _, _| {
+                kept += 1;
+                true
+            },
+        );
+        assert_eq!(kept, 0);
+        let hit = run
+            .skips
+            .hits()
+            .iter()
+            .find(|h| h.limit_name == "TERM_LINE_MAX")
+            .expect("term skip reported");
+        assert_eq!(hit.skipped, 1);
+        assert_eq!(hit.limit, TERM_LINE_MAX);
+        assert_eq!(hit.stage, "filter.term");
+        assert!(run.none_processed(), "{run:?}");
+        assert!(run.notice().unwrap().contains("none processed"));
+    }
+
+    #[test]
+    fn a_clean_filter_reports_no_skips() {
+        let (_f, t) = buf_with(b"one\ntwo\n", Codec::utf8());
+        let m = Matcher::new(
+            &Query {
+                pattern: "two".into(),
+                case_sensitive: true,
+                ..Default::default()
+            },
+            t.codec,
+        )
+        .unwrap();
+        let run = filter_lines_with_report(
+            &t,
+            &m,
+            FilterSpec::default(),
+            &[],
+            &CancelToken::new(),
+            None,
+            |_, _, _| true,
+        );
+        assert!(run.skips.is_empty());
+        assert!(!run.none_processed());
+        assert!(run.notice().is_none());
     }
 }

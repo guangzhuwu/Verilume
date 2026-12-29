@@ -12,12 +12,13 @@ use crate::fix_journal::{QuarantineOutcome, UndoRow, UndoStatus};
 use crate::json_fields::{Drift, Fields, ShapeDiff};
 use crate::json_fix::{FixCounts, FixReport};
 use crate::keydiff::{Finding, Stats, Status};
+use crate::limits::{attach_json, Skips};
 use crate::near_dup;
 
 /// One `schema --json` record: what the file's fields disagree about, cut to `top` findings of
 /// each kind.
 pub fn schema_record(path: &Path, fields: &Fields, drift: &Drift, top: usize) -> Value {
-    json!({
+    let mut rec = json!({
         "file": display_path(path),
         "records": fields.records,
         "fields": fields.stats.len(),
@@ -30,7 +31,9 @@ pub fn schema_record(path: &Path, fields: &Fields, drift: &Drift, top: usize) ->
         "clashes": drift.clashes.iter().take(top).map(|(a, b, e)| json!({
             "a": a, "b": b, "edits": e })).collect::<Vec<_>>(),
         "findings": drift.findings(),
-    })
+    });
+    attach_json(&mut rec, &fields.skips());
+    rec
 }
 
 /// One `shapediff --json` record: how the second file's shape differs from the first's, cut to `top`
@@ -43,7 +46,7 @@ pub fn shapediff_record(
     diff: &ShapeDiff,
     top: usize,
 ) -> Value {
-    json!({
+    let mut rec = json!({
         "first": display_path(first), "second": display_path(second),
         "records": {"first": before.records, "second": after.records},
         "fields": {"first": before.stats.len(), "second": after.stats.len()},
@@ -56,7 +59,11 @@ pub fn shapediff_record(
         "optional": diff.optional.iter().take(top).map(|(p, x, y)| json!({
             "path": p, "from": [x.0, x.1], "to": [y.0, y.1] })).collect::<Vec<_>>(),
         "findings": diff.findings(),
-    })
+    });
+    let mut skips = before.skips();
+    skips.extend(&after.skips());
+    attach_json(&mut rec, &skips);
+    rec
 }
 
 /// The closing `schema --json` or `shapediff --json` batch record: the file counts and the
@@ -68,8 +75,9 @@ pub fn check_batch_total_record(
     skipped: u64,
     failed: u64,
     findings: u64,
+    skips: &Skips,
 ) -> Value {
-    json!({
+    let mut rec = json!({
         "status": "total",
         "files": files,
         "clean": clean,
@@ -77,7 +85,9 @@ pub fn check_batch_total_record(
         "skipped": skipped,
         "failed": failed,
         "findings": findings,
-    })
+    });
+    attach_json(&mut rec, skips);
+    rec
 }
 
 /// One `keydiff --json` finding: the key, what each field did, and the patch that says the same
@@ -189,7 +199,7 @@ pub fn eval_check_total_record(
             "bad": s.bad,
         })
     };
-    json!({
+    let mut rec = json!({
         "status": "total",
         "eval": display_path(eval),
         "against": against.map(display_path),
@@ -201,7 +211,9 @@ pub fn eval_check_total_record(
         },
         "matches": report.findings.len(),
         "capped": report.capped,
-    })
+    });
+    attach_json(&mut rec, &report.skips());
+    rec
 }
 
 /// What a JSON Lines syntax repair fixed, by kind, as one object.
@@ -264,6 +276,7 @@ pub fn jsonl_fix_record(
             "line": p.line, "at": p.at, "message": p.message })).collect::<Vec<_>>(),
         "capped": report.capped,
     });
+    attach_json(&mut rec, &report.skips());
     if let Some(q) = quarantine {
         rec["quarantine"] = json!(display_path(q));
         rec["quarantined"] = json!(report.unrepaired);
@@ -281,7 +294,7 @@ pub fn jsonl_fix_total_record(
     failed: u64,
     totals: &FixReport,
 ) -> Value {
-    json!({
+    let mut rec = json!({
         "status": "total",
         "files": files,
         "changed": changed,
@@ -293,7 +306,9 @@ pub fn jsonl_fix_total_record(
         "repaired": totals.repaired,
         "unrepaired": totals.unrepaired,
         "fixes": fix_counts(&totals.fixes),
-    })
+    });
+    attach_json(&mut rec, &totals.skips());
+    rec
 }
 
 fn csv_fix_counts(r: &CsvFixReport) -> Value {
@@ -324,6 +339,7 @@ pub fn csv_fix_record(
             "line": p.line, "at": p.at, "got": p.got, "want": p.want })).collect::<Vec<_>>(),
         "capped": report.capped,
     });
+    attach_json(&mut rec, &report.skips());
     if let Some(q) = quarantine {
         rec["quarantine"] = json!(display_path(q));
         rec["quarantined"] = json!(report.unrepaired);
@@ -341,7 +357,7 @@ pub fn csv_fix_total_record(
     failed: u64,
     totals: &CsvFixReport,
 ) -> Value {
-    json!({
+    let mut rec = json!({
         "status": "total",
         "files": files,
         "changed": changed,
@@ -352,7 +368,9 @@ pub fn csv_fix_total_record(
         "repaired": totals.repaired,
         "unrepaired": totals.unrepaired,
         "fixes": csv_fix_counts(totals),
-    })
+    });
+    attach_json(&mut rec, &totals.skips());
+    rec
 }
 
 fn undo_status_name(status: UndoStatus) -> &'static str {

@@ -471,7 +471,9 @@ then a closing total with `mode`, `files`, `restored`, `refused`, `skipped` and 
 on `eval-check` one record for each matching pair and then the totals (with `--keep` or
 `--keep-train`, the totals carry a `clean` or `clean_train` object naming the output and its
 kept lines and dropped records), and for a batch a closing batch total after the per-file totals;
-on `ledger-entries` one record for each change the rounds left and then the totals;
+on `ledger-entries` one record for each change the rounds left and then the totals, whose `cut`
+says the list hit its limit (including when the cap fell inside one entry) and that more changes
+exist in the ledgers than were listed;
 on `proposal list` one record holding the `proposals`, the `problems` and the `counts`: each
 proposal carries its metadata with `state` (`pending`, `applied` or `dismissed`) and, once applied,
 an `applied` object of `{at, ledger, undone}` with the ledger path relative to the root when it lies
@@ -486,6 +488,17 @@ match, and `workspace stats` one summary record with the extension breakdown. `w
 prints one record with the status counts and a `rows` array of `{path, status, findings, details}`, where
 `status` is `ok`, `findings`, `changed`, `missing`, `unreadable`, `skipped` or `skipped_binary`, with
 `error` on the rows where nothing was read and `size` and `mtime_ns` on the rows that opened a file.
+When a stage honours a cap of its own and leaves records, lines, rows or values out, every report
+that summarises the run says so instead of reading as clean: the affected JSON records and the
+unified report carry `skipped_over_limit` (how many were skipped), `limit_bytes` (the largest byte
+limit behind them, or 0 when the cap counted something else) and a `skips` array of objects naming
+each stage, its count, unit, limit name and limit value; text reports append `skipped over limit:
+...` to the summary or totals, and the repair workshop window and exported reports show the same
+notice. A short count is therefore never mistaken for a clean one, and a run whose records were all
+skipped says `none processed` rather than `no findings`. Exit codes stay as documented for each
+command (for example `filter` still exits 0 on a short result), so a script that must refuse a short
+answer reads the skip fields rather than the exit status. `stats --json` carries
+`skipped_over_limit` and `limit_bytes` for the same reason.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -591,7 +604,10 @@ The audit shares one per-file
 measuring with `search`, so the two cannot disagree about a changed or a binary file. `--max` caps
 files opened (1,000,000), `--jobs` workers (default available CPUs at most 16), `--limit` rows shown
 to a person (1,000) while the counts still cover every file; `--json` emits every row and `--quiet`
-none. Exit code 0 when nothing needs a person, 1 when some file is `findings`, `changed`, `missing`
+none. When a checker's own limit leaves part of a file unread, the audit is short rather than clean:
+the JSON adds `skipped_over_limit`, `limit_bytes` and `skips`, the text names each skipped stage
+under `short of the whole file`, and the window and exported report carry the same notice. Exit code
+0 when nothing needs a person, 1 when some file is `findings`, `changed`, `missing`
 or `unreadable`, 2 for an error. The workspace window offers the same ledger check with **Use
 repair ledgers…**; the chosen ledgers show as `Checked against ledgers:` above the rows, and the
 exported JSON carries `ledgers` while the Markdown report names them in its notices. **JSON schema

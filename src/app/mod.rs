@@ -2572,9 +2572,6 @@ impl VerilumeApp {
         let Some(d) = self.docs.get_mut(self.active) else {
             return;
         };
-        if d.hex && d.banner == Some(Banner::Binary) {
-            d.banner = None;
-        }
         let Some(b) = d.banner.clone() else { return };
         let mut open_rotated: Option<PathBuf> = None;
         let pal = theme::Palette::current(ui);
@@ -2594,9 +2591,12 @@ impl VerilumeApp {
                     match &b {
                         Banner::Binary => {
                             ui.label(i18n::tr("This file looks binary."));
-                            if ui.button(i18n::tr("Switch to hex view")).clicked() {
+                            ui.label(d.class.describes());
+                            if ui.button(i18n::tr("Open as text")).clicked() {
+                                d.hex = false;
+                            }
+                            if ui.button(i18n::tr("Open as binary")).clicked() {
                                 d.hex = true;
-                                d.banner = None;
                             }
                         }
                         Banner::ChangedOnDisk { deleted, grown } => {
@@ -3462,6 +3462,12 @@ impl VerilumeApp {
     pub(crate) fn test_reopen_with(&mut self, enc: Option<Encoding>) {
         self.reopen_with(enc);
     }
+    pub(crate) fn test_reload(&mut self) {
+        let Some(d) = self.docs.get_mut(self.active) else {
+            return;
+        };
+        reload(d, &self.tx, &self.waker, false);
+    }
     /// Takes the files of later launches (see `instance`).
     pub(crate) fn start_instance_server(&mut self, lock: PathBuf) {
         self.instance = crate::instance::serve_app(
@@ -3502,6 +3508,10 @@ impl VerilumeApp {
     /// The title of the confirmation being asked, if any.
     pub(crate) fn test_confirm_title(&self) -> Option<String> {
         self.confirm.as_ref().map(|c| c.title.clone())
+    }
+    /// The message of the confirmation being asked, if any.
+    pub(crate) fn test_confirm_message(&self) -> Option<String> {
+        self.confirm.as_ref().map(|c| c.message.clone())
     }
     pub(crate) fn test_cancel_confirm(&mut self) {
         self.confirm = None;

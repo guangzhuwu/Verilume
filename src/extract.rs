@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
 
@@ -61,6 +62,22 @@ pub struct Tally {
     pub matches: u64,
     /// Matches of values beyond [`VALUES_MAX`] different ones.
     pub other: u64,
+}
+
+impl Tally {
+    /// Matches left out under the distinct-value limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "extract.values",
+            self.other,
+            "matches",
+            "VALUES_MAX",
+            VALUES_MAX as u64,
+            "values",
+        );
+        s
+    }
 }
 
 /// Counts the matched texts (or a capture group) by value. Returns `None` when cancelled.

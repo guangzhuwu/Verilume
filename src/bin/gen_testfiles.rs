@@ -10,7 +10,7 @@
 //! same command makes the same bytes on any machine.
 
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -397,6 +397,132 @@ fn gen_small(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Input-classification fixtures under `testdata/input-rules/`: shapes a binary check must tell
+/// apart by their bytes rather than by a flat NUL ratio.
+fn gen_input_rules(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut w = BufWriter::new(File::create(dir.join("padded-export.txt"))?);
+    for i in 0..1200u32 {
+        let col = format!("RECORD {i:05} {:<35}", "fixed-width export column");
+        debug_assert_eq!(col.len(), 48);
+        w.write_all(col.as_bytes())?;
+        w.write_all(&[0u8; 31])?;
+        w.write_all(b"\n")?;
+    }
+    w.flush()?;
+
+    let mut w = BufWriter::new(File::create(dir.join("truncated-tail.txt"))?);
+    for i in 0..256u32 {
+        let col = format!("RECORD {i:05} {:<35}", "fixed-width export column");
+        w.write_all(col.as_bytes())?;
+        w.write_all(&[0u8; 31])?;
+        w.write_all(b"\n")?;
+    }
+    w.write_all(b"RECORD 00256 truncated last block")?;
+    w.write_all(&[0u8; 40])?;
+    w.flush()?;
+
+    let mut w = BufWriter::new(File::create(dir.join("scattered-nuls.txt"))?);
+    for i in 0..600u32 {
+        writeln!(w, "line {i:04} value before\u{0}and after the single NUL")?;
+    }
+    w.flush()?;
+
+    let utf16_text = "hello world\nsecond line for utf16 detection\nthird line\n";
+    let mut with_bom = vec![0xFF, 0xFE];
+    for u in utf16_text.encode_utf16() {
+        with_bom.extend_from_slice(&u.to_le_bytes());
+    }
+    std::fs::write(dir.join("utf16le-bom.txt"), with_bom)?;
+    let mut no_bom = Vec::new();
+    for u in utf16_text.encode_utf16() {
+        no_bom.extend_from_slice(&u.to_le_bytes());
+    }
+    std::fs::write(dir.join("utf16le-no-bom.txt"), no_bom)?;
+
+    let mut elf = vec![0u8; 512];
+    elf[..16].copy_from_slice(&[0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    elf[16..20].copy_from_slice(&2u32.to_le_bytes());
+    elf[20..22].copy_from_slice(&0x3Eu16.to_le_bytes());
+    std::fs::write(dir.join("elf-header.bin"), &elf)?;
+
+    let mut pe = vec![0u8; 512];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+    std::fs::write(dir.join("pe-header.bin"), &pe)?;
+
+    let sparse_path = dir.join("sparse-hole.dat");
+    let mut f = File::create(&sparse_path)?;
+    for i in 0..4u32 {
+        writeln!(f, "sparse head line {i}")?;
+    }
+    f.seek(SeekFrom::Start(32 * 1024 - 128))?;
+    for i in 0..4u32 {
+        writeln!(f, "sparse tail line {i}")?;
+    }
+    f.flush()?;
+
+    let valid_line = "记录 中文 café ✓ line with valid multibyte text\n";
+    let mut start = Vec::new();
+    start.extend_from_slice(&[0xC3, 0x28, 0xE2, 0x28, 0xA1, 0xFF, b'\n']);
+    for i in 0..80u32 {
+        start.extend_from_slice(format!("{i:03} ").as_bytes());
+        start.extend_from_slice(valid_line.as_bytes());
+    }
+    std::fs::write(dir.join("invalid-start.txt"), start)?;
+
+    let mut middle = Vec::new();
+    for i in 0..60u32 {
+        middle.extend_from_slice(format!("{i:03} ").as_bytes());
+        middle.extend_from_slice(valid_line.as_bytes());
+    }
+    middle.extend_from_slice(b"```bad run \x80\x81\xFE\xFF end of line\n");
+    for i in 60..120u32 {
+        middle.extend_from_slice(format!("{i:03} ").as_bytes());
+        middle.extend_from_slice(valid_line.as_bytes());
+    }
+    std::fs::write(dir.join("invalid-middle.txt"), middle)?;
+
+    let mut end = Vec::new();
+    for i in 0..100u32 {
+        end.extend_from_slice(format!("{i:03} ").as_bytes());
+        end.extend_from_slice(valid_line.as_bytes());
+    }
+    end.extend_from_slice(b"tail bad \x80\x81\xFE\xFF");
+    std::fs::write(dir.join("invalid-end.txt"), end)?;
+
+    let mut zero = Vec::new();
+    for i in 0..64u32 {
+        zero.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        zero.extend_from_slice(format!("binary block {i:04}\n").as_bytes());
+        zero.extend_from_slice(&[0u8; 32]);
+    }
+    std::fs::write(dir.join("zero-region.bin"), &zero)?;
+
+    let cjk_line = "中文测试数据日志记录服务请求响应错误超时连接数据库会话用户负载校验重试延迟缓存在线命中工作线程队列套接字缓冲区索引\n";
+    let cjk = cjk_line.repeat(12);
+    let mut cjk_utf16 = Vec::new();
+    for u in cjk.encode_utf16() {
+        cjk_utf16.extend_from_slice(&u.to_le_bytes());
+    }
+    std::fs::write(dir.join("utf16-cjk-no-bom.txt"), cjk_utf16)?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let name = std::ffi::OsString::from_vec(b"non-utf8-\xFF.txt".to_vec());
+        // macOS APFS refuses to create a name that is not valid UTF-8; Linux filesystems keep it.
+        if let Err(e) = std::fs::write(dir.join(name), b"plain text behind a non-UTF-8 name\n") {
+            if e.raw_os_error() != Some(92) {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out = PathBuf::from("testdata");
@@ -428,6 +554,7 @@ fn main() -> io::Result<()> {
     }
     std::fs::create_dir_all(&out)?;
     gen_small(&out)?;
+    gen_input_rules(&out.join("input-rules"))?;
 
     type Gen = fn(&Path, u64) -> io::Result<u64>;
     let mut jobs: Vec<(&str, u64, Gen, bool)> = vec![

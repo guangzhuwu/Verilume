@@ -43,6 +43,55 @@ const MAX_VIEWS: usize = 6;
 #[cfg(windows)]
 const READ_HANDLES: usize = 16;
 
+/// Adds the path encoding as the cause when an invalid-UTF-8 path cannot be opened, so the
+/// failure is not mistaken for a damaged file.
+fn annotate_path(path: &Path, e: io::Error) -> io::Error {
+    if path.to_str().is_some() {
+        return e;
+    }
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("path is not valid UTF-8 and could not be opened: {e}"),
+    )
+}
+
+/// Refuses pipes, sockets and devices before opening them, which on a pipe without a writer
+/// would block forever, and says what to open instead.
+fn special_file_error(meta: &std::fs::Metadata) -> io::Error {
+    #[cfg(not(unix))]
+    let _ = meta;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        let kind = meta.file_type();
+        if kind.is_fifo() {
+            return io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path is a named pipe (FIFO), not a regular file; copy what it writes to a \
+                 regular file and open that instead",
+            );
+        }
+        if kind.is_socket() {
+            return io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path is a socket, not a regular file; open the regular file the service writes \
+                 instead",
+            );
+        }
+        if kind.is_char_device() || kind.is_block_device() {
+            return io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path is a device, not a regular file; read the device into a regular file and \
+                 open that instead",
+            );
+        }
+    }
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "path is a special file, not a regular file; copy it to a regular file and open that",
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenMode {
     /// Memory-mapped unless the path is on a network/removable drive or mapping fails.
@@ -255,8 +304,12 @@ impl Source {
     }
 
     pub fn open(path: &Path, mode: OpenMode) -> io::Result<Source> {
-        let file = File::open(path)?;
-        let meta = file.metadata()?;
+        let before = std::fs::metadata(path).map_err(|e| annotate_path(path, e))?;
+        if !before.is_dir() && !before.is_file() {
+            return Err(special_file_error(&before));
+        }
+        let file = File::open(path).map_err(|e| annotate_path(path, e))?;
+        let meta = file.metadata().map_err(|e| annotate_path(path, e))?;
         if meta.is_dir() {
             return Err(io::Error::other("path is a directory"));
         }
@@ -1318,5 +1371,103 @@ mod tests {
         assert!(!Source::open(f.path(), OpenMode::Chunked)
             .unwrap()
             .parallel_reads());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_refused_without_waiting_and_names_the_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("in.pipe");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("mkfifo");
+        assert!(status.success(), "mkfifo failed: {status}");
+        let (tx, rx) = mpsc::channel();
+        let probe = pipe.clone();
+        std::thread::spawn(move || {
+            let r = Source::open(&probe, OpenMode::Auto)
+                .map(|s| s.len())
+                .map_err(|e| (e.kind(), e.to_string()));
+            let _ = tx.send(r);
+        });
+        let result = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("opening a named pipe must not block");
+        let (kind, msg) = result.expect_err("a named pipe is not a regular file");
+        assert_eq!(kind, io::ErrorKind::InvalidInput, "{msg}");
+        assert!(msg.contains("named pipe") && msg.contains("FIFO"), "{msg}");
+        assert!(!msg.to_lowercase().contains("damaged"), "{msg}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_device_is_refused_as_a_special_file() {
+        let dev = Path::new("/dev/null");
+        if !dev.exists() {
+            return;
+        }
+        let err = match Source::open(dev, OpenMode::Auto) {
+            Ok(_) => panic!("/dev/null is not a regular file"),
+            Err(e) => e,
+        };
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("special file") || msg.contains("device"),
+            "{msg}"
+        );
+        assert!(!msg.to_lowercase().contains("damaged"), "{msg}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_directory_names_permission_and_not_damage() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        let old = std::fs::metadata(&locked).unwrap().permissions();
+        let mut closed = old.clone();
+        closed.set_mode(0o000);
+        std::fs::set_permissions(&locked, closed).unwrap();
+        let result = Source::open(&locked, OpenMode::Auto);
+        std::fs::set_permissions(&locked, old).unwrap();
+        let err = match result {
+            Ok(_) => panic!("an unreadable directory must fail"),
+            Err(e) => e,
+        };
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+        assert!(!err.to_string().to_lowercase().contains("damaged"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_path_opens_or_names_the_path_encoding() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir
+            .path()
+            .join(OsString::from_vec(b"non-utf8-\xFF.txt".to_vec()));
+        let body = b"plain text\n";
+        match std::fs::write(&path, body) {
+            Ok(()) => {
+                let s = Source::open(&path, OpenMode::Auto).unwrap();
+                let got = s.read(0..body.len() as u64).unwrap();
+                assert_eq!(&got[..], body);
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(92) | Some(84)) => {
+                let err = match Source::open(&path, OpenMode::Auto) {
+                    Ok(_) => panic!("opening a missing non-UTF-8 path must fail"),
+                    Err(e) => e,
+                };
+                assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+                let msg = err.to_string();
+                assert!(msg.contains("not valid UTF-8"), "{msg}");
+                assert!(!msg.to_lowercase().contains("damaged"), "{msg}");
+            }
+            Err(e) => panic!("writing a non-UTF-8 path failed for another reason: {e}"),
+        }
     }
 }

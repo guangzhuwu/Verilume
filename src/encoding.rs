@@ -1218,12 +1218,76 @@ impl Codec {
     }
 }
 
+/// The evidence that decides how the first block of a file is classified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryEvidence {
+    /// An executable or archive header recognised by its magic bytes.
+    Magic(&'static str),
+    /// NUL bytes without the long, regular runs of deliberate record padding.
+    ScatteredNuls,
+    /// Long NUL runs whose shape or surrounding bytes do not support padding.
+    NulRunsNotPadding,
+    /// Non-NUL control characters above the text threshold.
+    ControlBytes,
+    /// A UTF-16 file whose double-NUL units dominate the first block.
+    Utf16Nuls,
+}
+
+impl BinaryEvidence {
+    /// The evidence in words, for a banner or a properties row.
+    pub fn describes(self) -> &'static str {
+        match self {
+            BinaryEvidence::Magic(label) => label,
+            BinaryEvidence::ScatteredNuls => "NUL bytes scattered through the file",
+            BinaryEvidence::NulRunsNotPadding => {
+                "long NUL runs without the regularity of record padding"
+            }
+            BinaryEvidence::ControlBytes => "control characters above the text threshold",
+            BinaryEvidence::Utf16Nuls => "double-NUL units in a UTF-16 file",
+        }
+    }
+}
+
+/// Classification of a file's opening bytes, with the evidence that decided it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileClass {
+    /// Ordinary single-byte or UTF-8 text with no binary evidence.
+    Text,
+    /// Text whose records are padded with long NUL runs at a regular stride.
+    PaddedText { run_bytes: usize, stride: usize },
+    /// UTF-16 text, where ASCII characters are half NUL by design.
+    Utf16Text,
+    /// Binary bytes, with the evidence that decided it.
+    Binary(BinaryEvidence),
+}
+
+impl FileClass {
+    pub fn is_binary(self) -> bool {
+        matches!(self, FileClass::Binary(_))
+    }
+
+    /// A one-line explanation of the classification, for the interface.
+    pub fn describes(self) -> String {
+        match self {
+            FileClass::Text => "Text: no binary evidence in the first 64 KiB".to_string(),
+            FileClass::PaddedText { run_bytes, stride } => {
+                format!("Padded text: NUL runs of {run_bytes} bytes repeat every {stride} bytes")
+            }
+            FileClass::Utf16Text => {
+                "UTF-16 text: ASCII characters are half NUL in this encoding".to_string()
+            }
+            FileClass::Binary(e) => e.describes().to_string(),
+        }
+    }
+}
+
 /// Result of sniffing the beginning of a file.
 #[derive(Clone, Copy, Debug)]
 pub struct Detected {
     pub codec: Codec,
     pub line_ending: LineEnding,
     pub looks_binary: bool,
+    pub class: FileClass,
 }
 
 /// Detects encoding, line endings and binary-ness from a sample (normally the first 1 MB).
@@ -1246,11 +1310,12 @@ pub fn detect_with(sample: &[u8], whole_file: bool, enc: Encoding, bom_len: usiz
     }
     let content = &sample[bom_len.min(sample.len())..];
     let (nl, line_ending) = detect_line_endings(content, enc, whole_file);
-    let looks_binary = looks_binary(content, enc);
+    let class = classify(content, enc);
     Detected {
         codec: Codec::new(enc, nl, bom_len),
         line_ending,
-        looks_binary,
+        looks_binary: class.is_binary(),
+        class,
     }
 }
 
@@ -1387,10 +1452,137 @@ fn single_byte_guess(s: &[u8]) -> Encoding {
     }
 }
 
-fn looks_binary(content: &[u8], enc: Encoding) -> bool {
-    let head = &content[..content.len().min(64 * 1024)];
+const BINARY_WINDOW: usize = 64 * 1024;
+const PADDING_MIN_RUN: usize = 16;
+const PADDING_DOMINANCE_PCT: usize = 90;
+const PADDING_PRINTABLE_PCT: usize = 90;
+const PADDING_STRIDE_AGREEMENT_PCT: usize = 75;
+
+fn magic_label(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"\x7FELF") {
+        return Some("ELF executable header");
+    }
+    if head.len() >= 0x40
+        && &head[..2] == b"MZ"
+        && u32::from_le_bytes([head[0x3C], head[0x3D], head[0x3E], head[0x3F]]) as usize + 4
+            <= head.len()
+    {
+        let off = u32::from_le_bytes([head[0x3C], head[0x3D], head[0x3E], head[0x3F]]) as usize;
+        if &head[off..off + 4] == b"PE\0\0" {
+            return Some("PE executable header");
+        }
+    }
+    if head.starts_with(b"PK\x03\x04")
+        || head.starts_with(b"PK\x05\x06")
+        || head.starts_with(b"PK\x07\x08")
+    {
+        return Some("ZIP archive header");
+    }
+    if head.starts_with(&[0x1F, 0x8B]) {
+        return Some("gzip archive header");
+    }
+    if head.starts_with(b"BZh") {
+        return Some("bzip2 archive header");
+    }
+    if head.starts_with(&[0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00]) {
+        return Some("xz archive header");
+    }
+    if head.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) {
+        return Some("7z archive header");
+    }
+    if head.starts_with(b"Rar!\x1A\x07") {
+        return Some("RAR archive header");
+    }
+    if head.starts_with(&[0xFE, 0xED, 0xFA, 0xCE])
+        || head.starts_with(&[0xFE, 0xED, 0xFA, 0xCF])
+        || head.starts_with(&[0xCE, 0xFA, 0xED, 0xFE])
+        || head.starts_with(&[0xCF, 0xFA, 0xED, 0xFE])
+    {
+        return Some("Mach-O executable header");
+    }
+    None
+}
+
+fn padding_shape(head: &[u8]) -> Option<(usize, usize)> {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut total_nul = 0usize;
+    let mut i = 0usize;
+    while i < head.len() {
+        if head[i] == 0 {
+            let start = i;
+            while i < head.len() && head[i] == 0 {
+                i += 1;
+            }
+            let len = i - start;
+            total_nul += len;
+            if len >= PADDING_MIN_RUN {
+                runs.push((start, len));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    if total_nul == 0 || runs.len() < 2 {
+        return None;
+    }
+    let nul_in_long: usize = runs.iter().map(|r| r.1).sum();
+    if nul_in_long * 100 < total_nul * PADDING_DOMINANCE_PCT {
+        return None;
+    }
+    let gaps: Vec<usize> = runs.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    let mut sorted = gaps.clone();
+    sorted.sort_unstable();
+    let stride = sorted[sorted.len() / 2];
+    if stride == 0 {
+        return None;
+    }
+    let tolerance = (stride / 10).max(2);
+    let agree = gaps
+        .iter()
+        .filter(|&&g| g.abs_diff(stride) <= tolerance)
+        .count();
+    if agree * 100 < gaps.len() * PADDING_STRIDE_AGREEMENT_PCT {
+        return None;
+    }
+    let mut outside = 0usize;
+    let mut text_like = 0usize;
+    let mut line_breaks = 0usize;
+    let mut count_outside = |slice: &[u8]| {
+        outside += slice.len();
+        for &b in slice {
+            if b == b'\n' || b == b'\r' {
+                line_breaks += 1;
+                text_like += 1;
+            } else if b >= 0x20 && b != 0x7F || matches!(b, b'\t' | 0x0C | 0x1B) {
+                text_like += 1;
+            }
+        }
+    };
+    let mut pos = 0usize;
+    for &(start, len) in &runs {
+        count_outside(&head[pos..start]);
+        pos = start + len;
+    }
+    count_outside(&head[pos..]);
+    if outside == 0 || line_breaks == 0 || text_like * 100 < outside * PADDING_PRINTABLE_PCT {
+        return None;
+    }
+    let mut counts: HashMap<usize, usize> = HashMap::new();
+    for &(_, len) in &runs {
+        *counts.entry(len).or_insert(0) += 1;
+    }
+    let run_bytes = counts
+        .into_iter()
+        .max_by_key(|&(len, count)| (count, len))
+        .map(|(len, _)| len)
+        .unwrap_or(PADDING_MIN_RUN);
+    Some((run_bytes, stride))
+}
+
+fn classify(content: &[u8], enc: Encoding) -> FileClass {
+    let head = &content[..content.len().min(BINARY_WINDOW)];
     if head.is_empty() {
-        return false;
+        return FileClass::Text;
     }
     if enc.is_utf16() {
         let units = head.len() / 2;
@@ -1398,14 +1590,49 @@ fn looks_binary(content: &[u8], enc: Encoding) -> bool {
             .chunks_exact(2)
             .filter(|p| p[0] == 0 && p[1] == 0)
             .count();
-        return units > 0 && nul_units * 100 > units;
+        return if units > 0 && nul_units * 100 > units {
+            FileClass::Binary(BinaryEvidence::Utf16Nuls)
+        } else {
+            FileClass::Utf16Text
+        };
+    }
+    if let Some(label) = magic_label(head) {
+        return FileClass::Binary(BinaryEvidence::Magic(label));
     }
     let nul = count_byte(head, 0) as usize;
+    if nul > 0 {
+        if let Some((run_bytes, stride)) = padding_shape(head) {
+            return FileClass::PaddedText { run_bytes, stride };
+        }
+        let mut has_long = false;
+        let mut i = 0usize;
+        while i < head.len() {
+            if head[i] == 0 {
+                let start = i;
+                while i < head.len() && head[i] == 0 {
+                    i += 1;
+                }
+                if i - start >= PADDING_MIN_RUN {
+                    has_long = true;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        return FileClass::Binary(if has_long {
+            BinaryEvidence::NulRunsNotPadding
+        } else {
+            BinaryEvidence::ScatteredNuls
+        });
+    }
     let ctrl = head
         .iter()
         .filter(|&&b| b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0C | 0x1B))
         .count();
-    nul * 100 > head.len() || ctrl * 10 > head.len()
+    if ctrl * 10 > head.len() {
+        return FileClass::Binary(BinaryEvidence::ControlBytes);
+    }
+    FileClass::Text
 }
 
 fn detect_line_endings(content: &[u8], enc: Encoding, whole_file: bool) -> (NlByte, LineEnding) {
@@ -1671,6 +1898,155 @@ mod tests {
         v.extend_from_slice(b"some text");
         assert!(detect(&v, true).looks_binary);
         assert!(!detect(b"plain text\n", true).looks_binary);
+    }
+
+    fn input_rule_fixture(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("testdata/input-rules")
+            .join(name);
+        std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+    }
+
+    #[test]
+    fn input_rule_fixtures_classify_with_their_deciding_reason() {
+        let padded = input_rule_fixture("padded-export.txt");
+        let head = &padded[..padded.len().min(64 * 1024)];
+        let nul = head.iter().filter(|&&b| b == 0).count();
+        assert!(
+            nul * 100 > head.len(),
+            "the padded export must exceed the old 1% NUL threshold"
+        );
+        let d = detect(&padded, true);
+        assert_eq!(
+            d.class,
+            FileClass::PaddedText {
+                run_bytes: 31,
+                stride: 80
+            }
+        );
+        assert!(!d.looks_binary);
+
+        let tail = input_rule_fixture("truncated-tail.txt");
+        let d = detect(&tail, true);
+        assert_eq!(
+            d.class,
+            FileClass::PaddedText {
+                run_bytes: 31,
+                stride: 80
+            }
+        );
+        assert!(!d.looks_binary);
+
+        let scattered = input_rule_fixture("scattered-nuls.txt");
+        let d = detect(&scattered, true);
+        assert_eq!(d.class, FileClass::Binary(BinaryEvidence::ScatteredNuls));
+        assert!(d.looks_binary);
+
+        for name in ["utf16le-bom.txt", "utf16le-no-bom.txt"] {
+            let bytes = input_rule_fixture(name);
+            let d = detect(&bytes, true);
+            assert_eq!(d.codec.enc, Encoding::Utf16Le, "{name}");
+            assert_eq!(d.class, FileClass::Utf16Text, "{name}");
+            assert!(!d.looks_binary, "{name}");
+        }
+
+        let elf = input_rule_fixture("elf-header.bin");
+        let d = detect(&elf, true);
+        assert_eq!(
+            d.class,
+            FileClass::Binary(BinaryEvidence::Magic("ELF executable header"))
+        );
+
+        let pe = input_rule_fixture("pe-header.bin");
+        let d = detect(&pe, true);
+        assert_eq!(
+            d.class,
+            FileClass::Binary(BinaryEvidence::Magic("PE executable header"))
+        );
+
+        let sparse = input_rule_fixture("sparse-hole.dat");
+        let d = detect(&sparse, true);
+        assert_eq!(
+            d.class,
+            FileClass::Binary(BinaryEvidence::NulRunsNotPadding)
+        );
+
+        for name in ["invalid-start.txt", "invalid-middle.txt", "invalid-end.txt"] {
+            let bytes = input_rule_fixture(name);
+            let d = detect(&bytes, true);
+            assert_eq!(d.codec.enc, Encoding::Utf8, "{name}");
+            assert_eq!(d.class, FileClass::Text, "{name}");
+            assert!(!d.looks_binary, "{name}");
+        }
+    }
+
+    #[test]
+    fn adversarial_shapes_stay_binary() {
+        let zero = input_rule_fixture("zero-region.bin");
+        let d = detect(&zero, true);
+        assert_eq!(
+            d.class,
+            FileClass::Binary(BinaryEvidence::NulRunsNotPadding)
+        );
+        assert!(d.looks_binary);
+
+        let archive = input_rule_fixture("archive-nuls.zip");
+        let d = detect(&archive, true);
+        assert_eq!(
+            d.class,
+            FileClass::Binary(BinaryEvidence::Magic("ZIP archive header"))
+        );
+        assert!(d.looks_binary);
+
+        let cjk = input_rule_fixture("utf16-cjk-no-bom.txt");
+        let enc = detect_encoding(&cjk, true).0;
+        assert!(
+            enc.is_single_byte(),
+            "the fixture is meant to show UTF-16 misdetected as single-byte, got {enc:?}"
+        );
+        let d = detect(&cjk, true);
+        assert_eq!(d.class, FileClass::Binary(BinaryEvidence::ScatteredNuls));
+        assert!(d.looks_binary);
+    }
+
+    #[test]
+    fn classification_reads_only_the_first_64_kib_window() {
+        let padded = input_rule_fixture("padded-export.txt");
+        let mut bytes = padded[..70 * 1024].to_vec();
+        bytes.extend(std::iter::repeat_n(0x01, 8192));
+        let d = detect(&bytes, true);
+        assert_eq!(
+            d.class,
+            FileClass::PaddedText {
+                run_bytes: 31,
+                stride: 80
+            }
+        );
+        assert!(!d.looks_binary);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_path_fixture_is_plain_text_when_the_filesystem_allows_it() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let dir = tempfile::tempdir().unwrap();
+        let name = OsString::from_vec(b"non-utf8-\xFF.txt".to_vec());
+        let path = dir.path().join(name);
+        let contents = b"plain text behind a non-UTF-8 name\n";
+        match std::fs::write(&path, contents) {
+            Ok(()) => {
+                let bytes = std::fs::read(&path).unwrap();
+                assert_eq!(bytes, contents);
+                let d = detect(&bytes, true);
+                assert_eq!(d.class, FileClass::Text);
+                assert!(!d.looks_binary);
+            }
+            Err(e) if e.raw_os_error() == Some(92) => {
+                // macOS APFS refuses names that are not valid UTF-8; Linux filesystems keep them.
+            }
+            Err(e) => panic!("write {}: {e}", path.display()),
+        }
     }
 
     #[test]

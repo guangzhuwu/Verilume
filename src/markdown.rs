@@ -9,6 +9,7 @@ use std::io;
 
 use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress, Throttle};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -62,9 +63,25 @@ pub struct Blocks {
     pub seams: Vec<Seam>,
     /// Whether the file held more blocks than [`BLOCKS_MAX`].
     pub capped: bool,
+    /// Blocks beyond [`BLOCKS_MAX`] that were not kept.
+    pub skipped: u64,
 }
 
 impl Blocks {
+    /// Blocks left out under the block limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "markdown.blocks",
+            self.skipped,
+            "blocks",
+            "BLOCKS_MAX",
+            BLOCKS_MAX as u64,
+            "blocks",
+        );
+        s
+    }
+
     /// The block a byte offset falls in, or the one that follows it: a scroll position always has
     /// something to answer with, even in the blank run between two blocks, which is what lets the
     /// rendered pane follow the source pane line for line.
@@ -233,6 +250,7 @@ impl Stitch {
             self.out.seams.push(s);
         } else {
             self.out.capped = true;
+            self.out.skipped += 1;
         }
     }
 }

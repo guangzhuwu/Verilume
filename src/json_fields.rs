@@ -9,6 +9,7 @@ use std::ops::Range;
 use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress};
 use crate::json;
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -73,6 +74,24 @@ pub struct Fields {
     pub skipped: u64,
     /// More than [`PATHS_MAX`] paths.
     pub capped: bool,
+    /// Paths beyond [`PATHS_MAX`] that were not recorded.
+    pub skipped_paths: u64,
+}
+
+impl Fields {
+    /// Paths left out under the path limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "json_fields.paths",
+            self.skipped_paths,
+            "paths",
+            "PATHS_MAX",
+            PATHS_MAX as u64,
+            "paths",
+        );
+        s
+    }
 }
 
 /// The end of the JSON value starting at `i` in `b`.
@@ -165,6 +184,7 @@ impl Collector {
         }
         if self.out.stats.len() >= PATHS_MAX {
             self.out.capped = true;
+            self.out.skipped_paths += 1;
             return None;
         }
         self.index.insert(path.to_string(), self.out.stats.len());

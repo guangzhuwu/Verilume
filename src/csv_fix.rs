@@ -7,6 +7,7 @@ use crate::csv::{self, Dialect, ScanEnd};
 use crate::encoding::Codec;
 use crate::fix_journal::Edit;
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::text::TextBuf;
 use std::io::{self, Write};
 
@@ -35,6 +36,24 @@ pub struct FixReport {
     pub unrepaired: u64,
     pub problems: Vec<Problem>,
     pub capped: bool,
+    /// Unrepaired records beyond [`PROBLEMS_MAX`] that were not listed.
+    pub skipped_problems: u64,
+}
+
+impl FixReport {
+    /// Unrepaired records left unlisted under the problem limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "csv_fix.problems",
+            self.skipped_problems,
+            "records",
+            "PROBLEMS_MAX",
+            PROBLEMS_MAX as u64,
+            "problems",
+        );
+        s
+    }
 }
 
 impl FixReport {
@@ -50,13 +69,18 @@ impl FixReport {
                 .extend(other.problems.iter().take(room).cloned());
         }
         self.capped |= other.capped;
+        self.skipped_problems += other.skipped_problems;
     }
 
     pub fn summary(&self) -> String {
-        format!(
+        let base = format!(
             "records: {} (repaired {}, unrepaired {})",
             self.records, self.repaired, self.unrepaired
-        )
+        );
+        match self.skips().notice() {
+            Some(notice) => format!("{base}; {notice}"),
+            None => base,
+        }
     }
 }
 
@@ -195,6 +219,7 @@ fn fix_to_into<W: Write>(
                     });
                 } else {
                     report.capped = true;
+                    report.skipped_problems += 1;
                 }
                 if let Some(q) = quarantine.as_deref_mut() {
                     let raw = buf.read(r.content.clone()).ok_or_else(read_err)?;

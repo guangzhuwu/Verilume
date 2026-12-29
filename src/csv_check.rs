@@ -5,6 +5,7 @@ use std::io;
 
 use crate::csv::{self, Dialect, ScanEnd};
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::text::TextBuf;
 
 /// Records looked at to find the usual field count when the file has no header.
@@ -54,6 +55,34 @@ pub struct Checked {
     /// The field count records should have.
     pub fields: usize,
     pub capped: bool,
+    /// Records longer than [`RECORD_MAX`] that were not read field by field.
+    pub huge: u64,
+    /// Problems beyond [`PROBLEMS_MAX`] that were not listed.
+    pub skipped_problems: u64,
+}
+
+impl Checked {
+    /// Records and problems left out under their limits, each named with its limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "csv_check.record",
+            self.huge,
+            "records",
+            "RECORD_MAX",
+            RECORD_MAX,
+            "bytes",
+        );
+        s.record(
+            "csv_check.problems",
+            self.skipped_problems,
+            "problems",
+            "PROBLEMS_MAX",
+            PROBLEMS_MAX as u64,
+            "problems",
+        );
+        s
+    }
 }
 
 /// The usual field count: the header's, or the most common one of the first records.
@@ -166,11 +195,15 @@ pub fn check(
                 next: r.next.max(r.content.end + unit).min(len),
                 kind,
             };
+            if p.kind == Kind::Huge {
+                out.huge += 1;
+            }
             on_problem(&p);
             if out.problems.len() < PROBLEMS_MAX {
                 out.problems.push(p);
             } else {
                 out.capped = true;
+                out.skipped_problems += 1;
             }
         }
         true

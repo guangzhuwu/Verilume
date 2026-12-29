@@ -54,6 +54,7 @@ pub mod json_fix;
 pub mod jsonq;
 pub mod keydiff;
 pub mod large_alloc;
+pub mod limits;
 pub mod lines;
 pub mod log_compare;
 pub mod logformat;

@@ -19,6 +19,7 @@ use crate::fix_journal::{self, Counts, Digest, Edit, FixEntry, Format, Quarantin
 use crate::index::LineIndex;
 use crate::jobs::{human_bytes, CancelToken, Progress};
 use crate::json_fix::FixOptions;
+use crate::limits::Skips;
 use crate::save;
 use crate::text::TextBuf;
 use crate::witness::{Stale, Witness};
@@ -1063,6 +1064,8 @@ pub struct Row {
     pub reason: String,
     pub journal: Option<PathBuf>,
     pub quarantine: Option<PathBuf>,
+    /// Work left out by a stage's own limit while this target was checked.
+    pub skips: Skips,
 }
 
 /// Counts over a whole workshop run.
@@ -1149,6 +1152,7 @@ fn refused_row(path: &Path, reason: String) -> Row {
         reason,
         journal: None,
         quarantine: None,
+        skips: Skips::new(),
     }
 }
 
@@ -1160,6 +1164,7 @@ fn cancelled_row(path: &Path) -> Row {
         reason: String::new(),
         journal: None,
         quarantine: None,
+        skips: Skips::new(),
     }
 }
 
@@ -1572,7 +1577,7 @@ fn preview_target(
         if cancel.is_cancelled() {
             return cancelled_row(path);
         }
-        let (counts, summary) = match report {
+        let (counts, summary, skips) = match report {
             PreviewReport::Jsonl(report) => (
                 Counts {
                     records: report.lines,
@@ -1580,6 +1585,7 @@ fn preview_target(
                     unrepaired: report.unrepaired,
                 },
                 report.summary(),
+                report.skips(),
             ),
             PreviewReport::Csv(report) => (
                 Counts {
@@ -1588,6 +1594,7 @@ fn preview_target(
                     unrepaired: report.unrepaired,
                 },
                 report.summary(),
+                report.skips(),
             ),
         };
         let changed = !edits.is_empty();
@@ -1607,6 +1614,7 @@ fn preview_target(
             reason: if changed { String::new() } else { summary },
             journal: None,
             quarantine,
+            skips,
         }
     })();
     if let Some(unpacked) = temp {
@@ -1673,9 +1681,11 @@ enum TargetOutcome {
     Changed {
         counts: Counts,
         quarantine: Option<PathBuf>,
+        skips: Skips,
     },
     Clean {
         counts: Counts,
+        skips: Skips,
     },
     Refused {
         reason: String,
@@ -1943,22 +1953,28 @@ fn apply_target(
                 }
             }
         }
-        let counts = match report {
-            AppliedReport::Jsonl(report) => Counts {
-                records: report.lines,
-                repaired: report.repaired,
-                unrepaired: report.unrepaired,
-            },
-            AppliedReport::Csv(report) => Counts {
-                records: report.records,
-                repaired: report.repaired,
-                unrepaired: report.unrepaired,
-            },
+        let (counts, skips) = match report {
+            AppliedReport::Jsonl(report) => (
+                Counts {
+                    records: report.lines,
+                    repaired: report.repaired,
+                    unrepaired: report.unrepaired,
+                },
+                report.skips(),
+            ),
+            AppliedReport::Csv(report) => (
+                Counts {
+                    records: report.records,
+                    repaired: report.repaired,
+                    unrepaired: report.unrepaired,
+                },
+                report.skips(),
+            ),
         };
         let changed = before != after;
         drop(buf);
         if !changed {
-            return TargetOutcome::Clean { counts };
+            return TargetOutcome::Clean { counts, skips };
         }
         let keep_quarantine = sidecar.is_some() && counts.unrepaired > 0;
         let recorded_quarantine = if keep_quarantine {
@@ -2045,6 +2061,7 @@ fn apply_target(
             } else {
                 None
             },
+            skips,
         }
     })();
     let _ = std::fs::remove_file(&temp);
@@ -2121,21 +2138,27 @@ fn apply_workshop_with(
             quarantine: rel_quarantine.as_deref(),
         };
         match apply_target(target, options, sidecar, &paths, cancel, progress, hook) {
-            TargetOutcome::Changed { counts, quarantine } => rows.push(Row {
+            TargetOutcome::Changed {
+                counts,
+                quarantine,
+                skips,
+            } => rows.push(Row {
                 path: target.path.clone(),
                 status: RowStatus::Changed,
                 counts,
                 reason: String::new(),
                 journal: options.journal.clone(),
                 quarantine,
+                skips,
             }),
-            TargetOutcome::Clean { counts } => rows.push(Row {
+            TargetOutcome::Clean { counts, skips } => rows.push(Row {
                 path: target.path.clone(),
                 status: RowStatus::Clean,
                 counts,
                 reason: String::new(),
                 journal: None,
                 quarantine: None,
+                skips,
             }),
             TargetOutcome::Refused { reason } => {
                 rows.push(refused_row(&target.path, reason));

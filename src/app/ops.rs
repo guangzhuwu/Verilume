@@ -245,7 +245,7 @@ fn stale_write(d: &super::document::Document, target: &Path) -> Option<Stale> {
 pub(crate) fn stale_words(stale: Stale, file: &str) -> String {
     match stale {
         Stale::Replaced => trf("{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.", &[("file", file)]),
-        Stale::Appended { by } => trf("{file} grew by {size} after it was opened, as a program writing to it does. Saving drops what it wrote; Reload reads it first.", &[("file", file), ("size", &human_bytes(by))]),
+        Stale::Appended { by } => trf("{file} grew by {size} after it was opened, as a log being written does. Saving would drop what was appended; Reload reads it first.", &[("file", file), ("size", &human_bytes(by))]),
         Stale::Truncated { by } => trf("{file} lost {size} after it was opened (another program cut it). Saving replaces it with the text shown here.", &[("file", file), ("size", &human_bytes(by))]),
         Stale::Rewritten => trf("{file} changed on disk after it was opened (another program wrote to it). Saving replaces it with the text shown here, and what the other program wrote is lost.", &[("file", file)]),
     }
@@ -1684,5 +1684,252 @@ mod tests {
             app.search.status,
             tr("Document changed during replace; nothing replaced")
         );
+    }
+
+    fn input_rule_fixture(name: &str) -> Vec<u8> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("testdata/input-rules")
+            .join(name);
+        std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+    }
+
+    /// The byte runs of `bytes` that are not valid UTF-8, as half-open ranges.
+    fn invalid_runs(bytes: &[u8]) -> Vec<std::ops::Range<usize>> {
+        let mut runs = Vec::new();
+        let mut at = 0usize;
+        for chunk in bytes.utf8_chunks() {
+            at += chunk.valid().len();
+            if !chunk.invalid().is_empty() {
+                let len = chunk.invalid().len();
+                runs.push(at..at + len);
+                at += len;
+            }
+        }
+        runs
+    }
+
+    fn digest(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// Whether the file holds a literal U+FFFD, the replacement character the view draws for
+    /// bytes that make no character. The fixtures hold none, so any appearance is a write-side
+    /// loss.
+    fn has_replacement_character(bytes: &[u8]) -> bool {
+        bytes.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD])
+    }
+
+    /// Opens a copy of `name` from `testdata/input-rules/` in a fresh app.
+    fn open_fixture_in_app(app: &mut VerilumeApp, name: &str) -> (tempfile::TempDir, PathBuf, u64) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, input_rule_fixture(name)).unwrap();
+        let o = open_worker(&path, None, file::OpenMode::Auto).unwrap();
+        let id = 50_000 + app.docs.len() as u64;
+        let mut d = Document::loading(id, path.clone());
+        d.install(o.source, o.detected, None, app.waker.clone());
+        app.docs.push(d);
+        app.active = app.docs.len() - 1;
+        (dir, path, id)
+    }
+
+    /// A run of bytes in the fixture far from every invalid run: the ASCII word "valid" in the
+    /// valid line that is farthest from them. Returns its range and the distance to the nearest
+    /// invalid byte.
+    fn edit_far_from_runs(
+        bytes: &[u8],
+        runs: &[std::ops::Range<usize>],
+    ) -> (std::ops::Range<usize>, usize) {
+        let needle = b"valid";
+        let mut best: Option<(std::ops::Range<usize>, usize)> = None;
+        let mut at = 0usize;
+        while let Some(i) = bytes[at..].windows(needle.len()).position(|w| w == needle) {
+            let start = at + i;
+            let end = start + needle.len();
+            let distance = runs
+                .iter()
+                .map(|r| {
+                    if r.end <= start {
+                        start - r.end
+                    } else {
+                        r.start.saturating_sub(end)
+                    }
+                })
+                .min()
+                .unwrap_or(usize::MAX);
+            if best.as_ref().is_none_or(|(_, d)| distance > *d) {
+                best = Some((start..end, distance));
+            }
+            at = end;
+        }
+        let found = best.expect("the fixture holds a valid word");
+        assert!(
+            found.1 >= 32,
+            "no edit site far from the invalid runs: {}",
+            found.1
+        );
+        found
+    }
+
+    fn disk_runs_unchanged(
+        disk: &[u8],
+        original: &[u8],
+        runs: &[std::ops::Range<usize>],
+        edit: &std::ops::Range<usize>,
+        replacement_len: usize,
+    ) {
+        let shift = replacement_len as isize - (edit.end - edit.start) as isize;
+        for run in runs {
+            let moved = if run.start >= edit.end {
+                ((run.start as isize) + shift) as usize
+            } else {
+                run.start
+            };
+            let expected = &original[run.clone()];
+            let got = &disk[moved..moved + expected.len()];
+            assert_eq!(
+                digest(got),
+                digest(expected),
+                "the invalid run at {run:?} moved to {moved} and changed"
+            );
+        }
+        assert!(
+            !has_replacement_character(disk),
+            "a U+FFFD reached the file"
+        );
+    }
+
+    /// Undecodable byte runs survive editing elsewhere and saving byte-for-byte; undoing that
+    /// save carries the same runs back over the next write, never as U+FFFD.
+    #[test]
+    fn undecodable_runs_survive_edits_saves_and_undo() {
+        for name in ["invalid-start.txt", "invalid-middle.txt", "invalid-end.txt"] {
+            let original = input_rule_fixture(name);
+            let runs = invalid_runs(&original);
+            assert!(!runs.is_empty(), "{name} has no invalid run");
+            let (edit, distance) = edit_far_from_runs(&original, &runs);
+            assert!(distance >= 32, "{name}: {distance}");
+            let mut app = crate::app::test_app();
+            let (_dir, path, _id) = open_fixture_in_app(&mut app, name);
+            let replacement = b"EDITED LINE";
+            app.docs[app.active].edit(
+                edit.start as u64..edit.end as u64,
+                replacement,
+                EditKind::Other,
+            );
+            app.save(false);
+            finish_save(&mut app);
+            let disk = std::fs::read(&path).unwrap();
+            assert!(
+                disk.windows(replacement.len()).any(|w| w == replacement),
+                "{name}: the edited text did not reach the file"
+            );
+            disk_runs_unchanged(&disk, &original, &runs, &edit, replacement.len());
+            assert_eq!(
+                disk.len(),
+                original.len() - (edit.end - edit.start) + replacement.len()
+            );
+
+            // Undo the unrelated edit after the save and write again: the file returns to the
+            // original bytes, invalid runs included.
+            app.docs[app.active].undo();
+            assert_eq!(
+                app.docs[app.active]
+                    .buf
+                    .read(0..app.docs[app.active].buf.len())
+                    .unwrap()
+                    .to_vec(),
+                original,
+                "{name}: undo did not return the original text"
+            );
+            app.save(false);
+            finish_save(&mut app);
+            let back = std::fs::read(&path).unwrap();
+            assert_eq!(back, original, "{name}: the reverted file differs");
+            assert!(!has_replacement_character(&back), "{name}: U+FFFD on disk");
+        }
+    }
+
+    fn wait_ready(app: &mut VerilumeApp, want_enc: Option<Encoding>) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            app.poll_messages();
+            let d = &app.docs[app.active];
+            if d.is_ready() && !d.reloading && want_enc.is_none_or(|enc| d.buf.codec.enc == enc) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the re-read did not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Changing the encoding view re-reads the same file without writing it; editing far from
+    /// the invalid runs and saving from that view still preserves their bytes and writes no
+    /// U+FFFD. A reload then reads the same bytes back.
+    #[test]
+    fn encoding_view_change_and_reload_preserve_invalid_runs() {
+        for name in ["invalid-start.txt", "invalid-middle.txt", "invalid-end.txt"] {
+            let original = input_rule_fixture(name);
+            let runs = invalid_runs(&original);
+            let (edit, _) = edit_far_from_runs(&original, &runs);
+            let mut app = crate::app::test_app();
+            let (_dir, path, _id) = open_fixture_in_app(&mut app, name);
+            let before = std::fs::read(&path).unwrap();
+
+            // Changing the encoding view is a re-read: the file is not written.
+            app.test_reopen_with(Some(Encoding::Latin1));
+            wait_ready(&mut app, Some(Encoding::Latin1));
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                before,
+                "{name}: view change wrote"
+            );
+            let viewed = app.docs[app.active]
+                .buf
+                .read(0..app.docs[app.active].buf.len())
+                .unwrap()
+                .to_vec();
+            assert_eq!(
+                viewed, original,
+                "{name}: the view changed the bytes it holds"
+            );
+            assert!(!has_replacement_character(&std::fs::read(&path).unwrap()));
+
+            // Editing and saving under that view keep the original bytes elsewhere.
+            let replacement = b"EDITED IN LATIN1";
+            app.docs[app.active].edit(
+                edit.start as u64..edit.end as u64,
+                replacement,
+                EditKind::Other,
+            );
+            app.save(false);
+            finish_save(&mut app);
+            let saved = std::fs::read(&path).unwrap();
+            disk_runs_unchanged(&saved, &original, &runs, &edit, replacement.len());
+
+            // Reload reads the saved bytes back as they are.
+            crate::app::reload(&mut app.docs[app.active], &app.tx, &app.waker, false);
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                app.poll_messages();
+                let d = &app.docs[app.active];
+                if d.is_ready() && !d.reloading && d.buf.codec.enc == Encoding::Latin1 {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "{name}: reload did not end");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let reloaded = app.docs[app.active]
+                .buf
+                .read(0..app.docs[app.active].buf.len())
+                .unwrap()
+                .to_vec();
+            assert_eq!(reloaded, saved, "{name}: reload changed the bytes");
+            assert!(!has_replacement_character(&reloaded));
+        }
     }
 }

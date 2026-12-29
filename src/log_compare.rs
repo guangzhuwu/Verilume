@@ -8,6 +8,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::logformat::{self, Split, Splitter};
 use crate::loglevel::Level;
@@ -128,6 +129,20 @@ impl Stats {
     /// Different message patterns.
     pub fn patterns(&self) -> usize {
         self.templates.len()
+    }
+
+    /// Lines left out under the template limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "log_compare.templates",
+            self.other,
+            "lines",
+            "TEMPLATES_MAX",
+            TEMPLATES_MAX as u64,
+            "templates",
+        );
+        s
     }
 }
 

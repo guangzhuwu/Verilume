@@ -60,6 +60,8 @@ pub struct Read {
     pub files: Vec<PathBuf>,
     /// Lines the ledgers hold that are not records, each named with the ledger it came from.
     pub refused: Vec<String>,
+    /// Whether the list hit its cap before the walk reached the end, even inside one entry.
+    pub capped: bool,
 }
 
 impl Read {
@@ -72,6 +74,7 @@ impl Read {
             keys: Vec::new(),
             files: Vec::new(),
             refused: Vec::new(),
+            capped: false,
         }
     }
 
@@ -404,6 +407,11 @@ impl VerilumeApp {
                         &[("n", &fmt_count(list.entries.saturating_sub(list.read)))],
                     ));
                 }
+                if list.capped {
+                    w.label(format!(
+                        "The list stops at {CAP} changes; the ledgers may hold more."
+                    ));
+                }
                 if !list.refused.is_empty() {
                     w.separator();
                     w.label(tr("These lines of the file were refused:"));
@@ -449,6 +457,7 @@ fn kept(rows: Vec<Row>, got: EntryWalk) -> Read {
         keys: got.key,
         files: got.files,
         refused: got.refused,
+        capped: got.stopped,
     }
 }
 

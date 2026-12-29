@@ -165,6 +165,7 @@ impl VerilumeApp {
                             tr("Encoding"),
                             format!("{}{bom}", d.buf.codec.enc.name()),
                         );
+                        row(ui, tr("Kind"), d.class.describes());
                         let reason = if d.temporary {
                             tr("yes (a temporary copy)")
                         } else if d.read_only {

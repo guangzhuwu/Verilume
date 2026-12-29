@@ -560,7 +560,8 @@ mod tests {
         // same on every append.
         //
         // The test harness: the fixtures a step asks for, and `gen-testfiles`, whose entire use is
-        // to fill a volume a developer named.
+        // to fill a volume a developer named. The window benchmark's over-long-line probe is the
+        // same kind: a fixed 32 MiB temp file it removes when the step ends or the run drops.
         let exempt = [
             ("src/decompress.rs", "create_new"),
             ("src/decompress.rs", "File::create"),
@@ -578,6 +579,7 @@ mod tests {
             ("src/self_test.rs", "File::create"),
             ("src/self_test/demos.rs", "File::create"),
             ("src/bin/gen_testfiles.rs", "File::create"),
+            ("src/bench_ui.rs", "File::create"),
         ];
         for (rel, text) in sources_under("src") {
             // A file of tests, with no test module of its own to cut at.

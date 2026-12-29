@@ -8,6 +8,7 @@
 use serde_json::{Map, Value};
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -34,6 +35,24 @@ pub struct ChatChecked {
     /// Messages or turns read, for the summary a caller prints.
     pub messages: u64,
     pub capped: bool,
+    /// Problems beyond [`PROBLEMS_MAX`] that were not listed.
+    pub skipped_problems: u64,
+}
+
+impl ChatChecked {
+    /// Problems left out under the problem limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "chat_check.problems",
+            self.skipped_problems,
+            "problems",
+            "PROBLEMS_MAX",
+            PROBLEMS_MAX as u64,
+            "problems",
+        );
+        s
+    }
 }
 
 struct Sink<'a> {
@@ -57,6 +76,7 @@ impl Sink<'_> {
             self.out.problems.push(p);
         } else {
             self.out.capped = true;
+            self.out.skipped_problems += 1;
         }
     }
 }

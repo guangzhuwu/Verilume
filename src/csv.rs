@@ -13,6 +13,7 @@ use std::ops::Range;
 use crate::encoding::{Codec, Encoding, NlByte};
 use crate::file::Bytes;
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::replace::{replace_bytes, ReplaceStats, Template};
 use crate::text::TextBuf;
 
@@ -971,6 +972,8 @@ pub struct ColumnStats {
     /// Distinct values (a lower bound when `distinct_capped`).
     pub distinct: usize,
     pub distinct_capped: bool,
+    /// Values beyond [`DISTINCT_MAX`] distinct ones that were not tracked.
+    pub skipped_values: u64,
     /// The most frequent values with their counts (approximate when capped).
     pub top: Vec<(String, u64)>,
     /// The text ended inside a quoted field, whose line breaks belong to it: the records after the
@@ -981,6 +984,20 @@ pub struct ColumnStats {
 impl ColumnStats {
     pub fn mean(&self) -> Option<f64> {
         (self.numeric > 0).then(|| self.sum / self.numeric as f64)
+    }
+
+    /// Distinct values left out under the value limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "csv.distinct",
+            self.skipped_values,
+            "values",
+            "DISTINCT_MAX",
+            DISTINCT_MAX as u64,
+            "values",
+        );
+        s
     }
 }
 
@@ -1051,6 +1068,7 @@ pub fn column_stats(
             counts.insert(key.to_owned(), 1);
         } else {
             s.distinct_capped = true;
+            s.skipped_values += 1;
         }
         true
     });
@@ -1098,9 +1116,27 @@ pub struct Groups {
     pub rows: u64,
     /// More than [`GROUPS_MAX`] values: rows of the others are not counted.
     pub capped: bool,
+    /// Rows of values beyond [`GROUPS_MAX`] groups that were not counted.
+    pub skipped_rows: u64,
     /// The text ended inside a quoted field, so the groups hold rows that the file's lines do
     /// not have. See [`Record::unclosed`].
     pub unclosed: bool,
+}
+
+impl Groups {
+    /// Rows left out under the group limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "csv.groups",
+            self.skipped_rows,
+            "rows",
+            "GROUPS_MAX",
+            GROUPS_MAX as u64,
+            "groups",
+        );
+        s
+    }
 }
 
 /// Counts the rows per value of column `key` and, with `value`, sums that column per group
@@ -1160,6 +1196,7 @@ pub fn group_by(
             }
             std::collections::hash_map::Entry::Vacant(_) => {
                 g.capped = true;
+                g.skipped_rows += 1;
                 return true;
             }
         };

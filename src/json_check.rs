@@ -4,6 +4,7 @@
 //! and every bad line is listed.
 
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -27,6 +28,24 @@ pub struct JsonChecked {
     /// JSON Lines: lines checked.
     pub lines: u64,
     pub capped: bool,
+    /// Problems beyond [`PROBLEMS_MAX`] that were not listed.
+    pub skipped_problems: u64,
+}
+
+impl JsonChecked {
+    /// Problems left out under the problem limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "json_check.problems",
+            self.skipped_problems,
+            "problems",
+            "PROBLEMS_MAX",
+            PROBLEMS_MAX as u64,
+            "problems",
+        );
+        s
+    }
 }
 
 /// The bytes of `buf` from `at` to `end`, one at a time.
@@ -453,6 +472,7 @@ pub fn check_lines(
                     out.problems.push(p);
                 } else {
                     out.capped = true;
+                    out.skipped_problems += 1;
                 }
             }
         }

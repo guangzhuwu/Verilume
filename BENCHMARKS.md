@@ -80,9 +80,14 @@ within budget (exit 0). A first recording attempt that day exited 2 because one 
 keys while the other two reported 21: the index job finished mid-scenario in that repeat and added
 the six busy-only `goto_before_*` and `scroll_indexing_*` keys. The success is the retry.
 
+A single window run after the over-long-line case was added reported `long_line_max_ms` 11.94 ms
+against its 500 ms ceiling. Widening row segments from 64 KiB to 1 MiB moved the key to 16.93 ms
+(and page-down frames after indexing from 3.58 ms average to 36.13 ms) on the same machine; leaving
+the 32 MiB line in one uncapped segment stalled the frame past a 10-minute timeout.
+
 The budgets around these numbers are ratios, not absolutes — a 1.35× allowance on a latency, a 0.75×
 floor on a throughput — because the machine's own variance between two quiet runs is larger than
-most code changes. `bench/gate/README.md` records which of the 49 rules can fire and which cannot
+most code changes. `bench/gate/README.md` records which of the 50 rules can fire and which cannot
 yet.
 
 ## Summary of the 2026-11-24 Windows run
@@ -260,6 +265,13 @@ measure it elsewhere, empty the cache before each run:
 - **Go to line** (`--bench-ui`): the frame that jumps to a pseudo-random line (fixed seed) and lays
   it out. Before the index is done the line's position is estimated, and corrected when the index
   arrives.
+- **Over-long line** (`--bench-ui` on the default scroll scenario, key `long_line_max_ms`): after
+  the scroll phases, opens a 32 MiB temporary file made of one line, waits for its first paint and
+  line index, presses Page Down five times and keeps the worst of those frames. That line is larger
+  than the filter line caps, so a layout or draw that scans a whole line on the UI thread moves the
+  figure. Its ceiling is absolute (500 ms) and is judged even against a baseline recorded before the
+  key existed; the committed window baseline's 21 keys predate it, so a current default window run
+  reports 22 quiet keys.
 - **Background line index** (`verilume-bench`): the sparse index of the whole file, one 8-byte
   checkpoint per 64 KB, built in the background while the window stays usable. Since 0.14.0 a
   large local file is counted on up to 8 threads, in file order (`BIGTEXT_INDEX_THREADS=1` for
@@ -373,7 +385,7 @@ same machine on 30 December 2026 (1-minute load 5.98–6.49), recorded by
 | latency, loosest | above 2.0× | every `*_max_ms`: one scheduling hiccup must not fail a job |
 | throughput | below 0.75× the baseline | `index_mb_s`, `literal1_mb_s`, `literal1_icase_mb_s`, `regex1_mb_s`, `regex2_mb_s`, `replace_mb_s` |
 | memory | above 1.25×, or 1.5× | `index_*_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `replace_peak_bytes`, `idle_bytes`; 1.5× for `memory_open_bytes` and `replace_memory_before_bytes`; 1.05× for `binary_bytes` |
-| absolute | past the `max` (or `min`), however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, the four setup costs `startup_fonts_applied_cost_ms` ≤ 250, `startup_targets_dispatched_cost_ms` ≤ 150, `startup_first_frame_cost_ms` ≤ 1500, `startup_first_paint_cost_ms` ≤ 2000, the binaries `binary_bytes` ≤ 45,000,000 and `light_binary_bytes` ≤ 34,000,000, and the cycle footprint `cycle_growth_pct` ≤ 10 with `cycle_rounds` = 6 |
+| absolute | past the `max` (or `min`), however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, the four setup costs `startup_fonts_applied_cost_ms` ≤ 250, `startup_targets_dispatched_cost_ms` ≤ 150, `startup_first_frame_cost_ms` ≤ 1500, `startup_first_paint_cost_ms` ≤ 2000, the binaries `binary_bytes` ≤ 45,000,000 and `light_binary_bytes` ≤ 34,000,000, the over-long line `long_line_max_ms` ≤ 500, and the cycle footprint `cycle_growth_pct` ≤ 10 with `cycle_rounds` = 6 |
 | exact | not the fixture's number | `index_lines` = 9,069,553 and `replace_bytes_out` = 1,075,960,991: the seed is fixed, so a run that disagrees mis-indexed or mis-wrote |
 
 ### Where it runs

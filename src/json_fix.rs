@@ -143,6 +143,7 @@ use std::io;
 
 use crate::fix_journal::Edit;
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
 
@@ -332,15 +333,35 @@ pub struct FixReport {
     /// Unrepaired lines, up to [`PROBLEMS_MAX`].
     pub problems: Vec<FixProblem>,
     pub capped: bool,
+    /// Unrepaired lines beyond [`PROBLEMS_MAX`] that were not listed.
+    pub skipped_problems: u64,
 }
 
 impl FixReport {
+    /// Unrepaired lines left unlisted under the problem limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "json_fix.problems",
+            self.skipped_problems,
+            "lines",
+            "PROBLEMS_MAX",
+            PROBLEMS_MAX as u64,
+            "problems",
+        );
+        s
+    }
+
     /// The one-line summary the console prints.
     pub fn summary(&self) -> String {
-        format!(
+        let base = format!(
             "lines: {} (already valid {}, repaired {}, unrepaired {})",
             self.lines, self.valid, self.repaired, self.unrepaired
-        )
+        );
+        match self.skips().notice() {
+            Some(notice) => format!("{base}; {notice}"),
+            None => base,
+        }
     }
 
     /// Adds another file's numbers to these totals; the unrepaired lines themselves stay with the
@@ -350,6 +371,8 @@ impl FixReport {
         self.valid += other.valid;
         self.repaired += other.repaired;
         self.unrepaired += other.unrepaired;
+        self.skipped_problems += other.skipped_problems;
+        self.capped |= other.capped;
         self.fixes.add(&other.fixes);
     }
 }

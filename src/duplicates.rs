@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use crate::find_files::wildcard;
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use sha2::{Digest, Sha256};
 
 /// Files a walk keeps before it says it stopped rather than go on, the groups it reports, and how
@@ -132,6 +133,10 @@ pub struct Report {
     pub cancelled: bool,
     /// The run stopped at one of its limits, so the answer is the beginning of the folder.
     pub capped: bool,
+    /// Files left out when the file limit was reached.
+    pub skipped_files: u64,
+    /// Groups left out when the group limit was reached.
+    pub skipped_groups: u64,
     /// What would not open or would not list, with what the system said about it.
     pub errors: Vec<(PathBuf, String)>,
 }
@@ -140,6 +145,36 @@ impl Report {
     /// How many files the folder holds more than once.
     pub fn in_groups(&self) -> u64 {
         self.groups.iter().map(|g| g.files.len() as u64).sum()
+    }
+
+    /// Files, groups and folders left out under the walk's limits, each named with its limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "duplicates.files",
+            self.skipped_files,
+            "files",
+            "MAX_FILES",
+            MAX_FILES,
+            "files",
+        );
+        s.record(
+            "duplicates.groups",
+            self.skipped_groups,
+            "groups",
+            "MAX_GROUPS",
+            MAX_GROUPS as u64,
+            "groups",
+        );
+        s.record(
+            "duplicates.depth",
+            self.too_deep,
+            "folders",
+            "MAX_DEPTH",
+            MAX_DEPTH as u64,
+            "levels",
+        );
+        s
     }
 }
 
@@ -281,6 +316,7 @@ impl Run<'_> {
                     }
                     if self.files.len() as u64 >= MAX_FILES {
                         self.out.capped = true;
+                        self.out.skipped_files += 1;
                         self.stopped = true;
                         return;
                     }
@@ -335,6 +371,7 @@ impl Run<'_> {
             }
             if self.files.len() as u64 >= MAX_FILES {
                 self.out.capped = true;
+                self.out.skipped_files += 1;
                 self.stopped = true;
                 return;
             }
@@ -410,6 +447,7 @@ impl Run<'_> {
                 .then_with(|| a.files[0].rel.cmp(&b.files[0].rel))
         });
         if groups.len() > MAX_GROUPS {
+            self.out.skipped_groups = groups.len() as u64 - MAX_GROUPS as u64;
             groups.truncate(MAX_GROUPS);
             self.out.capped = true;
         }

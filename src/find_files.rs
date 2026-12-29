@@ -12,6 +12,7 @@ use crate::file::{OpenMode, Source};
 use crate::filter::{line_end_at, line_start_at};
 use crate::index::LineIndex;
 use crate::jobs::CancelToken;
+use crate::limits::Skips;
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
 
@@ -79,12 +80,28 @@ pub struct Listing {
     /// folder of a hundred thousand files and a folder of three both answer with a count that
     /// reads like the whole of the folder.
     pub capped: bool,
+    /// Files found after [`MAX_FILES`] was reached.
+    pub skipped: usize,
 }
 
 impl Listing {
     /// Every name the leaving-out rules took away, which is what a line about the walk has room for.
     pub fn left_out(&self) -> usize {
         self.excluded.iter().sum()
+    }
+
+    /// Files left out under the file limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "find_files.files",
+            self.skipped as u64,
+            "files",
+            "MAX_FILES",
+            MAX_FILES as u64,
+            "files",
+        );
+        s
     }
 }
 
@@ -115,12 +132,14 @@ pub fn list_files_upto(
     let mut dirs = vec![dir.to_path_buf()];
     let mut first = true;
     let mut capped = false;
+    let mut skipped = 0usize;
     while let Some(d) = dirs.pop() {
         if cancel.is_cancelled() {
             break;
         }
         if out.len() >= max {
             capped = true;
+            skipped += 1;
             break;
         }
         let entries = match std::fs::read_dir(&d) {
@@ -152,6 +171,7 @@ pub fn list_files_upto(
             } else if t.is_file() && asked() {
                 if out.len() >= max {
                     capped = true;
+                    skipped += 1;
                     break;
                 }
                 out.push(e.path());
@@ -163,6 +183,7 @@ pub fn list_files_upto(
         files: out,
         excluded,
         capped,
+        skipped,
     })
 }
 

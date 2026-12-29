@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io::{self, Write};
 
 use crate::jobs::{CancelToken, Progress, Throttle};
+use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::loglevel::Level;
 use crate::text::TextBuf;
@@ -35,6 +36,22 @@ pub struct Patterns {
     pub lines: u64,
     /// Lines of templates beyond [`TEMPLATES_MAX`].
     pub other: u64,
+}
+
+impl Patterns {
+    /// Work left out under the template limit, named with that limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "patterns.templates",
+            self.other,
+            "lines",
+            "TEMPLATES_MAX",
+            TEMPLATES_MAX as u64,
+            "templates",
+        );
+        s
+    }
 }
 
 fn is_hex(c: u8) -> bool {
@@ -444,6 +461,20 @@ mod tests {
         assert_eq!(template(b"no error here").1, None);
         let long = format!("x {}", "y".repeat(400));
         assert!(t(&long).ends_with('…'));
+    }
+
+    #[test]
+    fn templates_beyond_the_limit_report_lines_and_limit() {
+        let p = Patterns {
+            other: 7,
+            ..Default::default()
+        };
+        let skips = p.skips();
+        assert_eq!(skips.total(), 7);
+        let hit = &skips.hits()[0];
+        assert_eq!(hit.stage, "patterns.templates");
+        assert_eq!(hit.limit_name, "TEMPLATES_MAX");
+        assert_eq!(hit.limit, TEMPLATES_MAX as u64);
     }
 
     #[test]

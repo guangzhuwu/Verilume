@@ -31,6 +31,72 @@ and command entry points.
   `quarantine.file` values are relative to the journal folder; absolute and rooted paths are
   refused.
 
+## Input classification
+
+Verilume reads the opening 64 KiB of a file (after any byte-order mark) and classifies it as
+text, padded text or binary. Detection reads only that window, so a long file costs the same as a
+short one. The evidence that decided the class is kept with the result and stated by the binary
+banner and File → Properties (the `Kind` row).
+
+- **UTF-16 first.** A file detected as UTF-16 (or forced to it) is not tested by single-byte NUL
+  rules: if more than 1% of its 16-bit units are double NUL it is binary (`Utf16Nuls`), otherwise
+  it is UTF-16 text.
+- **Executable and archive headers are binary.** ELF, PE (`MZ` with a valid `PE\0\0` offset),
+  Mach-O, ZIP, gzip, bzip2, xz, 7z and RAR magic bytes decide binary before any padding test.
+- **Padding is a shape, not a ratio.** NUL runs of at least 16 bytes are padding when the NULs
+  inside those long runs are at least 90% of all NULs, at least two long runs recur at a regular
+  stride (the median gap between run starts, with at least 75% of gaps within ±max(2, 10%) of it),
+  and the bytes outside the long runs are at least 90% text-like with at least one line break.
+  Such a file is text: the NUL bytes stay in the buffer and are shown as marks, not dropped.
+- **Everything else with NULs is binary.** Scattered single NULs, a long run without the padding
+  shape, or padding whose surrounding bytes fail the text check are refused with the deciding
+  evidence (`ScatteredNuls` or `NulRunsNotPadding`).
+- **Control bytes decide when no NUL is present.** More than 10% of the window in control bytes
+  (other than tab, newline, carriage return, form feed and escape) is binary (`ControlBytes`).
+
+The fixture set under `testdata/input-rules/` pins each shape. The small files are committed and
+`cargo run --bin gen-testfiles` regenerates them; the non-UTF-8 path is created by tests where the
+filesystem allows such a name.
+
+| Fixture | Shape | Class | Deciding evidence |
+| --- | --- | --- | --- |
+| `padded-export.txt` | 1,200 fixed-width records with 31-byte NUL runs every 80 bytes | padded text | NUL runs at a regular stride with printable records and line breaks; exceeds the old 1% NUL ratio |
+| `truncated-tail.txt` | fixed-width records followed by a short line and a 40-byte NUL tail | padded text | repeated stride of 80 bytes and printable text outside the runs |
+| `scattered-nuls.txt` | one isolated NUL in each log line | binary | scattered single NULs, no long runs |
+| `utf16le-bom.txt` | UTF-16LE with a byte-order mark | UTF-16 text | byte-order mark, then no double-NUL units |
+| `utf16le-no-bom.txt` | UTF-16LE ASCII with no mark | UTF-16 text | alternating NUL pattern detected as UTF-16 before the single-byte rule |
+| `elf-header.bin` | ELF header | binary | `\x7FELF` magic |
+| `pe-header.bin` | DOS header pointing at a PE signature | binary | valid PE header magic |
+| `sparse-hole.dat` | text head, zero-filled hole, text tail | binary | long NUL run without a regular padding stride |
+| `invalid-start.txt` | valid UTF-8 with invalid byte run at the start | text | UTF-8 outside the invalid run; no NUL or control evidence |
+| `invalid-middle.txt` | valid UTF-8 with invalid byte run in the middle | text | same |
+| `invalid-end.txt` | valid UTF-8 with invalid byte run at the end | text | same |
+| `non-utf8-\xFF.txt` | plain text behind a non-UTF-8 path name (created where supported) | text | contents do not depend on the path spelling |
+| `zero-region.bin` | binary blocks with regular 32-byte NUL runs | binary | NUL runs match a stride but surrounding controls fail the printable-text check |
+| `archive-nuls.zip` | stored ZIP holding 4 KiB of NUL bytes | binary | ZIP archive magic |
+| `utf16-cjk-no-bom.txt` | CJK UTF-16LE without a mark, detected as a single-byte code page | binary | scattered NULs from line breaks survive the misdetection |
+
+### Byte preservation
+
+Bytes that make no character in the encoding in use are counted and shown as decode marks, while
+the buffer keeps the original source bytes. Reopening, reloading, editing a range that does not
+touch such a run, changing the encoding view (which re-decodes the bytes without writing), and
+undoing an unrelated edit all preserve the run byte-for-byte; no U+FFFD is written in its place.
+Only an edit whose range touches the run, or an explicit save in another encoding (which counts
+the bytes it cannot represent), may change those bytes.
+
+### Line index cache fingerprint
+
+For a file of at least 8 MiB, a finished line index may be kept between runs in a cache file
+beside the settings: one count per 64 KiB block, no file text. The cache carries a witness of the
+file it counted: the file's length and identity, and SHA-256 digests of three 64 KiB windows at
+the start, middle and the end. It is refused and the index is rebuilt when the length changed,
+when the path now names another file, when the encoding or line-ending rule differs, or when any
+of those three windows holds different bytes. A same-length rewrite inside one of the windows is
+therefore rejected even though the file's size and timestamp could look unchanged; a same-length
+change outside all three windows is not noticed by this fingerprint, which is the accepted cost
+of not reading a whole file to validate an index.
+
 ## Workspace manifest
 
 `verilume workspace index`, `refresh` and `diff` read and write workspace manifests: JSON Lines

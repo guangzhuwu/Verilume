@@ -351,6 +351,44 @@ mod tests {
     }
 
     #[test]
+    fn a_same_length_rewrite_rebuilds_the_index_behind_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = written(dir.path(), "app.log", 500_000);
+        assert!(worth(src.len()), "fixture must be large enough to cache");
+        let first = build_blocking(&src, Codec::utf8());
+        let first_cp = first.checkpoints();
+        let first_lines = first.total_lines().unwrap();
+        remembered(dir.path(), &src, &first_cp);
+        assert_eq!(
+            load(dir.path(), &src, Codec::utf8()).as_deref(),
+            Some(&first_cp[..])
+        );
+        let path = src.path().unwrap().to_path_buf();
+        drop(first);
+        drop(src);
+        // Same length, one newline replaced inside the fingerprinted middle window.
+        let mut body = fs::read(&path).unwrap();
+        let mid = body.len() / 2;
+        let at = mid
+            + body[mid..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .expect("a newline after the middle");
+        body[at] = b' ';
+        fs::write(&path, &body).unwrap();
+        let now = Arc::new(Source::open(&path, OpenMode::Auto).unwrap());
+        assert_eq!(load(dir.path(), &now, Codec::utf8()), None);
+        let rebuilt = build_blocking(&now, Codec::utf8());
+        assert_eq!(rebuilt.total_lines(), Some(first_lines - 1));
+        let new_cp = rebuilt.checkpoints();
+        remembered(dir.path(), &now, &new_cp);
+        assert_eq!(
+            load(dir.path(), &now, Codec::utf8()).as_deref(),
+            Some(&new_cp[..])
+        );
+    }
+
+    #[test]
     fn a_grown_file_voids_its_cache() {
         let dir = tempfile::tempdir().unwrap();
         let src = written(dir.path(), "app.log", 400);

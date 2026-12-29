@@ -27,6 +27,18 @@ pub const CYCLE_ROUNDS: usize = 6;
 /// `bench/gate/thresholds.json`, tied to this constant by a test.
 pub const CYCLE_GROWTH_ALLOWANCE_PCT: f64 = 10.0;
 
+/// Bytes in the single over-long line probed after the scroll scenario: larger than the filter
+/// line caps, so a layout or draw that scans a whole line on the UI thread shows up in
+/// `long_line_max_ms` instead of passing as an ordinary frame.
+pub const LONG_LINE_BYTES: usize = 32 * 1024 * 1024;
+
+/// How many Page Down frames the over-long-line probe samples.
+const LONG_LINE_STEPS: usize = 5;
+
+/// Frames the probe waits for the over-long document to paint or finish indexing before it
+/// records a failure figure and moves on.
+const LONG_LINE_WAIT_FRAMES: usize = 1800;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Open,
@@ -49,6 +61,11 @@ enum Phase {
     CycleSettle,
     CycleClose,
     CycleClosed,
+    LongLineOpen,
+    LongLineWaitPaint,
+    LongLineWaitIndex,
+    LongLineScroll,
+    LongLineDone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +116,10 @@ pub struct BenchUi {
     cycle_lines: Option<(u64, bool)>,
     cycle_open: Vec<u64>,
     cycle_closed: Vec<u64>,
+    long_line_max: Option<f32>,
+    main_doc: Option<u64>,
+    probe_path: Option<PathBuf>,
+    long_line_steps: usize,
 }
 
 /// The average, p99 and max of a set of frame times, as three named numbers.
@@ -161,6 +182,10 @@ impl BenchUi {
             cycle_lines: None,
             cycle_open: Vec::new(),
             cycle_closed: Vec::new(),
+            long_line_max: None,
+            main_doc: None,
+            probe_path: None,
+            long_line_steps: 0,
         }
     }
 
@@ -277,10 +302,85 @@ impl BenchUi {
                 }
                 if self.n > 60 {
                     self.idle_mem = verilume::sysinfo::private_bytes();
+                    if self.scenario == Scenario::Scroll {
+                        self.main_doc = app.docs.get(app.active).map(|d| d.id);
+                        self.set(Phase::LongLineOpen);
+                        return;
+                    }
                     self.write_report(app);
                     self.set(Phase::Done);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+            }
+            Phase::LongLineOpen => {
+                let path = std::env::temp_dir().join(format!(
+                    "verilume-bench-longline-{}.txt",
+                    std::process::id()
+                ));
+                match write_long_line(&path, LONG_LINE_BYTES) {
+                    Ok(()) => {
+                        let path = std::fs::canonicalize(&path).unwrap_or(path);
+                        self.probe_path = Some(path.clone());
+                        app.open_path(path);
+                        self.set(Phase::LongLineWaitPaint);
+                    }
+                    Err(e) => {
+                        let _ =
+                            writeln!(self.log, "over-long line probe could not be written: {e}");
+                        self.long_line_max = Some(1_000_000.0);
+                        self.set(Phase::LongLineDone);
+                    }
+                }
+            }
+            Phase::LongLineWaitPaint => {
+                let painted = app.active_doc().is_some_and(|d| {
+                    d.path.as_deref() == self.probe_path.as_deref() && d.view.first_paint.is_some()
+                });
+                if painted {
+                    self.set(Phase::LongLineWaitIndex);
+                } else if self.n > LONG_LINE_WAIT_FRAMES {
+                    let _ = writeln!(self.log, "over-long line probe never painted");
+                    self.long_line_max = Some(1_000_000.0);
+                    self.set(Phase::LongLineDone);
+                } else {
+                    self.act = true;
+                }
+            }
+            Phase::LongLineWaitIndex => {
+                let indexed = app.active_doc().is_some_and(|d| {
+                    d.path.as_deref() == self.probe_path.as_deref() && d.buf.index.is_done()
+                });
+                if indexed {
+                    self.long_line_steps = 0;
+                    self.set(Phase::LongLineScroll);
+                } else if self.n > LONG_LINE_WAIT_FRAMES {
+                    let _ = writeln!(self.log, "over-long line probe was never indexed");
+                    self.long_line_max = Some(1_000_000.0);
+                    self.set(Phase::LongLineDone);
+                }
+            }
+            Phase::LongLineScroll => {
+                if self.long_line_steps >= LONG_LINE_STEPS {
+                    self.set(Phase::LongLineDone);
+                    return;
+                }
+                let Some(d) = app.active_doc() else { return };
+                page_down(d);
+                self.long_line_steps += 1;
+                self.act = true;
+            }
+            Phase::LongLineDone => {
+                if let Some(path) = self.probe_path.take() {
+                    let _ = std::fs::remove_file(path);
+                }
+                if let Some(id) = self.main_doc {
+                    if let Some(i) = app.docs.iter().position(|d| d.id == id) {
+                        app.active = i;
+                    }
+                }
+                self.write_report(app);
+                self.set(Phase::Done);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Phase::Done => {}
             Phase::CloseDuring => {
@@ -551,7 +651,7 @@ impl BenchUi {
         Some((line, pass))
     }
 
-    pub fn after_frame(&mut self, _app: &mut VerilumeApp, _ctx: &egui::Context, ms: f32) {
+    pub fn after_frame(&mut self, app: &mut VerilumeApp, _ctx: &egui::Context, ms: f32) {
         if !self.act {
             return;
         }
@@ -561,8 +661,21 @@ impl BenchUi {
             Phase::GotoAfterIndex => self.goto_post.push(ms),
             Phase::ScrollAfterIndex => self.scroll_idle.push(ms),
             Phase::FindNext => self.goto_post.push(ms),
+            Phase::LongLineWaitPaint => {
+                let painted = app.active_doc().is_some_and(|d| {
+                    d.path.as_deref() == self.probe_path.as_deref() && d.view.first_paint.is_some()
+                });
+                if painted {
+                    self.record_long_line(ms);
+                }
+            }
+            Phase::LongLineScroll => self.record_long_line(ms),
             _ => {}
         }
+    }
+
+    fn record_long_line(&mut self, ms: f32) {
+        self.long_line_max = Some(self.long_line_max.map_or(ms, |m| m.max(ms)));
     }
 
     fn write_report(&mut self, app: &VerilumeApp) {
@@ -633,6 +746,14 @@ impl BenchUi {
         if let Some(m) = self.idle_mem {
             let _ = writeln!(s, "idle private memory: {}", human_bytes(m));
         }
+        if let Some(m) = self.long_line_max {
+            let _ = writeln!(
+                s,
+                "over-long line ({} MiB, one line): worst frame {:.2} ms",
+                LONG_LINE_BYTES / (1024 * 1024),
+                m
+            );
+        }
         s.push_str(&self.log);
         let _ = std::fs::write(&self.report, s);
         if let Some(out) = &self.json {
@@ -670,6 +791,9 @@ impl BenchUi {
             if let Some(m) = self.idle_mem {
                 mm.push(("idle_bytes".into(), m as f64));
             }
+            if let Some(m) = self.long_line_max {
+                mm.push(("long_line_max_ms".into(), m as f64));
+            }
             if let (Some(&first), Some(&last)) =
                 (self.cycle_closed.first(), self.cycle_closed.last())
             {
@@ -687,6 +811,28 @@ impl BenchUi {
             let text =
                 verilume::bench_report::run_json(&mm, &self.file.display().to_string(), size);
             let _ = std::fs::write(out, text);
+        }
+    }
+}
+
+/// Writes one line of `bytes` bytes to `path`, without a trailing newline.
+fn write_long_line(path: &std::path::Path, bytes: usize) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut f = std::fs::File::create(path)?;
+    let chunk = [b'a'; 64 * 1024];
+    let mut left = bytes;
+    while left > 0 {
+        let n = left.min(chunk.len());
+        f.write_all(&chunk[..n])?;
+        left -= n;
+    }
+    f.flush()
+}
+
+impl Drop for BenchUi {
+    fn drop(&mut self) {
+        if let Some(path) = self.probe_path.take() {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -837,6 +983,16 @@ mod tests {
             rules["cycle_growth_pct"]["max"].as_f64(),
             Some(CYCLE_GROWTH_ALLOWANCE_PCT)
         );
+    }
+
+    #[test]
+    fn the_over_long_line_probe_stays_over_the_line_cap_and_budgeted() {
+        let bytes = std::hint::black_box(LONG_LINE_BYTES);
+        assert!(bytes > 16 * 1024 * 1024, "{bytes}");
+        let rules: serde_json::Value =
+            serde_json::from_str(include_str!("../bench/gate/thresholds.json"))
+                .expect("the budget file is json");
+        assert!(rules["long_line_max_ms"]["max"].as_f64().is_some());
     }
 
     #[test]

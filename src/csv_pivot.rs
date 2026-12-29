@@ -7,6 +7,7 @@ use std::io::{self, Write};
 
 use crate::csv::{self, Dialect, ScanEnd};
 use crate::jobs::{CancelToken, Progress};
+use crate::limits::Skips;
 use crate::text::TextBuf;
 use crate::timestamp;
 
@@ -104,12 +105,38 @@ pub struct Pivot {
     pub records: u64,
     /// Rows left out because there were too many row or column values.
     pub left_out: u64,
+    /// Rows left out because there were too many row values.
+    pub left_out_rows: u64,
+    /// Rows left out because there were too many column values.
+    pub left_out_cols: u64,
     time_rows: bool,
 }
 
 impl Pivot {
     pub fn size(&self) -> (usize, usize) {
         (self.rows.len(), self.cols.len())
+    }
+
+    /// Rows left out under the row and column limits, each named with its limit.
+    pub fn skips(&self) -> Skips {
+        let mut s = Skips::new();
+        s.record(
+            "csv_pivot.rows",
+            self.left_out_rows,
+            "rows",
+            "PIVOT_ROWS_MAX",
+            PIVOT_ROWS_MAX as u64,
+            "rows",
+        );
+        s.record(
+            "csv_pivot.cols",
+            self.left_out_cols,
+            "rows",
+            "PIVOT_COLS_MAX",
+            PIVOT_COLS_MAX as u64,
+            "columns",
+        );
+        s
     }
 }
 
@@ -182,6 +209,7 @@ pub fn pivot(
             }
             None => {
                 p.left_out += 1;
+                p.left_out_rows += 1;
                 return !failed;
             }
         };
@@ -194,6 +222,7 @@ pub fn pivot(
             }
             None => {
                 p.left_out += 1;
+                p.left_out_cols += 1;
                 return !failed;
             }
         };
