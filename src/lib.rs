@@ -53,6 +53,7 @@ pub mod json_findings;
 pub mod json_fix;
 pub mod jsonq;
 pub mod keydiff;
+pub mod large_alloc;
 pub mod lines;
 pub mod log_compare;
 pub mod logformat;
@@ -105,6 +106,13 @@ pub mod watch;
 pub mod witness;
 pub mod workspace;
 pub mod xml;
+
+/// A block at or above `large_alloc::MAP_THRESHOLD` is mapped on its own and released whole, so a
+/// transient buffer an index build or a replace run needed returns to the operating system when
+/// that work ends rather than when an arena decides. Installed only where the effect was measured.
+#[cfg(any(target_os = "macos", windows))]
+#[global_allocator]
+static ALLOC: large_alloc::LargeBlocks = large_alloc::LargeBlocks;
 
 /// Reads the environment variable `VERILUME_<name>`, or the name older releases used,
 /// `BIGTEXT_<name>`, when the first is not set.

@@ -12,7 +12,7 @@ what is not yet gated.
 
 | File | What it holds |
 |---|---|
-| `thresholds.json` | 40 entries: 5 `_`-prefixed notes and 35 rules, one per metric |
+| `thresholds.json` | 52 entries: 5 `_`-prefixed notes and 47 rules, one per metric |
 | `baseline-<class>.json` | the median run of the core suite on one machine class |
 | `baseline-gui-<class>.json` | the median run of the window suite on that class |
 
@@ -45,14 +45,17 @@ argument, with the usage line on standard error rather than a panic.
 
 ## Which budgets can actually fire today
 
-Of the 43 rules, 39 are reachable: 24 through the core baseline and 15 more through the window
-baseline (`first_paint_ms`, `startup_first_frame_ms`, `open_worker_ms`, `goto_after_p99_ms`,
+Of the 47 rules, 43 are reachable by a suite run: 24 through the core baseline, 15 more through the
+window baseline (`first_paint_ms`, `startup_first_frame_ms`, `open_worker_ms`, `goto_after_p99_ms`,
 `scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`, and the launch family — the four
 distances `startup_window_created_ms`, `startup_fonts_applied_ms`, `startup_targets_dispatched_ms`,
 `startup_first_paint_ms` and the four costs `startup_fonts_applied_cost_ms`,
 `startup_targets_dispatched_cost_ms`, `startup_first_frame_cost_ms`,
-`startup_first_paint_cost_ms`). Four are not, and the reason is a
-property of the window suite rather than of the budget file:
+`startup_first_paint_cost_ms`), and the four `cycle_*` rules through the cycles scenario.
+`cycle_rounds` and `cycle_growth_pct` are judged inside that scenario itself, which exits 1 on a
+growth breach with no baseline needed; `cycle_first_idle_bytes` and `cycle_last_idle_bytes` are
+judged only against a cycles baseline recorded with `--base-gui FILE`, which no class has yet.
+Four are not, and the reason is a property of the window suite rather than of the budget file:
 
 - `goto_before_p99_ms` and the three `scroll_indexing_*` keys measure frames taken while the index
   job is still running. On a machine that indexes a cached 1 GB file in a few tens of milliseconds,
@@ -352,6 +355,54 @@ and every distance grew by the same amount, which is 17% on a launch whose first
 the window server — inside every distance ratio the file holds. Only the cost noticed, which is the
 whole reason the family reports both numbers rather than one.
 
+### The cycles scenario judges its own footprint
+
+`--scenario cycles` (also reachable as `bench/run.sh --suite gui --scenario cycles`) opens the
+fixture, waits for its first paint and for the index job, lets 30 frames settle, and samples the
+operating system's private-memory counter (`verilume::sysinfo::private_bytes`); it then closes
+every tab, lets 60 frames settle, samples again, and repeats for `CYCLE_ROUNDS` (6) rounds. The run
+passes only when all six rounds were sampled and the last round's post-close idle is at most
+`CYCLE_GROWTH_ALLOWANCE_PCT` (10%) over the first round's; otherwise it prints `cycle verdict:
+FAIL …`, records every round's open and closed idle in the report, writes `cycle_rounds`,
+`cycle_first_idle_bytes`, `cycle_last_idle_bytes` and `cycle_growth_pct` to the JSON, and exits 1.
+The exit code does not depend on a crash: `bench_ui::FAILED` is read in `src/main.rs` beside
+`self_test::FAILED`, and `bench/run.sh` turns a `cycle verdict: FAIL` from the warm-up or from a
+measured repeat into a breach (`verdict: "breach"`, exit 1) rather than a "did not finish" error.
+
+The verdict lives in the scenario rather than only in the gate because `bench_report::check` applies
+a rule only to a metric the baseline names, and no window baseline is committed yet; the scenario's
+own assertion is what fails a growing run today, and the four `cycle_*` rules in `thresholds.json`
+judge a cycles baseline the day one is recorded. The constants and the file cannot drift apart: a
+unit test reads `thresholds.json` (`the_cycle_rules_name_the_committed_rounds_and_allowance`) and
+fails if `cycle_rounds` or `cycle_growth_pct` disagree with them.
+
+Measured 2026-12-29 on Apple M5 (10 cores, 16 GB), Darwin 27.2.0, `testdata/random-lines-1g.txt`
+(1,073,741,834 bytes), through `bench/run.sh --suite gui --scenario cycles --runs 1 --force
+--report-only` (the machine was busy — load 13.6 to 44.0 — so `--force` was passed and recorded):
+
+```
+cycle verdict: PASS after 6 rounds: growth +4.41 MB (+2.8%) against the 10% allowance      exit 0
+  over the first round's closed idle 159.41 MB (last round's closed idle 163.81 MB)
+cycle verdict: PASS after 6 rounds: growth +7.19 MB (+4.2%) against the 10% allowance      exit 0
+  over the first round's closed idle 169.61 MB (last round's closed idle 176.80 MB)
+cycle verdict: FAIL after 6 rounds: growth +3.73 MB (+2.1%) against the -100% allowance    exit 1
+  over the first round's closed idle 173.97 MB (last round's closed idle 177.70 MB)
+```
+
+The third line is a red proof, not a real budget: the allowance constant was mutated to `-100.0` so
+every run breaches, the release binary rebuilt, and the runner reported `window: cycle verdict:
+FAIL …`, `run directory: … (breach, exit 1)` and `"exit": 1, "verdict": "breach"` in `machine.json`
+— despite `--report-only`. That is the intended shape: the scenario's verdict is a finding about the
+run, not a promise about a baseline, so `--report-only` cannot silence it. The two passing runs span
+the observed range of growth on this machine (probes over the same day measured +0.8% to +5.2%
+against first-round closed idle footprints of 160–174 MB), which is why the allowance is 10% rather
+than a tighter number. Three unit tests on the verdict
+(`a_cycle_that_returns_to_its_first_footprint_passes`,
+`a_footprint_that_grows_past_the_allowance_fails`, `an_incomplete_or_unmeasured_cycle_never_passes`)
+pin both sides of the boundary and the "no counter, no pass" rule; on a platform with no
+private-memory counter the report prints `not measured`, the verdict is absent and no pass is
+claimed.
+
 ## A budget is for one file too
 
 The machine is only half of what a baseline names: `index_mb_s` on a 1 GB fixture is not a promise
@@ -391,7 +442,8 @@ that holds them apart; taking the first document's file instead of the agreed on
   `open_worker_ms`, the `scroll_idle_*` budgets and the four launch stages have never blocked
   anything. The stage rules and the clock that feeds them landed first so the day a quiet machine
   records `baseline-gui-desktop-macos-arm64.json`, the launch is judged part by part rather than
-  only as a total.
+  only as a total. The two `cycle_*_idle_bytes` rules wait for a cycles baseline (`--base-gui`);
+  the cycle run's own growth verdict needs none and already blocks a growing run (above).
 - `bench.yml` runs the window suite nowhere; its jobs are core-only by design (a shared runner
   has no display), so the window half is gated on a developer machine or not at all. It can now
   be dispatched against a `ref` rather than a published release, which is the difference between

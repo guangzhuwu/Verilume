@@ -206,6 +206,16 @@ measure it elsewhere, empty the cache before each run:
 - **Private memory**: the process's private bytes (Windows commit charge). About 95 MB of the GUI
   figure is the window, fonts and OpenGL; the core alone holds 12 MB with the 50 GB file open and
   indexed.
+- **Long-session cycles** (`--bench-ui FILE --scenario cycles`, keys `cycle_rounds`,
+  `cycle_first_idle_bytes`, `cycle_last_idle_bytes`, `cycle_growth_pct`): opens the file, waits for
+  its first paint and index, settles 30 frames, samples private memory, closes every tab, settles
+  60 frames, samples again, and repeats 6 times in one process. The run passes only when the last
+  round's closed idle is within 10% of the first round's; otherwise it prints `cycle verdict: FAIL`
+  and exits 1, so `bench/run.sh --suite gui --scenario cycles` records a breach with exit 1 even
+  under `--report-only`. Measured 2026-12-29 (Apple M5, 10 cores, 16 GB, Darwin 27.2.0,
+  `testdata/random-lines-1g.txt`, 1,073,741,834 bytes, post-close idle after 6 cycles): 159.41 MB →
+  163.81 MB (+2.8%) and 169.61 MB → 176.80 MB (+4.2%), both PASS; growth observed across probes on
+  this machine ranged from +0.8% to +5.2%.
 
 ## How to run it
 
@@ -221,6 +231,7 @@ PC alone while it runs. One GUI run by hand:
 target/release/verilume --bench-ui testdata/random-lines-10g.txt --report report.txt
 target/release/verilume --bench-ui FILE --scenario "search:timeout connection" --report r.txt
 target/release/verilume --bench-ui FILE --scenario close-search --report r.txt
+target/release/verilume --bench-ui FILE --scenario cycles --report r.txt
 ```
 
 ## The benchmark gate

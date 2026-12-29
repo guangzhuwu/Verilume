@@ -265,6 +265,7 @@ fn main() -> eframe::Result {
                     },
                     _ if s == "close-search" => bench_ui::Scenario::CloseDuring { replace: false },
                     _ if s == "close-replace" => bench_ui::Scenario::CloseDuring { replace: true },
+                    _ if s == "cycles" => bench_ui::Scenario::Cycles,
                     _ => bench_ui::Scenario::Scroll,
                 };
             }
@@ -481,8 +482,11 @@ fn main() -> eframe::Result {
             .show();
     }
     // A window that closed is not a run that proved anything: without this, `--self-test` leaves
-    // happily whatever the steps found, and no script can gate on it.
-    if result.is_ok() && self_test::FAILED.load(std::sync::atomic::Ordering::Relaxed) {
+    // happily whatever the steps found, and no script can gate on it. A benchmark scenario that
+    // judged its own footprint (the cycles run) fails the same way.
+    let failed = self_test::FAILED.load(std::sync::atomic::Ordering::Relaxed)
+        || bench_ui::FAILED.load(std::sync::atomic::Ordering::Relaxed);
+    if result.is_ok() && failed {
         std::process::exit(1);
     }
     result

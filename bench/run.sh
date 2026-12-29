@@ -11,7 +11,9 @@
 #   --runs N          measured repeats after one warm-up (default 3; --record needs 3 or more)
 #   --fixture FILE    file to measure (default testdata/random-lines-1g.txt)
 #   --scenario NAME   the window scenario to judge: scroll, view, wrap, hex, edit, search:TEXT,
-#                     close-search, close-replace (default scroll, the one the budgets name)
+#                     close-search, close-replace, cycles (default scroll, the one the budgets name).
+#                     cycles opens and closes the fixture a committed number of times and fails the
+#                     run itself (exit 1) when the post-close footprint grows past its allowance
 #   --bin-dir DIR     where verilume and verilume-bench live (default target/release)
 #   --out DIR         where the run goes (default bench/DATE-CLASS-SUITE)
 #   --base FILE       baseline to judge (default bench/gate/baseline-CLASS.json)
@@ -146,9 +148,9 @@ if [ "$nostate" = 1 ] && [ "$withstate" = 1 ]; then
     fail "--no-state and --with-state contradict: one refuses the file, the other reads it"
 fi
 case "$scenario" in
-    scroll | view | wrap | hex | edit | search:* | close-search | close-replace) ;;
+    scroll | view | wrap | hex | edit | search:* | close-search | close-replace | cycles) ;;
     *)
-        fail "--scenario is scroll, view, wrap, hex, edit, search:TEXT, close-search or close-replace (got $scenario)"
+        fail "--scenario is scroll, view, wrap, hex, edit, search:TEXT, close-search, close-replace or cycles (got $scenario)"
         ;;
 esac
 
@@ -278,15 +280,33 @@ fi
 if [ "$run_cli" = 1 ]; then
     "$bindir/verilume-bench" "$fixture" --no-replace >"$out/warm/cli.txt" 2>&1
 fi
+cycle_breach=""
 if [ "$run_gui" = 1 ]; then
+    rc=0
     "$bindir/verilume" --bench-ui "$fixture" --scenario "$scenario" \
-        --report "$out/warm/gui.txt" --bench-json "$out/warm/gui.json" >"$out/warm/gui.log" 2>&1
+        --report "$out/warm/gui.txt" --bench-json "$out/warm/gui.json" >"$out/warm/gui.log" 2>&1 ||
+        rc=$?
+    if [ "$rc" != 0 ]; then
+        # A scenario that judges itself (cycles) exits 1 on a breach and says so in its report:
+        # that verdict is kept as a breach, not filed as a run that could not be judged.
+        if [ "$rc" = 1 ]; then
+            cycle_breach=$(sed -n 's/^cycle verdict: FAIL/cycle verdict: FAIL/p' \
+                "$out/warm/gui.txt" 2>/dev/null | tail -1)
+        fi
+        if [ -n "$cycle_breach" ]; then
+            cp "$out/warm/gui.txt" "$out/gui-warmup.txt"
+            cp "$out/warm/gui.log" "$out/gui-warmup.log"
+        else
+            rm -rf "$state"
+            fail "window warm-up did not finish; its text is in $out/warm/gui.txt"
+        fi
+    fi
 fi
 
 cli_jsons=""
 gui_jsons=""
 i=1
-while [ "$i" -le "$runs" ]; do
+while [ -z "$cycle_breach" ] && [ "$i" -le "$runs" ]; do
     if [ "$run_cli" = 1 ]; then
         if ! "$bindir/verilume-bench" "$fixture" --json "$out/cli-run$i.json" \
             >"$out/cli-run$i.txt" 2>&1; then
@@ -296,10 +316,21 @@ while [ "$i" -le "$runs" ]; do
         cli_jsons="$cli_jsons $out/cli-run$i.json"
     fi
     if [ "$run_gui" = 1 ]; then
-        if ! "$bindir/verilume" --bench-ui "$fixture" --scenario "$scenario" \
+        rc=0
+        "$bindir/verilume" --bench-ui "$fixture" --scenario "$scenario" \
             --report "$out/gui-run$i.txt" --bench-json "$out/gui-run$i.json" \
-            >"$out/gui-run$i.log" 2>&1; then
+            >"$out/gui-run$i.log" 2>&1 || rc=$?
+        if [ "$rc" != 0 ]; then
             rm -rf "$state" "$out/warm"
+            # A scenario that judges itself (cycles) exits 1 on a breach and says so in its
+            # report: that is a verdict against a committed allowance, so the run keeps exit 1
+            # instead of being filed as "could not be judged".
+            if [ "$rc" = 1 ]; then
+                cycle_breach=$(sed -n 's/^cycle verdict: FAIL/cycle verdict: FAIL/p' \
+                    "$out/gui-run$i.txt" 2>/dev/null | tail -1)
+            fi
+            [ -z "$cycle_breach" ] ||
+                break
             fail "window run $i did not finish; its text is in $out/gui-run$i.txt"
         fi
         gui_jsons="$gui_jsons $out/gui-run$i.json"
@@ -330,6 +361,16 @@ same_keyset() {
 status=0
 cli_note="not-run"
 gui_note="not-run"
+
+# A run the scenario itself failed (cycles) has its verdict already: nothing to merge or judge,
+# and exit 1 is the breach exit status the contract promises.
+if [ -n "$cycle_breach" ]; then
+    status=1
+    gui_note=$cycle_breach
+    run_cli=0
+    run_gui=0
+    record=0
+fi
 
 if [ "$run_cli" = 1 ] && ! same_keyset $cli_jsons; then
     say "warn: the core repeats did not report the same metrics; the median would judge a set that moved"

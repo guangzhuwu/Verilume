@@ -1,15 +1,31 @@
 //! Scripted GUI benchmark (`verilume --bench-ui FILE [--report OUT]`): opens a file, measures time
 //! to first paint, frame times while scrolling during background indexing, go-to latency before
-//! and after indexing, and idle memory. Writes a plain-text report and exits.
+//! and after indexing, and idle memory; the `cycles` scenario opens and closes the fixture a
+//! committed number of times and judges the last round's post-close idle footprint against the
+//! allowance over the first round's. Writes a plain-text report and exits.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use verilume::jobs::human_bytes;
 use verilume::text::rows;
 
 use crate::app::VerilumeApp;
+
+/// A scenario that judges its own numbers (the cycles run) sets this, and `main` turns it into
+/// exit status 1: a footprint that grew across the cycle is a failed run, not a report to read.
+pub static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// How many times a `cycles` run opens and closes the fixture. Committed here and as the
+/// `cycle_rounds` rule in `bench/gate/thresholds.json`; a unit test ties the two.
+pub const CYCLE_ROUNDS: usize = 6;
+
+/// The allowance a `cycles` run grants its last round over the first round's post-close idle
+/// footprint, in percent of that first figure. Also the `cycle_growth_pct` rule in
+/// `bench/gate/thresholds.json`, tied to this constant by a test.
+pub const CYCLE_GROWTH_ALLOWANCE_PCT: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -28,6 +44,11 @@ enum Phase {
     EditInsert,
     SaveWait,
     CloseDuring,
+    CycleOpen,
+    CycleLoad,
+    CycleSettle,
+    CycleClose,
+    CycleClosed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +64,9 @@ pub enum Scenario {
     CloseDuring {
         replace: bool,
     },
+    /// Open and close the fixture `CYCLE_ROUNDS` times in one process; the last round's
+    /// post-close idle footprint is judged against the allowance over the first round's.
+    Cycles,
 }
 
 pub struct BenchUi {
@@ -70,6 +94,11 @@ pub struct BenchUi {
     pub json: Option<PathBuf>,
     pub scenario: Scenario,
     t_phase: Option<Instant>,
+    cycle_round: usize,
+    cycle_size: Option<u64>,
+    cycle_lines: Option<(u64, bool)>,
+    cycle_open: Vec<u64>,
+    cycle_closed: Vec<u64>,
 }
 
 /// The average, p99 and max of a set of frame times, as three named numbers.
@@ -127,6 +156,11 @@ impl BenchUi {
             json: None,
             scenario: Scenario::Scroll,
             t_phase: None,
+            cycle_round: 1,
+            cycle_size: None,
+            cycle_lines: None,
+            cycle_open: Vec::new(),
+            cycle_closed: Vec::new(),
         }
     }
 
@@ -167,6 +201,7 @@ impl BenchUi {
                                 Phase::Idle
                             }
                             Scenario::CloseDuring { .. } => Phase::CloseDuring,
+                            Scenario::Cycles => Phase::CycleLoad,
                         };
                         self.set(next);
                     }
@@ -366,7 +401,154 @@ impl BenchUi {
                     self.set(Phase::Idle);
                 }
             }
+            Phase::CycleOpen => {
+                if self.n == 1 {
+                    app.open_path(self.file.clone());
+                    return;
+                }
+                let painted = app
+                    .active_doc()
+                    .is_some_and(|d| d.path.is_some() && d.view.first_paint.is_some());
+                if painted {
+                    self.set(Phase::CycleLoad);
+                } else if self.n > 4_000 {
+                    let _ = writeln!(
+                        self.log,
+                        "cycle verdict: FAIL round {} was not painted in 4000 frames",
+                        self.cycle_round
+                    );
+                    FAILED.store(true, Ordering::Relaxed);
+                    self.write_report(app);
+                    self.set(Phase::Done);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            Phase::CycleLoad => {
+                let Some(d) = app.active_doc() else { return };
+                if d.buf.index.is_done() {
+                    self.set(Phase::CycleSettle);
+                } else if self.n > 20_000 {
+                    let _ = writeln!(
+                        self.log,
+                        "cycle {}: index did not finish in 20000 frames; sampled anyway",
+                        self.cycle_round
+                    );
+                    self.set(Phase::CycleSettle);
+                }
+            }
+            Phase::CycleSettle => {
+                if self.n <= 30 {
+                    return;
+                }
+                let Some(d) = app.active_doc() else { return };
+                if self.cycle_size.is_none() {
+                    self.cycle_size = Some(d.buf.len());
+                    self.cycle_lines = Some(d.buf.line_count());
+                }
+                match verilume::sysinfo::private_bytes() {
+                    Some(m) => {
+                        self.cycle_open.push(m);
+                        let _ = writeln!(
+                            self.log,
+                            "cycle {}: open idle {}",
+                            self.cycle_round,
+                            human_bytes(m)
+                        );
+                    }
+                    None => {
+                        let _ = writeln!(
+                            self.log,
+                            "cycle {}: open idle n/a (no private-memory counter)",
+                            self.cycle_round
+                        );
+                    }
+                }
+                self.set(Phase::CycleClose);
+            }
+            Phase::CycleClose => {
+                if self.n == 1 {
+                    let ids: Vec<u64> = app.docs.iter().map(|d| d.id).collect();
+                    for id in ids {
+                        app.close_tab(id, true);
+                    }
+                }
+                self.set(Phase::CycleClosed);
+            }
+            Phase::CycleClosed => {
+                if self.n <= 60 {
+                    return;
+                }
+                match verilume::sysinfo::private_bytes() {
+                    Some(m) => {
+                        self.cycle_closed.push(m);
+                        let _ = writeln!(
+                            self.log,
+                            "cycle {}: closed idle {}",
+                            self.cycle_round,
+                            human_bytes(m)
+                        );
+                    }
+                    None => {
+                        let _ = writeln!(
+                            self.log,
+                            "cycle {}: closed idle n/a (no private-memory counter)",
+                            self.cycle_round
+                        );
+                    }
+                }
+                if self.cycle_round < CYCLE_ROUNDS {
+                    self.cycle_round += 1;
+                    self.set(Phase::CycleOpen);
+                    return;
+                }
+                self.idle_mem = self.cycle_closed.last().copied();
+                match self.cycle_verdict() {
+                    Some((line, pass)) => {
+                        let _ = writeln!(self.log, "{line}");
+                        if !pass {
+                            FAILED.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    None => {
+                        let _ = writeln!(
+                            self.log,
+                            "cycle verdict: not measured (no private-memory counter)"
+                        );
+                    }
+                }
+                self.write_report(app);
+                self.set(Phase::Done);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
+    }
+
+    /// The cycles scenario's own verdict: the last round's post-close idle footprint against the
+    /// allowance over the first round's. Returns the report line and whether the run passed, and
+    /// `None` when the platform gave no counter to judge.
+    fn cycle_verdict(&self) -> Option<(String, bool)> {
+        let first = *self.cycle_closed.first()?;
+        let last = *self.cycle_closed.last()?;
+        let growth = last as f64 - first as f64;
+        let pct = if first == 0 {
+            0.0
+        } else {
+            growth * 100.0 / first as f64
+        };
+        let pass = self.cycle_closed.len() == CYCLE_ROUNDS && pct <= CYCLE_GROWTH_ALLOWANCE_PCT;
+        let sign = if growth < 0.0 { "-" } else { "+" };
+        let line = format!(
+            "cycle verdict: {} after {} rounds: growth {}{} ({pct:+.1}%) against the {}% allowance \
+             over the first round's closed idle {} (last round's closed idle {})",
+            if pass { "PASS" } else { "FAIL" },
+            self.cycle_closed.len(),
+            sign,
+            human_bytes(growth.abs() as u64),
+            CYCLE_GROWTH_ALLOWANCE_PCT,
+            human_bytes(first),
+            human_bytes(last),
+        );
+        Some((line, pass))
     }
 
     pub fn after_frame(&mut self, _app: &mut VerilumeApp, _ctx: &egui::Context, ms: f32) {
@@ -384,7 +566,9 @@ impl BenchUi {
     }
 
     fn write_report(&mut self, app: &VerilumeApp) {
-        let d = app.docs.get(app.active);
+        // The cycles scenario ends with every document closed; the untitled tab that remains is
+        // not the fixture the report describes.
+        let d = app.docs.get(app.active).filter(|d| d.path.is_some());
         let mut s = String::new();
         let _ = writeln!(s, "Verilume GUI benchmark");
         let _ = writeln!(s, "file: {}", self.file.display());
@@ -398,6 +582,9 @@ impl BenchUi {
                 d.buf.codec.enc.name()
             );
             let (lines, exact) = d.buf.line_count();
+            let _ = writeln!(s, "lines: {}{}", if exact { "" } else { "~" }, lines);
+        } else if let (Some(size), Some((lines, exact))) = (self.cycle_size, self.cycle_lines) {
+            let _ = writeln!(s, "size: {} ({} bytes)", human_bytes(size), size);
             let _ = writeln!(s, "lines: {}{}", if exact { "" } else { "~" }, lines);
         }
         if let Some(f) = app.first_frame {
@@ -477,7 +664,20 @@ impl BenchUi {
             if let Some(m) = self.idle_mem {
                 mm.push(("idle_bytes".into(), m as f64));
             }
-            let size = d.map(|d| d.buf.len()).unwrap_or(0);
+            if let (Some(&first), Some(&last)) =
+                (self.cycle_closed.first(), self.cycle_closed.last())
+            {
+                mm.push(("cycle_rounds".into(), self.cycle_closed.len() as f64));
+                mm.push(("cycle_first_idle_bytes".into(), first as f64));
+                mm.push(("cycle_last_idle_bytes".into(), last as f64));
+                let pct = if first == 0 {
+                    0.0
+                } else {
+                    (last as f64 - first as f64) * 100.0 / first as f64
+                };
+                mm.push(("cycle_growth_pct".into(), pct));
+            }
+            let size = d.map(|d| d.buf.len()).or(self.cycle_size).unwrap_or(0);
             let text =
                 verilume::bench_report::run_json(&mm, &self.file.display().to_string(), size);
             let _ = std::fs::write(out, text);
@@ -555,4 +755,71 @@ pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> std::io
     chunk(b"IDAT", &z);
     chunk(b"IEND", &[]);
     std::fs::write(path, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_closed(closed: &[u64]) -> BenchUi {
+        let mut b = BenchUi::new(PathBuf::from("f"), PathBuf::from("r"));
+        b.cycle_closed = closed.to_vec();
+        b
+    }
+
+    #[test]
+    fn a_cycle_that_returns_to_its_first_footprint_passes() {
+        let mut closed = vec![100 * 1024 * 1024u64; CYCLE_ROUNDS];
+        *closed.last_mut().unwrap() = 105 * 1024 * 1024;
+        let (line, pass) = with_closed(&closed).cycle_verdict().expect("a verdict");
+        assert!(pass, "{line}");
+        assert!(line.starts_with("cycle verdict: PASS"), "{line}");
+        assert!(line.contains("+5.0%"), "{line}");
+    }
+
+    #[test]
+    fn a_footprint_that_grows_past_the_allowance_fails() {
+        let mib = 1024 * 1024u64;
+        let mut closed = vec![100 * mib; CYCLE_ROUNDS];
+        let over = 100 * mib + (CYCLE_GROWTH_ALLOWANCE_PCT as u64 + 1) * mib;
+        *closed.last_mut().unwrap() = over;
+        let (line, pass) = with_closed(&closed).cycle_verdict().expect("a verdict");
+        assert!(!pass, "{line}");
+        assert!(line.starts_with("cycle verdict: FAIL"), "{line}");
+        // The boundary itself is inside the allowance.
+        *closed.last_mut().unwrap() = 100 * mib + CYCLE_GROWTH_ALLOWANCE_PCT as u64 * mib;
+        let (line, pass) = with_closed(&closed).cycle_verdict().expect("a verdict");
+        assert!(pass, "{line}");
+    }
+
+    #[test]
+    fn an_incomplete_or_unmeasured_cycle_never_passes() {
+        let short = vec![100 * 1024 * 1024u64; CYCLE_ROUNDS - 1];
+        let (line, pass) = with_closed(&short).cycle_verdict().expect("a verdict");
+        assert!(!pass, "{line}");
+        assert!(line.starts_with("cycle verdict: FAIL"), "{line}");
+        assert!(
+            with_closed(&[]).cycle_verdict().is_none(),
+            "no counter means no verdict, not a passing one"
+        );
+    }
+
+    #[test]
+    fn the_cycle_rules_name_the_committed_rounds_and_allowance() {
+        let rules: serde_json::Value =
+            serde_json::from_str(include_str!("../bench/gate/thresholds.json"))
+                .expect("the budget file is json");
+        assert_eq!(
+            rules["cycle_rounds"]["min"].as_u64(),
+            Some(CYCLE_ROUNDS as u64)
+        );
+        assert_eq!(
+            rules["cycle_rounds"]["max"].as_u64(),
+            Some(CYCLE_ROUNDS as u64)
+        );
+        assert_eq!(
+            rules["cycle_growth_pct"]["max"].as_f64(),
+            Some(CYCLE_GROWTH_ALLOWANCE_PCT)
+        );
+    }
 }
