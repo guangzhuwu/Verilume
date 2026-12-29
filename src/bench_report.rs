@@ -181,57 +181,71 @@ pub fn check(baseline: &Value, current: &Value, rules: &Value) -> Vec<String> {
             out.push(format!("{name} is no longer reported (was {})", num(*was)));
             continue;
         };
-        let mut judged = false;
-        if let Some(max) = rule.get("max").and_then(|x| x.as_f64()) {
-            judged = true;
-            if *now > max {
-                out.push(format!("{name}: {} over the {} limit", num(*now), num(max)));
-            }
-        }
-        if let Some(min) = rule.get("min").and_then(|x| x.as_f64()) {
-            judged = true;
-            if *now < min {
-                out.push(format!(
-                    "{name}: {} under the {} floor",
-                    num(*now),
-                    num(min)
-                ));
-            }
-        }
-        if let Some(ratio) = rule.get("ratio").and_then(|x| x.as_f64()) {
-            judged = true;
-            let worse = match rule.get("kind").and_then(|k| k.as_str()) {
-                Some("throughput") => *now < was * ratio,
-                Some("latency") | Some("memory") => *now > was * ratio,
-                _ => {
-                    out.push(format!(
-                        "{name}: the budget calls it {:?}",
-                        rule.get("kind")
-                    ));
-                    false
-                }
-            };
-            if worse {
-                let word = if ratio < 1.0 { "below" } else { "over" };
-                out.push(format!(
-                    "{name}: {} -> {} ({word} the {}x budget)",
-                    num(*was),
-                    num(*now),
-                    num(ratio)
-                ));
-            }
-        }
-        if !judged {
-            out.push(format!("{name}: the budget for it names no rule"));
-        }
+        judge(name, Some(*was), *now, rule, &mut out);
     }
     for name in cur.keys().filter(|n| !map.contains_key(*n)) {
         out.push(format!(
             "no budget for {name}: add a rule to the thresholds file"
         ));
     }
+    // An absolute limit is the product's promise and needs no history behind it: a metric the
+    // baseline has never named is still held to its ceiling or floor the first time a build reports
+    // it. A ratio without a baseline has nothing to move against, so it passes once and waits.
+    for (name, now) in &cur {
+        if base.contains_key(name) {
+            continue;
+        }
+        let Some(rule) = map.get(name) else { continue };
+        if rule.get("max").is_some() || rule.get("min").is_some() {
+            judge(name, None, *now, rule, &mut out);
+        }
+    }
     out.sort();
     out
+}
+
+/// One metric judged by its rule: the absolute limits hold for any run, the ratio only when a
+/// baseline names the metric. Pushes what failed into `out`; nothing means it holds.
+fn judge(name: &str, was: Option<f64>, now: f64, rule: &Value, out: &mut Vec<String>) {
+    let mut judged = false;
+    if let Some(max) = rule.get("max").and_then(|x| x.as_f64()) {
+        judged = true;
+        if now > max {
+            out.push(format!("{name}: {} over the {} limit", num(now), num(max)));
+        }
+    }
+    if let Some(min) = rule.get("min").and_then(|x| x.as_f64()) {
+        judged = true;
+        if now < min {
+            out.push(format!("{name}: {} under the {} floor", num(now), num(min)));
+        }
+    }
+    if let (Some(was), Some(ratio)) = (was, rule.get("ratio").and_then(|x| x.as_f64())) {
+        judged = true;
+        let worse = match rule.get("kind").and_then(|k| k.as_str()) {
+            Some("throughput") => now < was * ratio,
+            Some("latency") | Some("memory") => now > was * ratio,
+            _ => {
+                out.push(format!(
+                    "{name}: the budget calls it {:?}",
+                    rule.get("kind")
+                ));
+                false
+            }
+        };
+        if worse {
+            let word = if ratio < 1.0 { "below" } else { "over" };
+            out.push(format!(
+                "{name}: {} -> {} ({word} the {}x budget)",
+                num(was),
+                num(now),
+                num(ratio)
+            ));
+        }
+    }
+    if !judged {
+        out.push(format!("{name}: the budget for it names no rule"));
+    }
 }
 
 #[cfg(test)]
@@ -490,6 +504,30 @@ mod tests {
             "first_paint_ms": { "kind": "latency", "ratio": 1.35 },
             "copy_mb_s": { "kind": "throughput", "ratio": 0.75 },
         });
+        assert_eq!(check(&base, &cur, &rules), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_absolute_limit_holds_a_metric_the_baseline_never_saw() {
+        // The light artifact's ceiling needs no history: a build without the optional stack reports
+        // its own key, and the absolute limit judges it the first time.
+        let base = metrics(&[("binary_bytes", 41_000_000.0)]);
+        let rules = json!({
+            "binary_bytes": { "kind": "memory", "ratio": 1.05, "max": 45_000_000 },
+            "light_binary_bytes": { "max": 33_000_000 },
+        });
+        let cur = metrics(&[
+            ("binary_bytes", 30_000_000.0),
+            ("light_binary_bytes", 34_000_000.0),
+        ]);
+        let out = check(&base, &cur, &rules);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].contains("light_binary_bytes"), "{out:?}");
+        assert!(out[0].contains("33000000"), "{out:?}");
+        let cur = metrics(&[
+            ("binary_bytes", 30_000_000.0),
+            ("light_binary_bytes", 31_000_000.0),
+        ]);
         assert_eq!(check(&base, &cur, &rules), Vec::<String>::new());
     }
 

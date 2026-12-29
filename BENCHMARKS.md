@@ -28,10 +28,15 @@ says which budgets the committed baselines hold, and
 
 ## What the committed gate holds (0.27.0, macOS arm64)
 
-Every row is a key in the baseline document, so this table can be checked with one command:
-`verilume-bench --diff bench/gate/baseline-desktop-macos-arm64.json YOUR_RUN.json`. The file was in
-the OS cache and the index cache was warm, which is the state the budgets were written for; the same
-file read after a 10 GB write pushed it out of the cache indexes at 3,979 MB/s instead of 48,964.
+Every row is a key in one of the two committed baseline documents, so these tables can be checked
+with one command each:
+`verilume-bench --diff bench/gate/baseline-desktop-macos-arm64.json YOUR_RUN.json` for the core
+table and `--gate bench/gate/baseline-gui-desktop-macos-arm64.json ...` for the window and footprint
+table. The file was in the OS cache and the index cache was warm, which is the state the budgets
+were written for; the same file read after a 10 GB write pushed it out of the cache indexes at
+3,979 MB/s instead of 48,964.
+
+Core (`verilume-bench`, median of 4, `bench/gate/baseline-desktop-macos-arm64.json`):
 
 | What | Key | Median of 4 |
 |---|---|---|
@@ -50,9 +55,34 @@ file read after a 10 GB write pushed it out of the cache indexes at 3,979 MB/s i
 | Private memory: opened / indexed / idle | `memory_open_bytes`, `memory_indexed_bytes`, `idle_bytes` | 2.92 MB / 70.2 MB / 269 MB |
 | Replace peak private memory | `replace_peak_bytes` | 277 MB |
 
+Window and footprint (`verilume --bench-ui`, median of 3,
+`bench/gate/baseline-gui-desktop-macos-arm64.json`, recorded 30 December 2026, Verilume 0.27.0,
+Apple M5 10 cores 16 GB, Darwin 27.2.0, `testdata/random-lines-1g.txt` 1,073,741,834 bytes,
+1-minute load 5.98–6.49; run directory `bench/2026-12-30-desktop-macos-arm64-gui/`):
+
+| What | Key | Median of 3 |
+|---|---|---|
+| Window created | `startup_window_created_ms` | 107.0 ms |
+| Fonts applied / cost | `startup_fonts_applied_ms` / `startup_fonts_applied_cost_ms` | 107.4 ms / 0.455 ms |
+| Launch targets dispatched / cost | `startup_targets_dispatched_ms` / `startup_targets_dispatched_cost_ms` | 107.5 ms / 0.016 ms |
+| First frame / cost | `startup_first_frame_ms` / `startup_first_frame_cost_ms` | 117.2 ms / 7.11 ms |
+| First paint / cost | `startup_first_paint_ms` / `startup_first_paint_cost_ms` | 152.9 ms / 33.9 ms |
+| Open → first screen of text | `first_paint_ms` | 35.1 ms |
+| Read + encoding detect (worker) | `open_worker_ms` | 1.22 ms |
+| Background line index (window run) | `index_s`, `index_memory_bytes` | 0.028 s, 133 KB |
+| Page-down frames after indexing | `scroll_idle_avg_ms` / `scroll_idle_p99_ms` / `scroll_idle_max_ms` | 1.25 ms / 2.65 ms / 2.86 ms |
+| Go to line after indexing | `goto_after_avg_ms` / `goto_after_p99_ms` / `goto_after_max_ms` | 1.17 ms / 1.62 ms / 1.62 ms |
+| Private memory, window open and indexed | `idle_bytes` | 196 MB (196,330,648 bytes) |
+| Shipped binary | `binary_bytes` | 41,238,544 bytes |
+
+The three window repeats reported the same 21 keys, and `verilume-bench --gate` judged their median
+within budget (exit 0). A first recording attempt that day exited 2 because one repeat reported 27
+keys while the other two reported 21: the index job finished mid-scenario in that repeat and added
+the six busy-only `goto_before_*` and `scroll_indexing_*` keys. The success is the retry.
+
 The budgets around these numbers are ratios, not absolutes — a 1.35× allowance on a latency, a 0.75×
 floor on a throughput — because the machine's own variance between two quiet runs is larger than
-most code changes. `bench/gate/README.md` records which of the 39 rules can fire and which cannot
+most code changes. `bench/gate/README.md` records which of the 49 rules can fire and which cannot
 yet.
 
 ## Summary of the 2026-11-24 Windows run
@@ -264,8 +294,9 @@ scripts\bench.ps1            # Windows: core and GUI, 3 runs, reports in target\
 scripts/bench.sh             # Linux/macOS: core only
 ```
 
-The GUI benchmark opens a window and takes the keyboard focus for about five minutes: leave the
-PC alone while it runs. One GUI run by hand:
+The GUI benchmark opens a real window so it can paint at the rate a person's does, but places it
+off screen under the `Prohibited` activation policy with its windows veiled and not clickable, so
+it takes no focus and leaves the desktop alone. Leave the machine otherwise idle while it runs. One GUI run by hand:
 
 ```
 target/release/verilume --bench-ui testdata/random-lines-10g.txt --report report.txt
@@ -303,9 +334,11 @@ that did not change.
 
 Three things break the gate, not only slowness: a metric that moves past its budget, a metric the
 baseline reports and a run stops reporting, and a metric a run reports that has no budget at all. A
-limit cannot be dodged by disappearing, nor by adding a cost nobody budgeted. A new metric
-with a rule passes once, because there is nothing to compare it with yet, and the next committed
-baseline judges it; a new metric without one fails on the run that introduced it.
+limit cannot be dodged by disappearing, nor by adding a cost nobody budgeted. A new ratio-only
+metric with a rule passes once, because there is nothing to compare it with yet, and the next
+committed baseline judges it; the same metric with an absolute max or min is judged the first time
+a run reports it, baseline or not; a new metric without any rule fails on the run that introduced
+it.
 
 Nothing is judged across machines: a run document stamps the platform it was measured on, and
 `--gate` and `--merge` refuse numbers that name different machines rather than averaging them. A
@@ -328,6 +361,10 @@ files are named the same way and judged by the same budget file: the ratios are 
 history, and the `max` and `min` entries are the ceilings the product promises however fast the box
 is. `baseline-desktop-macos-arm64.json` is the median of four runs of `random-lines-1g.txt` on an
 Apple M5 with 16 GB of RAM, file in the OS cache, Verilume 0.27.0, 24 December 2026.
+`baseline-gui-desktop-macos-arm64.json` is the median of three window runs of the same file on the
+same machine on 30 December 2026 (1-minute load 5.98–6.49), recorded by
+`bench/run.sh --suite gui --runs 3 --record` and filed in
+`bench/2026-12-30-desktop-macos-arm64-gui/`.
 
 | Kind | What fails it | Metrics |
 |---|---|---|
@@ -335,8 +372,8 @@ Apple M5 with 16 GB of RAM, file in the OS cache, Verilume 0.27.0, 24 December 2
 | latency, looser | above 1.5× | every `*_p99_ms`, plus `goto_before_avg_ms`, `goto_after_avg_ms` and the two launch frame costs `startup_first_frame_cost_ms`, `startup_first_paint_cost_ms` |
 | latency, loosest | above 2.0× | every `*_max_ms`: one scheduling hiccup must not fail a job |
 | throughput | below 0.75× the baseline | `index_mb_s`, `literal1_mb_s`, `literal1_icase_mb_s`, `regex1_mb_s`, `regex2_mb_s`, `replace_mb_s` |
-| memory | above 1.25×, or 1.5× | `index_*_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `replace_peak_bytes`, `idle_bytes`; 1.5× for `memory_open_bytes` and `replace_memory_before_bytes` |
-| absolute | past the `max`, however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, and the two setup costs `startup_fonts_applied_cost_ms` ≤ 250 and `startup_targets_dispatched_cost_ms` ≤ 150 |
+| memory | above 1.25×, or 1.5× | `index_*_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `replace_peak_bytes`, `idle_bytes`; 1.5× for `memory_open_bytes` and `replace_memory_before_bytes`; 1.05× for `binary_bytes` |
+| absolute | past the `max` (or `min`), however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, the four setup costs `startup_fonts_applied_cost_ms` ≤ 250, `startup_targets_dispatched_cost_ms` ≤ 150, `startup_first_frame_cost_ms` ≤ 1500, `startup_first_paint_cost_ms` ≤ 2000, the binaries `binary_bytes` ≤ 45,000,000 and `light_binary_bytes` ≤ 34,000,000, and the cycle footprint `cycle_growth_pct` ≤ 10 with `cycle_rounds` = 6 |
 | exact | not the fixture's number | `index_lines` = 9,069,553 and `replace_bytes_out` = 1,075,960,991: the seed is fixed, so a run that disagrees mis-indexed or mis-wrote |
 
 ### Where it runs
@@ -361,13 +398,15 @@ without one, and `verilume-bench --gate` refuses a baseline that was never stamp
 or a file. A budget nobody can read is not a budget.
 
 No workflow writes a baseline: `bench/run.sh --record` on a machine the operator is sitting at is
-the only path, because a runner's neighbours move a latency more than a commit does. The classes
-gated today are `desktop-macos-arm64` and nothing else — no CI class has a committed baseline and
-no class has a window baseline, so `startup_first_frame_ms`, `first_paint_ms` and the `scroll_*`
-budgets are judged only where someone records or gates them by hand. And no push to `main` has yet
-started the `build` workflow on this repository — its runs so far are manual dispatches — so until
-that changes a regression is stopped by the local script and by the weekly and tag runs, not by a
-pull request.
+the only path, because a runner's neighbours move a latency more than a commit does. The class
+gated today is `desktop-macos-arm64`, and it has both halves committed: the core baseline
+(`baseline-desktop-macos-arm64.json`) and the 21-key window and footprint baseline
+(`baseline-gui-desktop-macos-arm64.json`). No CI class has a committed baseline, no other class has
+a window baseline, and `bench.yml` and `build.yml` still run the core suite only, so the window
+half is judged where someone runs the window suite by hand. And no push to `main` has yet started
+the `build` workflow on this repository — its runs so far are manual dispatches — so until that
+changes a regression is stopped by the local script and by the weekly and tag runs, not by a pull
+request.
 
 One failure deserves a re-run instead of a wider budget: a `*_max_ms` on a desktop. Four quiet runs
 of the judged set put `goto_after_max_ms` at 0.287–0.423 ms, and the same set run while a build was
@@ -384,23 +423,41 @@ the warm-up write the run's own state folder and the measured repeats return to 
 run document records which of the three launches it measured, and `--no-state` with `--with-state` is
 refused as a contradiction.
 
-One run each on the Apple M5 desktop over the 1 GB fixture, during wave 2 of `startup-footprint`:
+The committed comparison is three repeats of each launch on 30 December 2026, Apple M5 (10 cores,
+16 GB), Darwin 27.2.0, Verilume 0.27.0, `testdata/random-lines-1g.txt` (1,073,741,834 bytes):
+the fresh launch is `bench/gate/baseline-gui-desktop-macos-arm64.json` (filed in
+`bench/2026-12-30-desktop-macos-arm64-gui/`, 1-minute load 5.98–6.49), and the returning launch is
+the median in `bench/2026-12-30-desktop-macos-arm64-gui-with-state/median-gui.json`, recorded with
+`--with-state` (`state: isolated-home+settings`, 1-minute load 6.90–9.84) against a local baseline
+path rather than a second committed baseline.
 
-| profile | settings read (ms) | the block to fonts applied (ms) |
-| --- | --- | --- |
-| empty state folder (a fresh 2,339-byte file) | 2.0 | 3.4 |
-| this machine's file (3,576 bytes, 50 saved keys, 14 recent paths) | 6.9 | 8.9 |
-| planted heavy file (122 KB: 600 log formats, 1,500 marks, 200 macros, 1,000 key bindings) | 7.8 | 358 |
-| the same heavy file without the 600 `log_format=` lines | 0.7 | 16.7 |
+| stage | fresh launch (ms) | returning launch with saved settings (ms) |
+|---|---|---|
+| window created | 107.0 | 108.3 |
+| settings read | not read | 108.7 (cost 0.44) |
+| fonts applied | 107.4 (cost 0.455) | 109.3 (cost 0.633) |
+| launch targets dispatched | 107.5 (cost 0.016) | 109.3 (cost 0.005) |
+| first frame | 117.2 (cost 7.11) | 121.7 (cost 12.31) |
+| first paint | 152.9 (cost 33.9) | 121.8 (cost 0.139) |
+| open → first screen of text (`first_paint_ms`) | 35.1 | 5.8 |
+| idle private memory | 196.3 MB | 201.7 MB |
 
-The read is milliseconds; the block was not. Some 341 ms of the heavy profile went to compiling
-regexes before a pixel appeared, and dropping the marks, macros or key bindings instead of the
-formats changed the block by less than the run-to-run noise — which is why the format registry is
-lazy now rather than the settings read being split across threads. A first launch against a repeat
-launch was 1,337 ms to the window existing against 292 ms, all of it the platform bringing in the
-binary and the file rather than anything the application's own setup does. What this section does not
-have is the committed version of the table: three repeats on a quiet machine, which the gate records
-as `baseline-gui-desktop-macos-arm64.json`, is still owed.
+The returning launch restores the saved session, including the fixture tab the warm-up left open,
+so its first frame already paints the document: `first_paint_ms` falls from 35.1 ms to 5.8 ms and
+the separate first-paint stage has almost nothing left to do (0.14 ms later), while the frame itself
+costs more (12.31 ms against 7.11 ms). `startup_settings_loaded_ms` and
+`startup_settings_loaded_cost_ms` are reported only by this launch and are deliberately ungated: no
+rule names them in `bench/gate/thresholds.json`, and gating a `--with-state` run against the
+committed fresh baseline fails with `no budget for startup_settings_loaded_ms: add a rule to the
+thresholds file`. The committed gate baseline therefore stays on the fresh launch, which the gate
+can repeat without settings.
+
+Earlier single observations of the settings path (29 December 2026, before lazy log formats) showed
+what the split was for: a planted 122 KB settings file with 600 `log_format=` lines cost 7.8 ms to
+read and 358 ms to apply, while the same file without those lines cost 0.7 ms and 16.7 ms. The read
+was never the problem; compiling the format registry before the first frame was, and it is lazy by
+default now. The earlier first-launch figure — 1,337 ms to the window existing against 292 ms for a
+repeat — was the platform bringing the binary and fixture in, not the settings read.
 
 ### Re-baselining
 

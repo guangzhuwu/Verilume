@@ -71,6 +71,36 @@ may push to `verilume-bin`. To set that up:
 3. `gh secret set AUR_SSH_PRIVATE_KEY < aur` and `gh variable set AUR_PUBLISH --body true`, then
    run the `aur` workflow by hand once.
 
+## Building without Parquet and Arrow
+
+The Parquet and Arrow stack is the optional `parquet` Cargo feature (in the default features). A
+build without it is a light artifact for machines that never open those tables:
+
+```
+cargo build --release --no-default-features --bins
+```
+
+Measured 2026-12-30 on the Apple M5 desktop (macOS arm64, Verilume 0.27.0, release profile):
+
+| binary | default build | `--no-default-features` |
+| --- | --- | --- |
+| `verilume` | 41,241,296 bytes | 32,448,384 bytes |
+| `verilume-cli` | 19,110,896 bytes | 10,267,232 bytes |
+| `verilume-bench` | 3,199,872 bytes | 3,199,504 bytes |
+
+What is lost: Parquet and Arrow files open nowhere — no table tab or File → Parquet / Arrow file
+info… window in the GUI, and `verilume-cli parquet FILE` exits 2 with "This Verilume was built
+without Parquet and Arrow support (the parquet Cargo feature)." The four Parquet/Arrow self-test
+steps skip with "built without the parquet feature"; the rest of the self-test passed (492 passed,
+0 failed, 53 skipped, the other 49 skips being screenshot and platform steps). Every other format
+and feature (text, JSON Lines, CSV, SQLite, search, replace, repair, ledger) stays.
+
+The light artifact has a budget in `bench/gate/thresholds.json`: `light_binary_bytes` has an
+absolute `max` of 34,000,000 (about 1.05× the measured `verilume` size). A window run of a light
+build reports `light_binary_bytes` beside `binary_bytes`; an absolute cap is judged even when the
+baseline never named the key, so the ceiling holds the first time a light build is gated. A default
+build never reports `light_binary_bytes`, so the committed GUI baseline does not carry it.
+
 ## VS Code extension
 
 `vscode/` is the extension "Open in Verilume": Open in Verilume in the Explorer, on a tab and in the

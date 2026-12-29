@@ -1,0 +1,31 @@
+{
+  "file": "testdata/random-lines-1g.txt",
+  "metrics": {
+    "binary_bytes": 41238544.0,
+    "first_paint_ms": 5.8634580000000005,
+    "goto_after_avg_ms": 2.115858205159505,
+    "goto_after_max_ms": 2.8124170303344727,
+    "goto_after_p99_ms": 2.8124170303344727,
+    "idle_bytes": 201393280.0,
+    "index_memory_bytes": 131088.0,
+    "index_s": 0.0,
+    "open_worker_ms": 0.8100419999999999,
+    "scroll_idle_avg_ms": 2.0695528157552086,
+    "scroll_idle_max_ms": 4.086542129516602,
+    "scroll_idle_p99_ms": 3.065958023071289,
+    "startup_first_frame_cost_ms": 12.313541,
+    "startup_first_frame_ms": 121.659041,
+    "startup_first_paint_cost_ms": 0.152292,
+    "startup_first_paint_ms": 121.81133299999999,
+    "startup_fonts_applied_cost_ms": 0.596167,
+    "startup_fonts_applied_ms": 109.34025,
+    "startup_settings_loaded_cost_ms": 0.442083,
+    "startup_settings_loaded_ms": 108.744083,
+    "startup_targets_dispatched_cost_ms": 0.0052499999999999995,
+    "startup_targets_dispatched_ms": 109.3455,
+    "startup_window_created_ms": 108.30199999999999
+  },
+  "platform": "macos-aarch64",
+  "size": 1073741834,
+  "version": "0.27.0"
+}

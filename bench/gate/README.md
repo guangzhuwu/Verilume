@@ -12,7 +12,7 @@ what is not yet gated.
 
 | File | What it holds |
 |---|---|
-| `thresholds.json` | 52 entries: 5 `_`-prefixed notes and 47 rules, one per metric |
+| `thresholds.json` | 54 entries: 5 `_`-prefixed notes and 49 rules, one per metric |
 | `baseline-<class>.json` | the median run of the core suite on one machine class |
 | `baseline-gui-<class>.json` | the median run of the window suite on that class |
 
@@ -45,27 +45,29 @@ argument, with the usage line on standard error rather than a panic.
 
 ## Which budgets can actually fire today
 
-Of the 47 rules, 43 are reachable by a suite run: 24 through the core baseline, 15 more through the
+Of the 49 rules, 45 are reachable by a suite run: 24 through the core baseline, 16 more through the
 window baseline (`first_paint_ms`, `startup_first_frame_ms`, `open_worker_ms`, `goto_after_p99_ms`,
-`scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`, and the launch family — the four
-distances `startup_window_created_ms`, `startup_fonts_applied_ms`, `startup_targets_dispatched_ms`,
-`startup_first_paint_ms` and the four costs `startup_fonts_applied_cost_ms`,
+`scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`, `binary_bytes`, and the launch
+family — the four distances `startup_window_created_ms`, `startup_fonts_applied_ms`,
+`startup_targets_dispatched_ms`, `startup_first_paint_ms`, the four costs `startup_fonts_applied_cost_ms`,
 `startup_targets_dispatched_cost_ms`, `startup_first_frame_cost_ms`,
-`startup_first_paint_cost_ms`), and the four `cycle_*` rules through the cycles scenario.
-`cycle_rounds` and `cycle_growth_pct` are judged inside that scenario itself, which exits 1 on a
-growth breach with no baseline needed; `cycle_first_idle_bytes` and `cycle_last_idle_bytes` are
+`startup_first_paint_cost_ms`), one (`light_binary_bytes`) through a light build's window run — its
+absolute `max` is judged even without a baseline — and the four `cycle_*` rules through the cycles
+scenario. `cycle_rounds` and `cycle_growth_pct` are judged inside that scenario itself, which exits 1
+on a growth breach with no baseline needed; `cycle_first_idle_bytes` and `cycle_last_idle_bytes` are
 judged only against a cycles baseline recorded with `--base-gui FILE`, which no class has yet.
 Four are not, and the reason is a property of the window suite rather than of the budget file:
 
 - `goto_before_p99_ms` and the three `scroll_indexing_*` keys measure frames taken while the index
   job is still running. On a machine that indexes a cached 1 GB file in a few tens of milliseconds,
   the job is finished before the scenario reaches those steps, so the run simply does not report
-  them. Three repeats of one recording on an Apple M5 reported 12, 15 and 12 of the 26 keys the
-  window suite can emit — the universe was 18 until the launch family added four distances and
-  four costs. The sets differ in exactly these keys plus `goto_before_avg_ms` and
-  `goto_before_max_ms`, and those two are still judged because the core baseline names them. A
-  run on a machine busy enough to still be indexing reported all 26, so the four are unreachable
-  on a quiet one rather than unknowable.
+  them. The window suite can emit 27 keys on a default build (21 on a quiet machine, plus six
+  busy-only `goto_before_*` and `scroll_indexing_*` keys; `light_binary_bytes` adds a 28th only on a
+  light build). The first attempt at recording the committed baseline reported 21, 21 and 27 keys
+  on its three repeats: the sets differ in exactly those six busy-only keys. `goto_before_avg_ms`
+  and `goto_before_max_ms` are still judged because the core baseline names them. A run on a
+  machine busy enough to still be indexing reported all 27, so the four are unreachable on a quiet
+  one rather than unknowable.
 - Therefore those four have no entry in a baseline a quiet machine can produce, and nothing judges
   them. They are kept in `thresholds.json` because a loaded or slower class does report them.
 
@@ -93,10 +95,11 @@ measurement and a recorded baseline stays on the run the gate can repeat without
 This is also why `bench/run.sh --record` refuses a window baseline whose repeats did not agree on
 their own metric set: the median would then promise a number this machine only produces while it is
 busy, and the next quiet run would fail with "no longer reported". The check is `same_keyset`, and
-it was proven to answer both ways on the documents above rather than assumed: the three repeats that
-all reported 12 keys pass it, the 12/15/12 set fails it, and the core repeats pass. Writing it the
-first time used `tr -d ''` instead of `tr -d ' '`, which made the comparison always unequal and the
-refusal always fire; the both-ways test is what caught it, so both halves belong in this file.
+it was proven to answer both ways on the documents from the committed recording rather than
+assumed: the three repeats that all reported 21 keys pass it, the 21/21/27 set of the first attempt
+fails it (exit 2), and the core repeats pass. Writing it the first time used `tr -d ''` instead of
+`tr -d ' '`, which made the comparison always unequal and the refusal always fire; the both-ways
+test is what caught it, so both halves belong in this file.
 
 ## The run that is recorded here
 
@@ -118,6 +121,20 @@ work on the same machine. A breach measured while the machine is busy is a reaso
 which is why `bench/run.sh` refuses a loaded machine by default (`--force` runs it anyway and
 records `load_at_start` and `load_at_end` in `machine.json` so the record says what it was measured
 under).
+
+On 2026-12-30 the same desktop recorded the window baseline. The first
+`sh bench/run.sh --suite gui --runs 3 --record` exited 2 because the three repeats reported 21, 21
+and 27 keys — the index job finished mid-scenario in the third — and the refusal printed `a
+baseline must be a stable promise: record it on a quieter machine` while leaving the documents in
+the out directory. The retry exited 0 with all three repeats at the same 21 keys, 1-minute load
+5.98–6.49 on 10 cores (accepted without `--force`; the runner's ceiling is the core count), and
+`verilume-bench --gate` judged the median `within budget (1 runs, median judged)`. The run
+directory is committed as `bench/2026-12-30-desktop-macos-arm64-gui/`; it carries the three repeats,
+their median and `machine.json` (`load_at_start`, `load_at_end`, `state: isolated-home`, `forced:
+false`). A `--with-state` recording the same day produced 23 keys in all three repeats, exit 0,
+load 6.90–9.84; `bench/2026-12-30-desktop-macos-arm64-gui-with-state/` is committed as the
+returning-launch evidence, while its baseline target stayed local because the two settings keys
+have no rule.
 
 ## Re-baselining
 
@@ -322,38 +339,52 @@ Linux arm changed to prefer `home` over `xdg_config`, all three of
 
 ## Proving the window half judges
 
-No window baseline has ever blocked a commit, so the claim was tested on documents instead of
-asserted: a real median window run (12 keys, `macos-aarch64`) used as the baseline, and two
-throwaway copies of it.
+The committed window baseline (`bench/gate/baseline-gui-desktop-macos-arm64.json`, 21 keys,
+`macos-aarch64`, median of the three repeats in `bench/2026-12-30-desktop-macos-arm64-gui/`) was
+judged against copies of a real run document rather than asserted. Every one of its 21 keys was
+breached in turn (exit 1, named on its own line, tenfold or past its cap), and a removed key, a
+light binary on both sides of its ceiling, an unknown key and an ungated settings key were tried
+too.
 
 ```
-first_paint_ms: 57.165 -> 171.495 (over the 1.35x budget)          the copy widened 3×, exit 1
-scroll_idle_p99_ms is no longer reported (was 3.577)               the copy missing one key, exit 1
+binary_bytes: 41238544 -> 412385440 (over the 1.05x budget)            exit 1
+first_paint_ms: 3000 over the 1500 limit                               exit 1
+startup_first_frame_cost_ms: 3000 over the 1500 limit                  exit 1
+startup_fonts_applied_ms: 107.446 -> 9000 (over the 1.35x budget)      exit 1 (every baseline key did)
+startup_fonts_applied_ms is no longer reported (was 107.446)           exit 1
+light_binary_bytes: 34000001 over the 34000000 limit                   exit 1
+within budget (1 runs, median judged)                                  exit 0 (light 33,000,000)
+no budget for brand_new_metric: add a rule to the thresholds file      exit 1
+no budget for startup_settings_loaded_ms: add a rule to the thresholds file   exit 1
 ```
 
-Both names are keys only the window suite reports, so no core number is judging them. Why they
-cannot live in the core file is measurable rather than a style choice: that same window document
-judged against the committed core baseline reports `22 benchmark regressions`, and the first line
-— `first_screen_ms is no longer reported (was 0.126)` — is not a regression but a key the window
-scenario never emits. Two suites, two files.
+The baseline's bytes were unchanged after the proofs (sha256 `e1875e4d7d7e9681…`), so nothing was
+judged against a baseline the proofs had moved. The two suites cannot share a file: the same
+committed window median judged against the committed core baseline reports `21 benchmark
+regressions`, starting with `first_screen_ms is no longer reported (was 0.126)` and
+`goto_before_avg_ms is no longer reported (was 0.117)` — keys the window scenario never emits — and
+the reverse reads as window keys missing from a core run. Two suites, two files.
 
 ### The launch family judges on its own
 
-The stage budgets were proven the same way and on documents made for the purpose, because no launch
-baseline is committed yet: four cases judged by `bench/gate/thresholds.json` itself, over a
-median-shaped start that spent 1718 ms of its 1904 ms bringing the window up.
+The committed baseline now names the launch stages and their costs (five distances including the
+window, four setup and frame costs), and the synthetic proof above breached every one of them by
+name. The launch lines from that proof, each on a copy of the committed median, exit 1:
 
 ```
-startup_fonts_applied_cost_ms: 300 over the 250 limit                    exit 1
-startup_first_frame_cost_ms is no longer reported (was 56)               exit 1
-startup_first_paint_cost_ms: 128 -> 200 (over the 1.5x budget)           exit 1
-within budget (1 runs, median judged)                                    exit 0
+startup_fonts_applied_cost_ms: 500 over the 250 limit                    exit 1
+startup_targets_dispatched_cost_ms: 300 over the 150 limit               exit 1
+startup_first_frame_cost_ms: 3000 over the 1500 limit                    exit 1
+startup_first_paint_cost_ms: 4000 over the 2000 limit                    exit 1
+startup_window_created_ms: 106.996 -> 8000 (over the 1.35x budget)       exit 1
+startup_first_frame_ms: 117.242 -> 12000 (over the 1.35x budget)         exit 1
+startup_first_paint_ms: 13000 over the 6500 limit                        exit 1
 ```
 
-The first case is the one a total cannot see. Three hundred milliseconds were added to the font path
-and every distance grew by the same amount, which is 17% on a launch whose first second belongs to
-the window server — inside every distance ratio the file holds. Only the cost noticed, which is the
-whole reason the family reports both numbers rather than one.
+A cost is the number a total cannot see. Earlier proof on documents made for the purpose added 300
+ms to the font path while every distance grew by the same amount — 17% on a launch whose first
+second belongs to the window server, inside every distance ratio the file holds. Only the cost
+noticed, which is why the family reports both numbers rather than one.
 
 ### The cycles scenario judges its own footprint
 
@@ -369,10 +400,14 @@ The exit code does not depend on a crash: `bench_ui::FAILED` is read in `src/mai
 `self_test::FAILED`, and `bench/run.sh` turns a `cycle verdict: FAIL` from the warm-up or from a
 measured repeat into a breach (`verdict: "breach"`, exit 1) rather than a "did not finish" error.
 
-The verdict lives in the scenario rather than only in the gate because `bench_report::check` applies
-a rule only to a metric the baseline names, and no window baseline is committed yet; the scenario's
-own assertion is what fails a growing run today, and the four `cycle_*` rules in `thresholds.json`
-judge a cycles baseline the day one is recorded. The constants and the file cannot drift apart: a
+The verdict lives in the scenario rather than only in the gate because a cycles run reports keys
+no ordinary window baseline names — `cycle_rounds`, `cycle_first_idle_bytes`,
+`cycle_last_idle_bytes` and `cycle_growth_pct` — and no cycles baseline is committed yet: the
+scenario's own assertion is what fails a growing run today. The four `cycle_*` rules in
+`thresholds.json` judge a cycles baseline the day one is recorded (`--base-gui`), and the gate's
+absolute pass means `cycle_growth_pct` (≤10) and `cycle_rounds` (=6) would also be checked by name
+on the first cycles document that is gated; `bench/run.sh` still turns the scenario's FAIL into a
+breach before the gate is reached. The constants and the file cannot drift apart: a
 unit test reads `thresholds.json` (`the_cycle_rules_name_the_committed_rounds_and_allowance`) and
 fails if `cycle_rounds` or `cycle_growth_pct` disagree with them.
 
@@ -438,12 +473,17 @@ that holds them apart; taking the first document's file instead of the agreed on
   commits: the numbers are filed as an artifact and the job says out loud that `linux-x64` is
   measured, not promised. Adding `bench/gate/baseline-linux-x64.json` flips that step into a real
   gate with no workflow change, because the job only passes `--report-only` when the file is absent.
-- No window baseline is committed for any class, so `first_paint_ms`, `startup_first_frame_ms`,
-  `open_worker_ms`, the `scroll_idle_*` budgets and the four launch stages have never blocked
-  anything. The stage rules and the clock that feeds them landed first so the day a quiet machine
-  records `baseline-gui-desktop-macos-arm64.json`, the launch is judged part by part rather than
-  only as a total. The two `cycle_*_idle_bytes` rules wait for a cycles baseline (`--base-gui`);
-  the cycle run's own growth verdict needs none and already blocks a growing run (above).
+- `desktop-macos-arm64` is the only class with a window baseline committed
+  (`bench/gate/baseline-gui-desktop-macos-arm64.json`, 21 keys, median of three repeats recorded
+  30 December 2026 and filed in `bench/2026-12-30-desktop-macos-arm64-gui/`), so `first_paint_ms`,
+  `startup_first_frame_ms`, `open_worker_ms`, the `scroll_idle_*` and `goto_after_p99_ms` budgets,
+  the launch family and `binary_bytes` are judged there. No other class has a window baseline. The
+  two settings keys are deliberately ungated: only a `--with-state` run reports them, and the gate
+  refuses them by name until a rule is written; the committed baseline stays on the fresh launch.
+  The two `cycle_*_idle_bytes` rules wait for a cycles baseline (`--base-gui`); the cycle run's own
+  growth verdict needs none and already blocks a growing run (above). `light_binary_bytes` is
+  reachable from a light build's window run through its absolute ceiling. The four keys unreachable
+  on a quiet machine are listed under "Which budgets can actually fire today".
 - `bench.yml` runs the window suite nowhere; its jobs are core-only by design (a shared runner
   has no display), so the window half is gated on a developer machine or not at all. It can now
   be dispatched against a `ref` rather than a published release, which is the difference between

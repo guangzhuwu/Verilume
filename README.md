@@ -451,6 +451,25 @@ repository, the other is a record of a pass nobody kept.
 | Replace All | 0.481 s, 2,131 MB/s |
 | Private memory, opened / indexed / idle | 2.9 MB / 70.2 MB / 269 MB |
 
+The same release has a second committed baseline for the window suite,
+`bench/gate/baseline-gui-desktop-macos-arm64.json`: the median of three repeats recorded on
+30 December 2026 on the same machine, the file in cache, 1-minute load 5.98–6.49 (raw repeats in
+`bench/2026-12-30-desktop-macos-arm64-gui/`):
+
+| Window and footprint | 1 GB file |
+| --- | --- |
+| Window created | 107.0 ms |
+| First frame / first paint | 117.2 ms / 152.9 ms |
+| Open → first screen of text | 35.1 ms |
+| Page-down frames after indexing | 1.25 ms avg, 2.86 ms worst |
+| Private memory, window open and indexed | 196 MB (196,330,648 bytes) |
+| Shipped binary | 41,238,544 bytes |
+
+A returning launch with saved settings is recorded beside it in
+`bench/2026-12-30-desktop-macos-arm64-gui-with-state/`: its saved session restores the previously
+open fixture, so the document is already in the first frame, first paint is 121.8 ms and open →
+first screen is 5.8 ms. The settings-only stage keys that run reports are deliberately ungated.
+
 [BENCHMARKS.md](BENCHMARKS.md#what-the-committed-gate-holds-0270-macos-arm64) names the key behind
 each row, the ratio each budget allows, and the one command that reproduces the verdict.
 

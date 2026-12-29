@@ -30,6 +30,8 @@
   "replace_memory_before_bytes": { "kind": "memory", "ratio": 1.5 },
   "replace_peak_bytes": { "kind": "memory", "ratio": 1.25 },
   "idle_bytes": { "kind": "memory", "ratio": 1.25 },
+  "binary_bytes": { "kind": "memory", "ratio": 1.05, "max": 45000000 },
+  "light_binary_bytes": { "max": 34000000 },
   "cycle_rounds": { "min": 6, "max": 6 },
   "cycle_first_idle_bytes": { "kind": "memory", "ratio": 1.25 },
   "cycle_last_idle_bytes": { "kind": "memory", "ratio": 1.25 },

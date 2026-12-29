@@ -360,7 +360,6 @@ const WAL_SQLITE: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite");
 const WAL_SQLITE_WAL: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite-wal");
 
 /// The tab titled `title`, once it has opened (or failed to).
-#[cfg(feature = "parquet")]
 fn tab_titled<'a>(app: &'a VerilumeApp, title: &str) -> Option<&'a Document> {
     app.docs.iter().find(|d| d.title == title)
 }

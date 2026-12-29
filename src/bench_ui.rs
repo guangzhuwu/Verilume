@@ -647,6 +647,12 @@ impl BenchUi {
             for (key, ms) in app.startup.costs() {
                 mm.push((key.to_string(), ms));
             }
+            if let Ok(len) = std::env::current_exe()
+                .and_then(|p| p.metadata())
+                .map(|m| m.len())
+            {
+                mm.extend(binary_size_metrics(len));
+            }
             if let Some(fp) = self.first_paint {
                 mm.push(("first_paint_ms".into(), fp.as_secs_f64() * 1e3));
             }
@@ -683,6 +689,16 @@ impl BenchUi {
             let _ = std::fs::write(out, text);
         }
     }
+}
+
+/// The size of the running `verilume` executable under the key the gate budgets. A build without
+/// the optional Parquet stack also reports the key the light artifact's ceiling names.
+fn binary_size_metrics(len: u64) -> Vec<(String, f64)> {
+    let mut out = vec![(String::from("binary_bytes"), len as f64)];
+    if cfg!(not(feature = "parquet")) {
+        out.push((String::from("light_binary_bytes"), len as f64));
+    }
+    out
 }
 
 fn page_down(d: &mut crate::app::document::Document) {
@@ -821,5 +837,21 @@ mod tests {
             rules["cycle_growth_pct"]["max"].as_f64(),
             Some(CYCLE_GROWTH_ALLOWANCE_PCT)
         );
+    }
+
+    #[test]
+    fn the_binary_size_is_reported_under_the_key_the_gate_budgets() {
+        let m = binary_size_metrics(41_000_000);
+        assert!(
+            m.contains(&(String::from("binary_bytes"), 41_000_000.0)),
+            "{m:?}"
+        );
+        let light = m.iter().any(|(k, _)| k == "light_binary_bytes");
+        assert_eq!(light, cfg!(not(feature = "parquet")), "{m:?}");
+        let rules: serde_json::Value =
+            serde_json::from_str(include_str!("../bench/gate/thresholds.json"))
+                .expect("the budget file is json");
+        assert!(rules["binary_bytes"]["max"].as_f64().is_some());
+        assert!(rules["light_binary_bytes"]["max"].as_f64().is_some());
     }
 }

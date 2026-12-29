@@ -1,0 +1,13 @@
+Verilume GUI benchmark
+file: testdata/random-lines-1g.txt
+size: 1.00 GB (1073741834 bytes), backing: pread, encoding: UTF-8
+lines: 9069553
+startup -> first frame: 114.2 ms
+open + detect (worker): 0.9 ms
+open request -> first screen of text: 5.7 ms
+go-to line before indexing (frame time incl. jump+layout): n/a
+page-down frames while indexing: n/a
+background index: 0.00 s (1024000009537 MB/s), index memory 128.02 KB
+go-to line after indexing (frame time): n=30 avg=1.54 ms p99=2.57 ms max=2.57 ms
+page-down frames after indexing: n=300 avg=1.65 ms p99=2.64 ms max=3.03 ms
+idle private memory: 192.39 MB
