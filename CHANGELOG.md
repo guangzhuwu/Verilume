@@ -41,7 +41,7 @@ Current release notes and downloads live in
   two-repeat record, a merge of runs from two machines, a gate against another platform's baseline
   and a `--record` aimed at a class this machine is not each failed to be refused before the guard
   existed; restored and green. `bench/gate/README.md` records the message every refusal prints, the
-  exit codes, which of the 35 budgets can fire on a machine this product ships to, what relocates
+  exit codes, which of the 39 budgets can fire on a machine this product ships to, what relocates
   user state on each OS, and how a window run stays off the desktop it was started from.
 - **The result tables say what they are evidence of**: `BENCHMARKS.md` leads with the medians the
   committed gate holds, key for key, so any row can be checked with `verilume-bench --diff` against
@@ -62,6 +62,23 @@ Current release notes and downloads live in
   only, so on Linux the answer was empty, an empty string scored as zero, and the guard meant to
   refuse a busy machine passed on the platform it was written for. An unreadable load now stops an
   unforced run, and a forced one files `null` rather than an idle zero.
+- **A slow launch names the stage that grew**: `src/startup.rs` keeps a clock over one start — from
+  the moment the process began to the window existing, the settings read, the fonts in the context,
+  the launch targets dispatched, the first frame, and the frame that first drew the document's own
+  text. The window benchmark reports every stage that run reached, under its `startup_*_ms` key, and
+  what each stage's own work took, under `startup_*_cost_ms`, and `bench/gate/thresholds.json`
+  budgets both. Most of a start is the platform bringing the window up, so a few hundred
+  milliseconds added to the application's own setup is a rounding error against a distance and all
+  of a cost: a change that hides time inside a total that still fits is caught on the stage
+  instead. A stage a launch never reaches is absent from the document rather than reported as zero,
+  because a zero passes every budget written for it. That is why the settings read, unreachable from
+  a gated run that starts without persistence, is listed as ungated in `bench/gate/README.md` with
+  its reason. Red first: the stage tests failed as `cannot find type 'Clock'` and `'Stage'` before
+  the module had an implementation, and two mutations of the cost walk turned their tests red (8 ms
+  becoming 11 ms, and a cost invented for the first stage). Against the committed thresholds file, a
+  run document with a stage dropped, a stage past its ratio and a stage past its absolute cap each
+  exited 1 naming it. The case a total cannot see — 300 ms added to the font path, every distance
+  still inside budget — failed as `startup_fonts_applied_cost_ms: 300 over the 250 limit`.
 - **Batch line repair with an undo journal**: `verilume-cli jsonl-fix` and `csv-fix` now take
   `--ledger FILE` with `--in-place` to append a portable line-fix journal entry for every changed
   file before its target is replaced. Each entry stores the target path relative to the journal,

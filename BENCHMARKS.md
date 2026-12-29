@@ -52,7 +52,7 @@ file read after a 10 GB write pushed it out of the cache indexes at 3,979 MB/s i
 
 The budgets around these numbers are ratios, not absolutes — a 1.35× allowance on a latency, a 0.75×
 floor on a throughput — because the machine's own variance between two quiet runs is larger than
-most code changes. `bench/gate/README.md` records which of the 35 rules can fire and which cannot
+most code changes. `bench/gate/README.md` records which of the 39 rules can fire and which cannot
 yet.
 
 ## Summary of the 2026-11-24 Windows run
@@ -166,6 +166,17 @@ measure it elsewhere, empty the cache before each run:
 
 ## What each number means
 
+- **Launch stages** (`--bench-ui`, keys `startup_*_ms`): each part of one start measured from the
+  moment the process began — the window existing, the settings being read, the fonts being in the
+  context, the launch targets being dispatched, the first frame, and the frame that first drew the
+  document's own text. A stage a run never reaches is absent from the document rather than reported
+  as zero, because a zero passes every budget written for it.
+- **Launch stage costs** (`--bench-ui`, keys `startup_*_cost_ms`): what each of those stages' own
+  work took, measured from the previous stage the same run reached. The distance says how long a
+  person waited to get there and the cost says where the time went, which are not the same question:
+  most of a start belongs to the platform bringing the window up, so work added to the application's
+  own setup barely moves a distance and multiplies a cost. The first stage gets no cost key, since
+  its cost is its distance, and one number under two keys is two numbers waiting to disagree.
 - **Open → first screen of text drawn** (`--bench-ui`): from the open request to the end of the
   egui frame that first paints text from the file, including the wait for that frame. See the
   note above on presenting.
@@ -266,12 +277,12 @@ Apple M5 with 16 GB of RAM, file in the OS cache, Verilume 0.27.0, 24 December 2
 
 | Kind | What fails it | Metrics |
 |---|---|---|
-| latency | above 1.35× the baseline | `open_ms`, `first_screen_ms`, `open_to_first_screen_ms`, `index_s`, `replace_s`, `open_worker_ms`, `first_paint_ms`, `startup_first_frame_ms`, the two `scroll_*_avg_ms` |
-| latency, looser | above 1.5× | every `*_p99_ms`, plus `goto_before_avg_ms` and `goto_after_avg_ms` |
+| latency | above 1.35× the baseline | `open_ms`, `first_screen_ms`, `open_to_first_screen_ms`, `index_s`, `replace_s`, `open_worker_ms`, `first_paint_ms`, `startup_first_frame_ms`, the two `scroll_*_avg_ms`, and the launch distances `startup_window_created_ms`, `startup_fonts_applied_ms`, `startup_targets_dispatched_ms`, `startup_first_paint_ms` |
+| latency, looser | above 1.5× | every `*_p99_ms`, plus `goto_before_avg_ms`, `goto_after_avg_ms` and the two launch frame costs `startup_first_frame_cost_ms`, `startup_first_paint_cost_ms` |
 | latency, loosest | above 2.0× | every `*_max_ms`: one scheduling hiccup must not fail a job |
 | throughput | below 0.75× the baseline | `index_mb_s`, `literal1_mb_s`, `literal1_icase_mb_s`, `regex1_mb_s`, `regex2_mb_s`, `replace_mb_s` |
 | memory | above 1.25×, or 1.5× | `index_*_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `replace_peak_bytes`, `idle_bytes`; 1.5× for `memory_open_bytes` and `replace_memory_before_bytes` |
-| absolute | past the `max`, however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000 |
+| absolute | past the `max`, however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, and the two setup costs `startup_fonts_applied_cost_ms` ≤ 250 and `startup_targets_dispatched_cost_ms` ≤ 150 |
 | exact | not the fixture's number | `index_lines` = 9,069,553 and `replace_bytes_out` = 1,075,960,991: the seed is fixed, so a run that disagrees mis-indexed or mis-wrote |
 
 ### Where it runs

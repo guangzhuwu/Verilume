@@ -450,8 +450,15 @@ impl BenchUi {
         let _ = std::fs::write(&self.report, s);
         if let Some(out) = &self.json {
             let mut mm: Vec<(String, f64)> = Vec::new();
-            if let Some(f) = app.first_frame {
-                mm.push(("startup_first_frame_ms".into(), f.as_secs_f64() * 1e3));
+            // Every launch stage this run reached, under the key the gate budgets it. The frame
+            // is one of them: the clock marks it in the same frame it used to be pushed from.
+            for (key, ms) in app.startup.reported() {
+                mm.push((key.to_string(), ms));
+            }
+            // What each stage's own work cost, which is the number a change can add to without
+            // moving the launch total enough for its ratio to notice.
+            for (key, ms) in app.startup.costs() {
+                mm.push((key.to_string(), ms));
             }
             if let Some(fp) = self.first_paint {
                 mm.push(("first_paint_ms".into(), fp.as_secs_f64() * 1e3));

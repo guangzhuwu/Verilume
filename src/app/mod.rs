@@ -148,6 +148,7 @@ use verilume::file::{self, OpenMode, Source};
 use verilume::jobs::{self, human_bytes, CancelToken, Waker};
 use verilume::replace::Template;
 use verilume::search::Matcher;
+use verilume::startup::{Clock, Stage};
 use verilume::text::Batch;
 
 use crate::view::{hex_view, md_view, table_view, text_view};
@@ -573,6 +574,9 @@ pub struct VerilumeApp {
     pub frame: FrameStats,
     pub process_start: Instant,
     pub first_frame: Option<Duration>,
+    /// When each part of this launch happened, each measured from `process_start`. The window is
+    /// already up when the app is built, so the clock starts before the work it is timed by.
+    pub startup: Clock,
     pub bench: Option<crate::bench_ui::BenchUi>,
     pub self_test: Option<crate::self_test::SelfTest>,
     exit_confirmed: bool,
@@ -1171,6 +1175,8 @@ impl VerilumeApp {
         let (tx, rx) = mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         let waker: Waker = Arc::new(move || ctx.request_repaint());
+        let mut startup = Clock::new(process_start);
+        startup.mark(Stage::WindowCreated);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         // The built-in fonts with the interface's fallbacks; a saved text font or Chinese below
         // applies them again.
@@ -1232,6 +1238,7 @@ impl VerilumeApp {
             frame: FrameStats::default(),
             process_start,
             first_frame: None,
+            startup,
             bench: None,
             self_test: None,
             exit_confirmed: false,
@@ -1378,6 +1385,7 @@ impl VerilumeApp {
         app.search.query.case_sensitive = true;
         if persist {
             let mut state = extras::load();
+            app.startup.mark(Stage::SettingsLoaded);
             app.window_place = state.window;
             if state.unreadable {
                 // Saving the defaults now would lose every saved search, key and highlight.
@@ -1506,11 +1514,14 @@ impl VerilumeApp {
             }
             app.start_recovery(recovery::default_dir());
         }
+        // Nothing applies a font again before the first frame, so the glyphs are final here.
+        app.startup.mark(Stage::FontsApplied);
         app.apply_look(&cc.egui_ctx);
         app.apply_start(start);
         if app.docs.is_empty() {
             app.new_doc();
         }
+        app.startup.mark(Stage::LaunchTargets);
         app
     }
 
@@ -4219,11 +4230,19 @@ impl eframe::App for VerilumeApp {
         self.frame.push(ms);
         if self.first_frame.is_none() {
             self.first_frame = Some(self.process_start.elapsed());
+            self.startup.mark(Stage::FirstFrame);
             // End X11 launch feedback (the spinning busy cursor from StartupNotify=true) off the
             // UI thread as soon as the window has drawn its first frame, since winit does not set
             // `_NET_STARTUP_ID` on X11 windows.
             #[cfg(target_os = "linux")]
             jobs::spawn("startup-notify", crate::startup_notify::finish);
+        }
+        // The view marks the frame in which it first laid out text; the launch clock reads the same
+        // event from the process's side, which is what a budget on the wait needs.
+        if self.startup.elapsed(Stage::FirstPaint).is_none()
+            && self.docs.iter().any(|d| d.view.first_paint.is_some())
+        {
+            self.startup.mark(Stage::FirstPaint);
         }
         if let Some(mut b) = self.bench.take() {
             b.after_frame(self, &ctx, ms);

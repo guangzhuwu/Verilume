@@ -45,19 +45,44 @@ argument, with the usage line on standard error rather than a panic.
 
 ## Which budgets can actually fire today
 
-Of the 35 rules, 31 are reachable: 24 through the core baseline and 7 more through the window
+Of the 43 rules, 39 are reachable: 24 through the core baseline and 15 more through the window
 baseline (`first_paint_ms`, `startup_first_frame_ms`, `open_worker_ms`, `goto_after_p99_ms`,
-`scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`). Four are not, and the reason is a
+`scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`, and the launch family — the four
+distances `startup_window_created_ms`, `startup_fonts_applied_ms`, `startup_targets_dispatched_ms`,
+`startup_first_paint_ms` and the four costs `startup_fonts_applied_cost_ms`,
+`startup_targets_dispatched_cost_ms`, `startup_first_frame_cost_ms`,
+`startup_first_paint_cost_ms`). Four are not, and the reason is a
 property of the window suite rather than of the budget file:
 
 - `goto_before_p99_ms` and the three `scroll_indexing_*` keys measure frames taken while the index
   job is still running. On a machine that indexes a cached 1 GB file in a few tens of milliseconds,
   the job is finished before the scenario reaches those steps, so the run simply does not report
-  them. Three repeats of one recording on an Apple M5 reported 12, 15 and 12 of the 18 keys the
-  window suite can emit: the sets differ in exactly these keys plus `goto_before_avg_ms` and
-  `goto_before_max_ms`, and those two are still judged because the core baseline names them.
+  them. Three repeats of one recording on an Apple M5 reported 12, 15 and 12 of the 26 keys the
+  window suite can emit — the universe was 18 until the launch family added four distances and
+  four costs. The sets differ in exactly these keys plus `goto_before_avg_ms` and
+  `goto_before_max_ms`, and those two are still judged because the core baseline names them. A
+  run on a machine busy enough to still be indexing reported all 26, so the four are unreachable
+  on a quiet one rather than unknowable.
 - Therefore those four have no entry in a baseline a quiet machine can produce, and nothing judges
   them. They are kept in `thresholds.json` because a loaded or slower class does report them.
+
+A launch is reported twice on purpose. `startup_<stage>_ms` is how long the process had been
+running when that stage was reached, which is the wait a person counts. `startup_<stage>_cost_ms`
+is what the stage's own work took, from the previous stage the run did reach. Most of a start is the
+platform bringing the window up — on the run quoted above the window existed at 2253 ms of a 2561 ms
+first paint — so a few hundred milliseconds added to the application's own setup is a rounding error
+against a distance and the whole of a cost; only the second question has a budget that can
+see it.
+`startup_window_created_cost_ms` is absent by design, because the window's cost is its distance from
+the origin and one number under two keys is two numbers waiting to disagree.
+
+The launch family has one measured stage with no rule, on purpose: `startup_settings_loaded_ms` and
+its cost are reported by every ordinary start, but a gated window run begins with persistence off so
+that it cannot read or write a person's settings, and such a launch never reaches that stage. The
+clock leaves it out rather than reporting zero, because a zero would pass every budget written for
+it. A run made with persistence on does report it, and the gate then asks for the rule by name —
+`no budget for startup_settings_loaded_ms: add a rule to the thresholds file` — which is how that
+number becomes a promise later rather than quietly going unjudged.
 
 This is also why `bench/run.sh --record` refuses a window baseline whose repeats did not agree on
 their own metric set: the median would then promise a number this machine only produces while it is
@@ -306,6 +331,24 @@ judged against the committed core baseline reports `22 benchmark regressions`, a
 — `first_screen_ms is no longer reported (was 0.126)` — is not a regression but a key the window
 scenario never emits. Two suites, two files.
 
+### The launch family judges on its own
+
+The stage budgets were proven the same way and on documents made for the purpose, because no launch
+baseline is committed yet: four cases judged by `bench/gate/thresholds.json` itself, over a
+median-shaped start that spent 1718 ms of its 1904 ms bringing the window up.
+
+```
+startup_fonts_applied_cost_ms: 300 over the 250 limit                    exit 1
+startup_first_frame_cost_ms is no longer reported (was 56)               exit 1
+startup_first_paint_cost_ms: 128 -> 200 (over the 1.5x budget)           exit 1
+within budget (1 runs, median judged)                                    exit 0
+```
+
+The first case is the one a total cannot see. Three hundred milliseconds were added to the font path
+and every distance grew by the same amount, which is 17% on a launch whose first second belongs to
+the window server — inside every distance ratio the file holds. Only the cost noticed, which is the
+whole reason the family reports both numbers rather than one.
+
 ## A budget is for one file too
 
 The machine is only half of what a baseline names: `index_mb_s` on a 1 GB fixture is not a promise
@@ -342,7 +385,10 @@ that holds them apart; taking the first document's file instead of the agreed on
   measured, not promised. Adding `bench/gate/baseline-linux-x64.json` flips that step into a real
   gate with no workflow change, because the job only passes `--report-only` when the file is absent.
 - No window baseline is committed for any class, so `first_paint_ms`, `startup_first_frame_ms`,
-  `open_worker_ms` and the `scroll_idle_*` budgets have never blocked anything.
+  `open_worker_ms`, the `scroll_idle_*` budgets and the four launch stages have never blocked
+  anything. The stage rules and the clock that feeds them landed first so the day a quiet machine
+  records `baseline-gui-desktop-macos-arm64.json`, the launch is judged part by part rather than
+  only as a total.
 - `bench.yml` runs the window suite nowhere; its jobs are core-only by design (a shared runner
   has no display), so the window half is gated on a developer machine or not at all. It can now
   be dispatched against a `ref` rather than a published release, which is the difference between
