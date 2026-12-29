@@ -122,6 +122,46 @@ Only the Windows code path was measured: Windows reads files through memory-mapp
 and macOS read 64 KB blocks with `pread` instead, so their numbers can differ; they have not been
 measured yet (see [Not measured](#not-measured-yet)).
 
+## Release build profile
+
+Chosen on 2026-12-29 by alternating runs of two clean release builds on this machine — Apple M5
+(10 cores, 16 GB), Darwin 27.2.0, 1-minute load 4.5–7.3, `testdata/random-lines-1g.txt`
+(1,073,741,834 bytes). The previous profile (`opt-level = 3` everywhere, `lto = "thin"`,
+`codegen-units = 4`) was compared with the candidate (`opt-level = 3` in the application crate,
+dependencies at `opt-level = 2`, `lto = "fat"`, `codegen-units = 1`); both kept
+`panic = "unwind"`. Each was built from an empty target directory, and each window measurement is
+the median of 6 runs alternating between the two binaries with a fresh state folder per run; core
+medians are over 8 alternating runs.
+
+| | Previous (thin LTO, 4 units) | Candidate (fat LTO, 1 unit) |
+|---|---|---|
+| `verilume` binary | 49.20 MB (51,590,752 bytes) | 39.33 MB (41,241,296 bytes) |
+| `verilume-cli` binary | 22.35 MB (23,435,152 bytes) | 18.23 MB (19,112,544 bytes) |
+| `cargo build --release` from an empty target dir | 220 s | 473 s |
+| `startup_window_created_ms` | 268.2 ms | 134.4 ms |
+| `startup_first_frame_ms` / cost | 294.3 ms / 20.8 ms | 154.3 ms / 13.3 ms |
+| `startup_first_paint_ms` / cost | 343.3 ms / 42.6 ms | 200.1 ms / 44.3 ms |
+| `startup_fonts_applied_cost_ms` | 3.96 ms | 1.30 ms |
+| `first_paint_ms` (open → first screen) | 54.1 ms | 51.5 ms |
+| `idle_bytes` (window run) | 198.5 MB | 194.8 MB |
+| `literal1_mb_s` / `literal1_icase_mb_s` | 16,488 / 10,144 MB/s | 16,905 / 9,608 MB/s |
+| `regex1_mb_s` / `regex2_mb_s` | 16,644 / 15,092 MB/s | 16,482 / 15,286 MB/s |
+| `replace_mb_s` | 1,409 MB/s | 1,529 MB/s |
+| `open_ms` / `first_screen_ms` | 1.41 / 0.18 ms | 1.03 / 0.21 ms |
+
+The candidate wins on size and on launch without costing search throughput (every throughput
+ratio is within ±6%, inside the noise of a machine carrying load 5–7). Its price is build time:
+just over twice as long from an empty directory, which the release job's 90-minute budget
+absorbs. The dependency-level split is the whole of the split Cargo can express in one package:
+the byte-moving modules (search, replace, buffers) live in the application crate and stay at
+`opt-level = 3`; a per-module level would need a crate split and was not done.
+
+`panic = "unwind"` is kept for the handlers that depend on it: `jobs::catch` (`src/jobs.rs:115`)
+turns a panicking worker into an error row instead of a job that never reports back, and
+`columnar::guarded` (`src/columnar.rs:427`) turns a damaged columnar file into an error. An abort
+would end the process before either ran, with unsaved repairs in flight. The profile comment in
+`Cargo.toml` names the same sites.
+
 ## Test files
 
 All files come from `gen-testfiles` with fixed seeds, so the same command writes the same bytes on

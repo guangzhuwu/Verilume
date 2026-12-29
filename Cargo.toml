@@ -161,11 +161,25 @@ winresource = "0.1"
 tempfile = "3"
 
 [profile.release]
+# Chosen by measurement on 2026-12-29 (BENCHMARKS.md, "Release build profile"): the application
+# crate stays at opt-level 3 so the byte-moving hot paths keep their speed, dependencies compile at
+# opt-level 2, and fat LTO with one codegen unit shrinks `verilume` from 49.2 MB to 39.3 MB and
+# shortens the launch, at the cost of a longer clean build (473 s against 220 s).
 opt-level = 3
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
 debug = false
+# Unwind, never abort: `jobs::catch` (src/jobs.rs:115) turns a panicking worker into an error row
+# instead of a vanished job, and `columnar::guarded` (src/columnar.rs:427) turns a damaged columnar
+# file into an error. With abort the process would exit before either handler ran, losing unsaved
+# repairs in flight. Test helpers (src/lib.rs:143, src/app/test_space.rs:14, src/headless.rs:12700,
+# src/search.rs:2413) also rely on unwinding to restore process state after a failure.
 panic = "unwind"
+
+[profile.release.package."*"]
+# Dependencies at 2, the app crate at 3: measured at parity on search throughput with a smaller
+# binary, and the byte-moving hot paths live in the application crate.
+opt-level = 2
 
 [profile.dev]
 opt-level = 1
