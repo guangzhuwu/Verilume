@@ -174,8 +174,8 @@ merge: these runs do not agree on one machine, so their median belongs to neithe
        (macos-aarch64, linux-x86_64)                                          exit 2
 ```
 
-Each was produced by editing a copy of a real document in `data/tmp`, not by reading the
-branch, and each is backed by a unit test: `the_document_names_the_machine_that_measured_it`
+Each was produced by editing a copy of a real document under a scratch directory, not by reading
+the branch, and each is backed by a unit test: `the_document_names_the_machine_that_measured_it`
 ties the reading code to the writing code, `runs_from_two_machines_agree_on_no_platform` and
 `a_document_that_does_not_name_its_machine_has_no_platform` cover the two refusals. With the
 agreement check inside `bench_report::agreed_platform` replaced by "take the first run's stamp", the
@@ -311,8 +311,10 @@ scenario never emits. Two suites, two files.
 The machine is only half of what a baseline names: `index_mb_s` on a 1 GB fixture is not a promise
 about a 10 GB one, and the difference between them is the size of the file rather than of the code.
 So a document's `file` field is read the same way its `platform` is, and both refusals live in
-the binary, so a hand-made merge meets them too. Observed 2026-12-29 with hand-labelled copies in
-`data/tmp/proof`:
+the binary, so a hand-made merge meets them too. Observed 2026-12-29 by editing copies of a real
+run document under a scratch directory, which is not kept so that a reader cannot be pointed at a
+path that only existed while the numbers were taken; the commands are the ones in
+[BENCHMARKS.md](../../BENCHMARKS.md), and what the four cases printed is:
 
 ```
 merge: these runs do not agree on one file, so their median measures nothing (BENCHMARKS.md,
@@ -321,8 +323,7 @@ merge: "…/target-file.json" promises BENCHMARKS.md and these runs measured jso
        record a file for these numbers instead of overwriting a promise                    exit 2
 gate: the baseline measured BENCHMARKS.md and these runs measured jsonl-1g.jsonl; a budget
      is for one file, not for whichever one is convenient                                  exit 2
-data/tmp/proof/happy.json: the median of 3 runs on macos-aarch64, over
-     testdata/random-lines-1g.txt                                                          exit 0
+…/happy.json: the median of 3 runs on macos-aarch64, over testdata/random-lines-1g.txt    exit 0
 ```
 
 The last line is the case that must keep working: three real runs of the file the committed
