@@ -120,18 +120,22 @@ open instantly with the same complete toolset; files from 1–50 GB stay respons
 ### Scale, editing and safe saves
 
 - **No whole-file load.** A memory-mapped window cache, sparse line index, piece-table editing and
-  chunked fallback keep memory roughly constant on huge files: about 108 MB with a 50 GB file open.
+  chunked fallback keep memory roughly constant on huge files: about 108 MB with a 50 GB file open
+  (BigText 0.14.0 on Windows; every 50 GB figure below comes from that record, see Performance
+  context).
 - **Real editing.** Undo/redo, cut/copy/paste, duplicate/move/delete lines, auto-indent and zero-copy
   multi-line selections work on ordinary files and huge logs alike.
 - **Atomic saves and recovery.** Saves stream to a temporary file, run `fsync` and atomically replace the
   original. Optional `.bak` backups and a recovery journal protect unsaved work after a crash or power
   loss.
-- **Fast navigation.** Jump to a line in a 50 GB file in under 2 ms, switch between tabs, restore named
+- **Fast navigation.** Jump to a line in a 50 GB file in under 2 ms (0.14.0; the committed 0.27.0
+  gate holds 0.42 ms worst-case on a 1 GB file), switch between tabs, restore named
   sessions, or use split view and bookmarks with notes.
 
 ### Search, selection and bulk operations
 
-- **Search at speed.** Literal and regex search at about 4–5 GB/s, Find All, match counter and streaming
+- **Search at speed.** Literal and regex search at about 4–5 GB/s on a 10–50 GB file (18.7 GB/s is
+  what the 1 GB gate holds), Find All, match counter and streaming
   results while matches arrive.
 - **Powerful replace.** Replace current/all with captures (`$1`, `${name}`), escapes (`\n`, `\t`) and
   case markers (`\u`, `\l`, `\U`, `\L`), Keep case, Replace in files and Replace from a pair list.
@@ -428,30 +432,40 @@ architecture notes are in [CONTRIBUTING.md](CONTRIBUTING.md#building).
 
 ## Performance context
 
-Verilume 0.27.0 was measured on 24 December 2026 on an Apple M5 (16 GB RAM, macOS arm64) with a 1 GB
-and a 10 GB JSON Lines log in the OS cache. The full tables are in
-[BENCHMARKS.md](BENCHMARKS.md#the-jsonl-corpus-0270-macos-arm64):
+Two kinds of number appear here, and the difference is the point: one is under a gate in this
+repository, the other is a record of a pass nobody kept.
 
-| Task | 1 GB file | 10 GB file |
-| --- | --- | --- |
-| Open + encoding detect | 0.96 ms | 1.39 ms |
-| First screen drawn | 0.12 ms | 0.14 ms |
-| Build the line index | 0.02 s, 48,248 MB/s | 1.81 s, 5,647 MB/s |
-| Index memory | 130 KB | 2.03 MB |
-| Go to line after indexing | 0.11 ms avg | 0.43 ms avg |
-| Literal search | 19,426 MB/s | 6,859 MB/s |
-| Regex search (`id=99\d{4} `) | 19,013 MB/s | 6,604 MB/s |
-| Replace All (836,593 replacements) | 0.26 s, 4,015 MB/s | not run |
-| Private memory, file open and indexed | 67.4 MB | 70.7 MB |
+**What the gate holds.** Verilume 0.27.0 on an Apple M5 (16 GB RAM, macOS arm64) over
+`testdata/random-lines-1g.txt` in the OS cache, the median of four repeats, committed as
+`bench/gate/baseline-desktop-macos-arm64.json` and re-judged on every recorded run:
 
-The 10 GB row was partly served from the OS cache on a 16 GB machine, so it is not a cold-read
-number, and the corpus search patterns match nothing there: those rows measure scan throughput
-(only Replace All found lines). The inherited BigText 0.14.0 measurements on Windows 11 with 1–50 GB
-files still give the 50 GB expectation — first screen drawn in 22–26 ms, index at 4.4–5.3 GB/s
-(50 GB in about 10 s), plain-text search at 4.4–5.0 GB/s, regex search at 4.0–4.6 GB/s with a
-literal part, 108 MB memory with a 50 GB file open, start to first frame in 139–157 ms. The method,
-budgets, raw reports and comparisons with klogg, Notepad++, VS Code and others are in
-[BENCHMARKS.md](BENCHMARKS.md).
+| Task | 1 GB file |
+| --- | --- |
+| Open + encoding detect | 0.82 ms |
+| First screen drawn | 0.13 ms |
+| Build the line index | 0.021 s, 48,964 MB/s cached (3,979 MB/s once the cache was pushed out) |
+| Index memory | 133 KB |
+| Go to line after indexing | 0.118 ms avg, 0.421 ms worst |
+| Literal search | 18,684 MB/s |
+| Regex search | 18,931 MB/s |
+| Replace All | 0.481 s, 2,131 MB/s |
+| Private memory, opened / indexed / idle | 2.9 MB / 70.2 MB / 269 MB |
+
+[BENCHMARKS.md](BENCHMARKS.md#what-the-committed-gate-holds-0270-macos-arm64) names the key behind
+each row, the ratio each budget allows, and the one command that reproduces the verdict.
+
+**What is a record, not a promise.** A 1 GB and a 10 GB JSON Lines log were measured
+once each on 24 December 2026 on the same machine (10 GB: open 1.39 ms, index 5,647
+MB/s, literal search 6,859 MB/s), and the 10 GB pass was partly served from the
+OS cache of a 16 GB machine, so it is not a cold-read number. Those rows are in
+[BENCHMARKS.md](BENCHMARKS.md#the-jsonl-corpus-0270-macos-arm64); their raw reports were never
+committed, so no gate judges them and re-measuring is a recorded run away. The inherited BigText
+0.14.0 measurements on Windows 11 with 1–50 GB files give the 50 GB expectation — first screen drawn
+in 22–26 ms, index at 4.4–5.3 GB/s (50 GB in about 10 s), plain-text search at 4.4–5.0 GB/s, regex
+search at 4.0–4.6 GB/s with a literal part, 108 MB memory with a 50 GB file open, start to first
+frame in 139–157 ms — kept here as what 0.14.0 measured, which is the provenance of every 50 GB
+figure in this file. The method, budgets, raw reports and comparisons with klogg, Notepad++, VS Code
+and others are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Inside the app
 

@@ -16,6 +16,28 @@ pub fn portable_dir() -> Option<PathBuf> {
     d.is_dir().then_some(d)
 }
 
+/// The folder holding the settings, given the environment variables each platform reads. A function
+/// of its arguments rather than of the process, so the three platform rules read as one table and
+/// can be tested without changing the environment of every other test in this binary.
+///
+/// `XDG_CACHE_HOME` relocates nothing here and `LOCALAPPDATA` is only used to find Git's bash
+/// (`pipe.rs`), so neither is an argument. The `lineindex` cache is a sibling of that folder
+/// (`app::extras::cache_folder`), so it moves with it.
+pub fn state_dir(
+    home: Option<PathBuf>,
+    xdg_config: Option<PathBuf>,
+    appdata: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        appdata
+    } else if cfg!(target_os = "macos") {
+        home.map(|h| h.join("Library").join("Application Support"))
+    } else {
+        xdg_config.or_else(|| home.map(|h| h.join(".config")))
+    }?;
+    Some(base.join("Verilume"))
+}
+
 /// The settings file (`None` with `VERILUME_NO_STATE`).
 pub fn state_file() -> Option<PathBuf> {
     if crate::env_var("NO_STATE").is_some() {
@@ -25,17 +47,12 @@ pub fn state_file() -> Option<PathBuf> {
     if let Some(d) = portable_dir() {
         return Some(d.join("state.txt"));
     }
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join("Library").join("Application Support"))
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-    }?;
-    Some(base.join("Verilume").join("state.txt"))
+    state_dir(
+        std::env::var_os("HOME").map(PathBuf::from),
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        std::env::var_os("APPDATA").map(PathBuf::from),
+    )
+    .map(|d| d.join("state.txt"))
 }
 
 /// A search saved in the app (the search bar's ★ menu).
@@ -243,6 +260,87 @@ fn read_line(r: &mut impl BufRead, line: &mut Vec<u8>, max: u64) -> io::Result<O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn state_dir_reads_one_variable_per_platform() {
+        // All three set at once: exactly the one this platform owns decides the answer.
+        let home = PathBuf::from("home");
+        let xdg = PathBuf::from("xdg");
+        let appdata = PathBuf::from("appdata");
+        let got = state_dir(Some(home.clone()), Some(xdg.clone()), Some(appdata.clone()));
+        let expected = if cfg!(windows) {
+            appdata
+        } else if cfg!(target_os = "macos") {
+            home.join("Library").join("Application Support")
+        } else {
+            xdg
+        };
+        assert_eq!(got, Some(expected.join("Verilume")));
+    }
+
+    #[test]
+    fn home_alone_names_a_folder_on_mac_and_linux_and_none_on_windows() {
+        // The per-OS answer recorded in `bench/gate/README.md`, as an assertion so it cannot drift:
+        // `$HOME` owns the folder on macOS (under Library), is a Linux fallback, and is no
+        // part of the Windows rule.
+        let home = PathBuf::from("home");
+        let got = state_dir(Some(home.clone()), None, None);
+        let expected = if cfg!(windows) {
+            None
+        } else if cfg!(target_os = "macos") {
+            Some(
+                home.join("Library")
+                    .join("Application Support")
+                    .join("Verilume"),
+            )
+        } else {
+            Some(home.join(".config").join("Verilume"))
+        };
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn only_the_owning_variable_moves_the_state_folder() {
+        // The claim `bench/run.sh` relies on when it points one variable at a throwaway folder: an
+        // isolated run cannot read or write the settings file the next run would have inherited.
+        let one = PathBuf::from("one");
+        let two = PathBuf::from("two");
+        let three = PathBuf::from("three");
+        // The owning value pinned while the other two change: the folder does not move.
+        let pinned = if cfg!(windows) {
+            (
+                state_dir(None, None, Some(one.clone())),
+                state_dir(Some(two.clone()), Some(three.clone()), Some(one.clone())),
+            )
+        } else if cfg!(target_os = "macos") {
+            (
+                state_dir(Some(one.clone()), None, None),
+                state_dir(Some(one.clone()), Some(two.clone()), Some(three.clone())),
+            )
+        } else {
+            (
+                state_dir(Some(two.clone()), Some(one.clone()), None),
+                state_dir(Some(three.clone()), Some(one.clone()), Some(two.clone())),
+            )
+        };
+        assert_eq!(pinned.0, pinned.1);
+        let settled = pinned
+            .0
+            .expect("the variable this platform reads gives a folder");
+        assert!(settled.starts_with(&one));
+        // Moving the owning variable moves the folder, and the `lineindex` cache that sits in it.
+        let moved = if cfg!(windows) {
+            state_dir(None, None, Some(two.clone()))
+        } else if cfg!(target_os = "macos") {
+            state_dir(Some(two.clone()), None, None)
+        } else {
+            state_dir(Some(three.clone()), Some(two.clone()), None)
+        };
+        assert_ne!(moved.as_ref(), Some(&settled));
+        assert!(moved
+            .expect("the new value gives a folder")
+            .starts_with(&two));
+    }
 
     #[test]
     fn saved_lines() {

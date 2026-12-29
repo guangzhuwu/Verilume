@@ -4,13 +4,19 @@
 //! verilume-bench FILE [--literal TEXT]... [--regex RE]... [--replace FROM=TO]
 //! [--chunked] [--no-replace] [--json OUT]
 //! verilume-bench --gate BASELINE_JSON THRESHOLDS_JSON CURRENT_JSON...
-//! verilume-bench --merge BASELINE_JSON CURRENT_JSON...
+//! verilume-bench --merge OUT_JSON RUN_JSON...
+//! verilume-bench --diff OLD_JSON NEW_JSON
 //! ```
 //! Measures open + detection, first screen layout, go-to before/after indexing, index
 //! throughput and memory, literal/regex search throughput with peak private memory.
 //! `--json` writes the same numbers as an object the gate can read; `--gate` compares runs against
 //! a committed baseline and a budget file and exits non-zero when they no longer hold it;
 //! `--merge` writes the median of runs as the baseline the gate judges the next change against.
+//!
+//! Exit status: 0 inside budget, 1 a regression the budget names, 2 a call that could not be judged
+//! (a file that could not be read, a missing argument, no run to merge, or runs and a baseline that
+//! name different machines). `bench/run.sh` repeats, medians and judges in one command;
+//! `bench/gate/README.md` records which budgets can fire.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -61,9 +67,71 @@ fn read_runs(runs: &[std::path::PathBuf]) -> Option<Vec<serde_json::Value>> {
     Some(out)
 }
 
+/// What the runs say they were measured on, once each, so a refusal names the machines rather than
+/// repeating that they differ.
+fn names(runs: &[serde_json::Value]) -> String {
+    listed(runs, bench_report::platform_of, "no platform stated")
+}
+
+/// The same for the input file: a median of two fixtures has to say which two it mixed.
+fn files(runs: &[serde_json::Value]) -> String {
+    listed(runs, bench_report::fixture_of, "no file stated")
+}
+
+fn listed(
+    runs: &[serde_json::Value],
+    of: fn(&serde_json::Value) -> Option<String>,
+    absent: &str,
+) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for r in runs {
+        let p = of(r).unwrap_or_else(|| absent.into());
+        if !seen.contains(&p) {
+            seen.push(p);
+        }
+    }
+    seen.join(", ")
+}
+
+/// The document already sitting at `out`, when it exists and can be read, or the refusal: a baseline is
+/// one machine's word about one file, and overwriting it with another pair's numbers turns the next
+/// honest run into a regression report. A target that does not exist yet, or that does not say what it
+/// was measured on, is not a disagreement — it is a first baseline or an older document.
+fn target_before(
+    out: &std::path::Path,
+    stamp: &str,
+    fixture: &str,
+) -> Result<Option<serde_json::Value>, String> {
+    let Ok(text) = std::fs::read_to_string(out) else {
+        return Ok(None);
+    };
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Ok(None);
+    };
+    if let Some(p) = bench_report::platform_of(&doc) {
+        if p != stamp {
+            return Err(format!(
+                "{out:?} is a {p} baseline and these runs are {stamp}; a budget belongs to the \
+                 machine that produced it"
+            ));
+        }
+    }
+    if let Some(f) = bench_report::fixture_of(&doc) {
+        if f != fixture {
+            return Err(format!(
+                "{out:?} promises {f} and these runs measured {fixture}; record a file for these \
+                 numbers instead of overwriting a promise"
+            ));
+        }
+    }
+    Ok(Some(doc))
+}
+
 /// Writes the middle of several runs as a baseline file. The same median the gate judges with, so
 /// re-baselining records the number that was actually judged rather than a best run someone hoped
-/// for. Returns 0 when written, 2 when there is nothing to merge or the file cannot be written.
+/// for. Returns 0 when written — printing first what the median does to a baseline already there — and
+/// 2 when there is nothing to merge, when the runs name more than one machine or one file, when the
+/// target promises other numbers, or when the file cannot be written.
 fn merge_out(out: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
     let Some(jsons) = read_runs(runs) else {
         return 2;
@@ -72,7 +140,41 @@ fn merge_out(out: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
         eprintln!("merge: no run to merge");
         return 2;
     }
-    let text = match serde_json::to_string_pretty(&bench_report::median(&jsons)) {
+    // The file name a person passes claims a machine; the runs have to agree with it, or the median
+    // would be the middle of numbers measured on two boxes and belong to neither.
+    let Some(stamp) = bench_report::agreed_platform(&jsons) else {
+        eprintln!(
+            "merge: these runs do not agree on one machine, so their median belongs to neither \
+             ({})",
+            names(&jsons)
+        );
+        return 2;
+    };
+    let Some(fixture) = bench_report::agreed_fixture(&jsons) else {
+        eprintln!(
+            "merge: these runs do not agree on one file, so their median measures nothing ({})",
+            files(&jsons)
+        );
+        return 2;
+    };
+    let target = match target_before(out, &stamp, &fixture) {
+        Ok(t) => t,
+        Err(clash) => {
+            eprintln!("merge: {clash}");
+            return 2;
+        }
+    };
+    let median = bench_report::median(&jsons);
+    // The movement prints here — after the guards, before anything is written. A promise that got wider
+    // has to be a line on the terminal at the moment it is made, and printing a delta the merge then
+    // refuses would teach a reader to distrust the printout.
+    if let Some(old) = &target {
+        println!("{} changes:", out.display());
+        for line in bench_report::delta(old, &median) {
+            println!("  {line}");
+        }
+    }
+    let text = match serde_json::to_string_pretty(&median) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("merge: {e}");
@@ -81,7 +183,11 @@ fn merge_out(out: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
     };
     match std::fs::write(out, format!("{text}\n")) {
         Ok(()) => {
-            println!("{}: the median of {} runs", out.display(), jsons.len());
+            println!(
+                "{}: the median of {} runs on {stamp}, over {fixture}",
+                out.display(),
+                jsons.len()
+            );
             0
         }
         Err(e) => {
@@ -93,7 +199,8 @@ fn merge_out(out: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
 
 /// Compares a set of runs with the committed baseline and prints what no longer holds: the median
 /// of the runs is what gets judged, because one run on a shared runner is a coin flip. 0 for a run
-/// inside its budget, 1 for a regression, 2 for a file that could not be read.
+/// inside its budget, 1 for a regression, 2 for a file that could not be read or for numbers that
+/// cannot be compared because they name different machines.
 fn gate_check(base: &std::path::Path, rules: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
     let read = |p: &std::path::Path| -> Option<serde_json::Value> {
         let text = std::fs::read_to_string(p).ok()?;
@@ -115,6 +222,51 @@ fn gate_check(base: &std::path::Path, rules: &std::path::Path, runs: &[std::path
         eprintln!("gate: no run to judge");
         return 2;
     }
+    // A budget is a promise about one machine. Judging a mac's numbers against a Linux history
+    // produces a verdict that reads as a regression and is a different computer, so it is refused
+    // rather than printed: an honest 2 beats a confident 1.
+    let Some(base_stamp) = bench_report::platform_of(&b) else {
+        eprintln!(
+            "gate: the baseline {base:?} does not say what machine it was measured on, so nothing \
+             here can be judged against it"
+        );
+        return 2;
+    };
+    let Some(run_stamp) = bench_report::agreed_platform(&jsons) else {
+        eprintln!(
+            "gate: these runs do not agree on one machine ({}), so they have no median to judge",
+            names(&jsons)
+        );
+        return 2;
+    };
+    if base_stamp != run_stamp {
+        eprintln!(
+            "gate: the baseline is from {base_stamp} and these runs are from {run_stamp}; a budget \
+             belongs to the machine that produced it"
+        );
+        return 2;
+    }
+    // The other half of the same promise: a budget for a 1 GB file says nothing about a 10 GB one,
+    // and the movement between them is the size of the file rather than of the code.
+    if let (Some(base_file), Some(run_file)) = (
+        bench_report::fixture_of(&b),
+        bench_report::agreed_fixture(&jsons),
+    ) {
+        if base_file != run_file {
+            eprintln!(
+                "gate: the baseline measured {base_file} and these runs measured {run_file}; a \
+                 budget is for one file, not for whichever one is convenient"
+            );
+            return 2;
+        }
+    }
+    if bench_report::agreed_fixture(&jsons).is_none() {
+        eprintln!(
+            "gate: these runs do not agree on one file ({}), so they have no median to judge",
+            files(&jsons)
+        );
+        return 2;
+    }
     let cur = bench_report::median(&jsons);
     let problems = bench_report::check(&b, &cur, &r);
     for p in &problems {
@@ -130,6 +282,28 @@ fn gate_check(base: &std::path::Path, rules: &std::path::Path, runs: &[std::path
             1
         }
     }
+}
+
+/// Prints how the numbers of one document moved against another. `bench/run.sh --record` calls this
+/// before it overwrites a baseline: a promise that got wider should be visible as a line, not as a
+/// number someone has to subtract while reading a diff. Returns 0 when both were read, 2 otherwise.
+fn diff_print(old: &std::path::Path, new: &std::path::Path) -> i32 {
+    let read = |p: &std::path::Path| -> Option<serde_json::Value> {
+        let text = std::fs::read_to_string(p).ok()?;
+        serde_json::from_str(&text).ok()
+    };
+    let (Some(a), Some(b)) = (read(old), read(new)) else {
+        eprintln!("diff: could not read {old:?} and {new:?}");
+        return 2;
+    };
+    let lines = bench_report::delta(&a, &b);
+    if lines.is_empty() {
+        println!("nothing to compare: neither document reports a number");
+    }
+    for l in lines {
+        println!("{l}");
+    }
+    0
 }
 
 struct Rng(u64);
@@ -190,6 +364,7 @@ fn main() {
     let mut json_out: Option<PathBuf> = None;
     let mut gate = false;
     let mut merge = false;
+    let mut diff = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--literal" => literals.push(args.next().expect("--literal TEXT")),
@@ -204,12 +379,21 @@ fn main() {
             "--json" => json_out = Some(PathBuf::from(args.next().expect("--json OUT"))),
             "--gate" => gate = true,
             "--merge" => merge = true,
+            "--diff" => diff = true,
             _ => paths.push(PathBuf::from(a)),
         }
     }
+    if diff {
+        let [old, new] = <[PathBuf; 2]>::try_from(paths).unwrap_or_else(|_| {
+            eprintln!("usage: verilume-bench --diff OLD_JSON NEW_JSON");
+            std::process::exit(2);
+        });
+        std::process::exit(diff_print(&old, &new));
+    }
     if gate {
         if paths.len() < 3 {
-            panic!("usage: verilume-bench --gate BASELINE THRESHOLDS CURRENT...");
+            eprintln!("usage: verilume-bench --gate BASELINE THRESHOLDS CURRENT...");
+            std::process::exit(2);
         }
         let (base, rest) = paths.split_first().expect("checked above");
         let (rules, runs) = rest.split_first().expect("checked above");
@@ -217,14 +401,21 @@ fn main() {
     }
     if merge {
         if paths.len() < 2 {
-            panic!("usage: verilume-bench --merge BASELINE CURRENT...");
+            eprintln!("usage: verilume-bench --merge OUT RUN...");
+            std::process::exit(2);
         }
         let (out, runs) = paths.split_first().expect("checked above");
         std::process::exit(merge_out(out, runs));
     }
-    let file = paths.first().cloned().expect(
-        "usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B] [--json OUT]",
-    );
+    let file = match paths.first() {
+        Some(f) => f.clone(),
+        None => {
+            eprintln!(
+                "usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B] [--json OUT]"
+            );
+            std::process::exit(2);
+        }
+    };
     // The numbers the gate reads, collected beside the prose so a report and its JSON cannot
     // drift apart.
     let mut mm: Vec<(String, f64)> = Vec::new();

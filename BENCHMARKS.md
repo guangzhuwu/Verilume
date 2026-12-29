@@ -4,10 +4,21 @@ How Verilume's speed and memory numbers are measured, so that anyone can repeat 
 them. The numbers in the README's [Performance context](README.md#performance-context) section
 come from here.
 
-The tables below come from **BigText 0.14.0 on Windows 11, 24 November 2026 (evening, PC idle,
-files in the OS cache)** — BigText being the project Verilume forked from. They are kept because
-they are what the same corpus and tools measured on a desktop, and because a fork has to show what
-it started from. Raw reports: [`bench/2026-11-24-windows/`](bench/2026-11-24-windows/). The run
+The current promise is the one the gate judges: **Verilume 0.27.0 on Apple M5,
+macOS arm64**, the median of four runs of `testdata/random-lines-1g.txt` in
+[`bench/gate/baseline-desktop-macos-arm64.json`](bench/gate/baseline-desktop-macos-arm64.json),
+committed on 24 December 2026, and listed in [What the committed gate
+holds](#what-the-committed-gate-holds-0270-macos-arm64) beside the key each number is judged
+under. The document names its version, platform and file but not a date — the date lives in the run
+directory it was copied from, in `machine.json` — so the date here is the commit's.
+
+The two sections that follow it, [Summary of the 2026-11-24 Windows
+run](#summary-of-the-2026-11-24-windows-run) and [Machine and build](#machine-and-build), are about
+**BigText 0.14.0 on Windows 11, 24 November 2026 (evening, PC idle, files in the OS cache)**: the
+largest corpus anyone has measured this code against, from the project Verilume forked from. They
+are kept because a fork has to show what it started from and because no Verilume build has been
+run against a 50 GB file yet; where a row is quoted as a Verilume figure elsewhere, that is the
+qualifier it needs. Raw reports: [`bench/2026-11-24-windows/`](bench/2026-11-24-windows/). The run
 before it (0.12.0, 23 November) is in [Earlier runs](#earlier-runs).
 
 Verilume's own numbers are dated where they are written: [The benchmark gate](#the-benchmark-gate)
@@ -15,7 +26,36 @@ says which budgets the committed baselines hold, and
 [The JSONL corpus](#the-jsonl-corpus-0270-macos-arm64) carries the 0.27.0 macOS arm64 run of
 24 December 2026.
 
-## Summary
+## What the committed gate holds (0.27.0, macOS arm64)
+
+Every row is a key in the baseline document, so this table can be checked with one command:
+`verilume-bench --diff bench/gate/baseline-desktop-macos-arm64.json YOUR_RUN.json`. The file was in
+the OS cache and the index cache was warm, which is the state the budgets were written for; the same
+file read after a 10 GB write pushed it out of the cache indexes at 3,979 MB/s instead of 48,964.
+
+| What | Key | Median of 4 |
+|---|---|---|
+| Open + encoding detect | `open_ms` | 0.816 ms |
+| First screen drawn | `first_screen_ms` | 0.126 ms |
+| Open → first screen | `open_to_first_screen_ms` | 0.941 ms |
+| Background line index | `index_s`, `index_lines` | 0.021 s, 9,069,553 lines |
+| Index throughput | `index_mb_s` | 48,964 MB/s |
+| Index memory | `index_memory_bytes` | 133 KB (0.0124% of the file) |
+| Go to line before indexing | `goto_before_avg_ms` / `goto_before_max_ms` | 0.117 ms / 0.249 ms |
+| Go to line after indexing | `goto_after_avg_ms` / `goto_after_max_ms` | 0.118 ms / 0.421 ms |
+| Literal search | `literal1_mb_s` | 18,684 MB/s |
+| Literal, ignore case | `literal1_icase_mb_s` | 13,376 MB/s |
+| Regex, two patterns | `regex1_mb_s` / `regex2_mb_s` | 18,931 MB/s / 18,090 MB/s |
+| Replace All | `replace_s`, `replace_mb_s`, `replace_bytes_out` | 0.481 s, 2,131 MB/s, 1,075,960,991 bytes |
+| Private memory: opened / indexed / idle | `memory_open_bytes`, `memory_indexed_bytes`, `idle_bytes` | 2.92 MB / 70.2 MB / 269 MB |
+| Replace peak private memory | `replace_peak_bytes` | 277 MB |
+
+The budgets around these numbers are ratios, not absolutes — a 1.35× allowance on a latency, a 0.75×
+floor on a throughput — because the machine's own variance between two quiet runs is larger than
+most code changes. `bench/gate/README.md` records which of the 35 rules can fire and which cannot
+yet.
+
+## Summary of the 2026-11-24 Windows run
 
 Each figure is the range over 3 runs (lowest to highest), unless a row says otherwise.
 
@@ -176,17 +216,24 @@ same numbers as JSON and judges them:
 
 ```
 verilume-bench FILE --json RUN.json          # one run as an object the gate reads
-verilume-bench --merge BASELINE RUN...       # the middle of several runs, as a baseline file
+verilume-bench --merge OUT RUN...            # the middle of several runs, as a baseline document,
+                                             # printing what it does to a baseline already there
 verilume-bench --gate BASELINE THRESHOLDS RUN...   # judge the runs, exit non-zero on a regression
+verilume-bench --diff OLD NEW                # what one document changes in another, per metric
 ```
 
-The **median of the runs** is what gets judged, because one run on a shared runner is a coin flip:
-the worst of three blames the code for a noisy neighbour and the best hides a real slowdown.
-`verilume --bench-ui FILE --report R --bench-json RUN.json` writes the GUI half of the same shape.
+`bench/run.sh` is the command a person runs: it checks the machine, warms up, repeats, merges, and
+judges — one run directory and one verdict. The **median of the runs** is what gets judged, because
+one run on a shared runner is a coin flip: the worst of three blames the code for a noisy neighbour
+and the best hides a real slowdown. `verilume --bench-ui FILE --report R --bench-json RUN.json`
+writes the window half of the same shape. `bench/gate/README.md` is the runner's record: exit codes,
+the messages every refusal prints, which budgets can actually fire, and how a window run stays off
+the desktop.
 
 Every judged set starts with a run nobody judges, to put the file in the OS cache. Without it the
-first run measures the disk: a cold pass over the 1 GB fixture indexes at about 5,400 MB/s where a
-cached one reaches 49,000, so a script that forgot the warmup reports a nine-fold "regression" in code
+first run measures the disk: the 1 GB fixture indexes at 3,979 MB/s when a 10 GB write has evicted
+it and at 48,964 MB/s once cached, so a script that forgot the warmup reports a twelve-fold
+"regression" in code
 that did not change.
 
 Three things break the gate, not only slowness: a metric that moves past its budget, a metric the
@@ -195,11 +242,23 @@ limit cannot be dodged by disappearing, nor by adding a cost nobody budgeted. A 
 with a rule passes once, because there is nothing to compare it with yet, and the next committed
 baseline judges it; a new metric without one fails on the run that introduced it.
 
+Nothing is judged across machines: a run document stamps the platform it was measured on, and
+`--gate` and `--merge` refuse numbers that name different machines rather than averaging them. A
+baseline with no stamp is refused as well, because a promise that does not say whose machine it
+was made on is nobody's. The same holds for the input: a document names the file it measured, and
+a median of runs over two files, or a record aimed at a baseline made for another one, is refused
+— `index_mb_s` from a 1 GB file is not a promise about a 10 GB file, and the gap between them is
+the file, not the code. The class in a baseline's file name has to be the machine the recorder is
+standing on, and `bench/run.sh` refuses one that is not, with no override.
+
 ### Where the numbers live
 
 `bench/gate/thresholds.json` holds the budget of every metric; `bench/gate/baseline-<class>.json`
-holds the accepted numbers of one machine class. The classes are the four CI runners (`linux-x64`,
-`macos-arm64`, `macos-x64`, `windows-x64`) plus `desktop-macos-arm64` for a developer machine, whose
+holds the accepted numbers of one machine class and `bench/gate/baseline-gui-<class>.json` the
+window half of it. Two files per class because a budget is read only for a metric the baseline
+names: one document holding both suites would report the other half as vanished. The classes are the
+four CI runners (`linux-x64`, `macos-arm64`, `macos-x64`, `windows-x64`) plus `desktop-macos-arm64`
+for a developer machine, whose
 files are named the same way and judged by the same budget file: the ratios are a class's own
 history, and the `max` and `min` entries are the ceilings the product promises however fast the box
 is. `baseline-desktop-macos-arm64.json` is the median of four runs of `random-lines-1g.txt` on an
@@ -218,22 +277,32 @@ Apple M5 with 16 GB of RAM, file in the OS cache, Verilume 0.27.0, 24 December 2
 ### Where it runs
 
 - [`.github/workflows/build.yml`](.github/workflows/build.yml), job `bench-gate`: every pull request
-  and every push to `main` benches `random-lines-1g.txt` with the binaries the `build` job just
-  packaged — three runs, their median judged — so a slower search, a fatter index or a leak fails
-  the pull request rather than surfacing a release later.
+  and every push to `main` runs `bench/run.sh --suite cli --platform linux-x64` against the binaries
+  the `build` job just packaged, so the merge produces one dated run directory and a `machine.json`
+  rather than three shell loops that a desktop script has to imitate. It judges those numbers only
+  when `bench/gate/baseline-linux-x64.json` is committed; until it is, the job files them and says
+  *linux-x64 is measured here and promised nowhere* instead of failing a pull request on a shared
+  runner's own variance.
 - [`.github/workflows/bench.yml`](.github/workflows/bench.yml), step `Gate`: the weekly run and a
-  manual run on a release tag bench the *published* binaries of all four platforms and judge them,
-  which is the number a release is announced against. Dispatch it with `gate: off` for the first run
-  of a machine class, and commit the job's `out/gate-median.json` as that class's baseline.
+  manual run bench the *published* binaries of all four platforms and judge them, which is the
+  number a release is announced against. Dispatch it with `ref` set to a branch, tag or commit to
+  build and bench that source instead of a release — that is how a slowdown is caught before it
+  merges. Dispatch it with `gate: off` for the first run of a machine class and commit the job's
+  `out/gate-median.json` as that class's baseline by hand.
 
-A machine class with no committed baseline fails the job with the file to commit rather than passing
-quietly: a budget nobody can read is not a budget.
+A machine class with no committed baseline cannot pass quietly and cannot be judged: `bench.yml`
+with `gate: on` fails the job naming the file to commit, `bench/run.sh` refuses to gate at all
+without one, and `verilume-bench --gate` refuses a baseline that was never stamped with a platform
+or a file. A budget nobody can read is not a budget.
 
-Only `desktop-macos-arm64` has a committed baseline today, and the CI half of the two statements
-above is what `scripts/bench.sh` proves on that machine rather than what a runner has yet proved
-here: no push to `main` has started the `build` workflow on this repository, whose runs so far are
-manual dispatches, so until that changes a regression is stopped by the local script and by the
-weekly and tag runs, not by a pull request.
+No workflow writes a baseline: `bench/run.sh --record` on a machine the operator is sitting at is
+the only path, because a runner's neighbours move a latency more than a commit does. The classes
+gated today are `desktop-macos-arm64` and nothing else — no CI class has a committed baseline and
+no class has a window baseline, so `startup_first_frame_ms`, `first_paint_ms` and the `scroll_*`
+budgets are judged only where someone records or gates them by hand. And no push to `main` has yet
+started the `build` workflow on this repository — its runs so far are manual dispatches — so until
+that changes a regression is stopped by the local script and by the weekly and tag runs, not by a
+pull request.
 
 One failure deserves a re-run instead of a wider budget: a `*_max_ms` on a desktop. Four quiet runs
 of the judged set put `goto_after_max_ms` at 0.287–0.423 ms, and the same set run while a build was
@@ -243,18 +312,16 @@ answer is to run the set again on a quiet machine, not to edit `thresholds.json`
 
 ### Re-baselining
 
-After a change that is faster, or after a deliberate budget change. Keep Replace All in the runs, or
-the new baseline stops reporting `replace_*` and the gate fails on the missing numbers:
+After a change that is faster, or after a deliberate budget change:
 
 ```
-B=testdata/random-lines-1g.txt          # needs 4 GB free beside it
-./target/release/verilume-bench "$B" --no-replace &>/dev/null   # warm the cache, judged by nobody
-for i in 1 2 3 4; do
-  ./target/release/verilume-bench "$B" --json "out/r$i.json" &>/dev/null
-done
-./target/release/verilume-bench --merge bench/gate/baseline-desktop-macos-arm64.json \
-  out/r1.json out/r2.json out/r3.json out/r4.json
+bench/run.sh --suite cli --runs 4 --record      # and --suite gui --record for the window half
 ```
+
+Keep Replace All in the runs, or the new baseline stops reporting `replace_*` and the gate fails on
+the missing numbers. The runner refuses to record fewer than three repeats, refuses a machine that
+is busy, prints the per-metric movement against the baseline it is about to replace, and leaves the
+median document in the run directory so the promise can be read beside the runs it came from.
 
 Commit the baseline in the same change, so the next one is judged against it. Never edit a baseline
 to silence a red gate: the line the gate prints names the number that moved and what it used to be,
@@ -289,7 +356,11 @@ a wall clock that advances 0.12–1.0 s per record from 2026-11-03, 77% `INFO`, 
 4096 carrying a multi-byte message so the codec path is exercised. This is the shape real users open
 Verilume for — a service's log dump — which the space-separated corpus above does not test.
 
-Median of one run each, Apple M5 with 16 GB of RAM, 24 December 2026, the file in the OS cache:
+One run each, not a median: Apple M5 with 16 GB of RAM, 24 December 2026, the file in
+the OS cache. The raw report of that pass was not committed and no longer exists here,
+so these rows carry no gate — they are a statement of what one afternoon measured.
+`bench/run.sh --suite cli --fixture testdata/jsonl-1g.jsonl --runs 3` produces the median that
+would.
 
 | | `jsonl-1g.jsonl` | `jsonl-10g.jsonl` |
 |---|---|---|
@@ -472,9 +543,15 @@ private memory of all its processes then.
 - The time to present the first frame, after its cause is understood.
 - `jsonl-50g.jsonl`. The 50 GB text files were measured; the JSONL generator accepts the same
   `--only jsonl-50g`, but 50 GB of records plus the copy Replace All writes needs the disk for it.
-- The GUI half of the gate. `verilume --bench-ui --bench-json` reports the `startup_*`, `open_worker_*`
-  and `scroll_*` metrics and `thresholds.json` has a budget for each, but no runner starts a window,
-  so those budgets are only judged where someone runs the GUI bench by hand.
-- Runner baselines. `bench/gate/baseline-linux-x64.json` and the other three classes come from the
-  first `gate: off` run of the workflow after this landed; until each is committed, that class's gate
-  step fails with the file to commit instead of passing.
+- The GUI half of the gate has a runner (`bench/run.sh --suite gui`) and 18 judged keys, but no
+  committed baseline, so nothing on `main` is yet checked against a window promise. Recording one
+  needs a machine quiet enough that a frame time means something; `bench/gate/README.md` states the
+  load it refuses.
+- Durations in `FEATURES.md` that no baseline holds: the about 1 GB/s background index pass, the 0.6
+  s and ~2 MB for a 1 GB versus 1 GB diff, the 7 µs a rendered table row costs, the 40 ms a folder
+  walk takes. Each is one run on the machine of the commit that wrote it; a `bench/run.sh --record`
+  median is what turns a figure into a promise, and none of these keys exists in `thresholds.json`
+  yet.
+- Runner baselines. `bench/gate/baseline-linux-x64.json` and the other three classes come from
+  a `--record` run on that class, which only `bench/run.sh` is allowed to make; until each is
+  committed, that class's gate step fails with the file to commit instead of passing.

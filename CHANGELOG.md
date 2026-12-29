@@ -10,6 +10,58 @@ Current release notes and downloads live in
 
 ### Added
 
+- **One command runs the benchmark gate**: `bench/run.sh` warms up, repeats a suite, takes the
+  median and judges it against `bench/gate/baseline-<class>.json`, with the window half behind
+  `--suite gui` against its own `baseline-gui-<class>.json`. It refuses to measure anything on a
+  machine whose load average is above its core count or on a volume below the 25 GB water mark,
+  runs each pass in an isolated state directory so a benchmark cannot read or overwrite the
+  settings and line-index cache of the person running it, and files the repeats, the median and a
+  `machine.json` (version, class, platform, fixture, load before and after) into one dated run
+  directory, exiting 0 inside budget, 1 on a breach and 2 when nothing could be judged. `--record`
+  needs three or more repeats, refuses a metric set that moved between them, and prints what every
+  number does to the promise it replaces.
+- **`verilume-bench --diff OLD NEW`** prints the per-metric movement, largest first, and names a
+  metric that appeared or vanished, so widening a promise is visible at the moment it is made, and
+  `--merge` prints the same movement against the document it is about to replace before it writes,
+  so a recorded baseline cannot land without saying what it changed. The tool refuses to judge or
+  merge numbers that name different machines, and answers a missing argument or an unreadable file
+  with a usage line and exit 2 instead of a panic; `scripts/bench.sh` delegates its judged pass to
+  the runner rather than repeating it in shell.
+- **A budget belongs to one file as well as one machine**: a run document has always named the
+  file it measured, and the tool now reads that name — `--merge` refuses runs over two files and
+  refuses to overwrite a baseline made for another one, `--gate` refuses to judge across them, and
+  `--record` goes through `--merge` instead of copying a median over a promise, so the runner cannot
+  do the thing the binary refuses. Two defects fell out of writing the guards: the runner compared
+  a padded metric count against a stripped one, which made every window record refuse whatever the
+  repeats did, and the delta printout answered a metric growing out of a zero baseline with `+inf%`.
+  Both were red before the fix and green after, each with a test that fails when the branch is
+  flipped.
+- **`settings_file::state_dir`** is a pure function of the environment values, so the rule each
+  platform uses to find its settings folder is asserted by tests rather than read. Red first: a
+  two-repeat record, a merge of runs from two machines, a gate against another platform's baseline
+  and a `--record` aimed at a class this machine is not each failed to be refused before the guard
+  existed; restored and green. `bench/gate/README.md` records the message every refusal prints, the
+  exit codes, which of the 35 budgets can fire on a machine this product ships to, what relocates
+  user state on each OS, and how a window run stays off the desktop it was started from.
+- **The result tables say what they are evidence of**: `BENCHMARKS.md` leads with the medians the
+  committed gate holds, key for key, so any row can be checked with `verilume-bench --diff` against
+  a run of your own. The inherited 2026-11-24 Windows run is labelled history where it is quoted,
+  the 24 December JSONL pass is labelled a single run whose raw reports were never committed,
+  and `README.md` splits the same way — every 50 GB figure there now names the BigText 0.14.0
+  measurement it came from, and `FEATURES.md` says up front that its durations are observations
+  rather than promises. One number went the other way: an index rate quoted as a cold-pass
+  measurement was replaced by the cache-evicted figure the file actually records, because nothing in
+  the repository showed 5,400 MB/s.
+- **CI stops promising a gate it cannot hold**: `build.yml`'s `bench-gate` job runs the tracked
+  runner instead of three shell loops, and passes `--report-only` while a class has no committed
+  baseline — the repeats, the median and a `machine.json` marked as unjudged are filed, nothing
+  is judged, and committing `bench/gate/baseline-linux-x64.json` turns that same step into a gate
+  without editing the workflow. `bench.yml` gains a `ref` input that builds and benches that source
+  rather than a published release, and its comment says no workflow writes a baseline. Writing the
+  Linux step found a hole in the runner: it read its load average from the BSD `vm.loadavg` key
+  only, so on Linux the answer was empty, an empty string scored as zero, and the guard meant to
+  refuse a busy machine passed on the platform it was written for. An unreadable load now stops an
+  unforced run, and a forced one files `null` rather than an idle zero.
 - **Batch line repair with an undo journal**: `verilume-cli jsonl-fix` and `csv-fix` now take
   `--ledger FILE` with `--in-place` to append a portable line-fix journal entry for every changed
   file before its target is replaced. Each entry stores the target path relative to the journal,

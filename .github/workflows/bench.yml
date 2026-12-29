@@ -1,14 +1,20 @@
 name: bench
 
-# Runs the core benchmarks of BENCHMARKS.md (verilume-bench, no window) with the published release
-# binaries on GitHub-hosted runners: Linux x64, macOS arm64, macOS x64 (Intel) and Windows x64.
-# Started by hand from the Actions tab or once a week; the reports are uploaded as artifacts and
-# copied into bench/<date>-ci/<platform>/. Runners are shared virtual machines with little memory
-# and disk, so their numbers vary between runs and are lower than a desktop's: BENCHMARKS.md keeps
-# them apart from the desktop run. The GUI benchmark needs a real display and GPU and is not run
-# here. The median of the cached runs is judged against bench/gate/baseline-<platform>.json and
-# bench/gate/thresholds.json, so a run that no longer holds its budget fails the job: that is what
-# stops a slower build from being published (see BENCHMARKS.md, "The benchmark gate").
+# Runs the core benchmarks of BENCHMARKS.md (verilume-bench, no window) on GitHub-hosted runners:
+# Linux x64, macOS arm64, macOS x64 (Intel) and Windows x64. Started by hand from the Actions tab or
+# once a week; the reports are uploaded as artifacts and copied into bench/<date>-ci/<platform>/.
+# Runners are shared virtual machines with little memory and disk, so their numbers vary between runs
+# and are lower than a desktop's: BENCHMARKS.md keeps them apart from the desktop run. The GUI
+# benchmark needs a real display and GPU and is not run here. The median of the cached runs is judged
+# against bench/gate/baseline-<platform>.json and bench/gate/thresholds.json when that class has a
+# committed baseline, so a run that no longer holds its budget fails the job.
+#
+# No job in this repository writes a baseline. `gate=off` reports numbers so a person can commit one
+# from a file this workflow uploaded, and the only command that produces that file is
+# `bench/run.sh --record` on a desktop the operator is sitting at — never a runner, whose neighbours
+# move a latency more than a commit does. `bench/gate/README.md` names who may commit it and what a
+# widening has to cite. Pass `ref` to bench the source of a branch, tag or commit instead of a
+# published release, which is how a slowdown is caught before it is merged rather than in a release.
 on:
   schedule:
     - cron: "30 4 * * 2" # Tuesday 04:30 UTC
@@ -16,6 +22,9 @@ on:
     inputs:
       tag:
         description: "Release tag, e.g. v0.12.0 (empty: the latest release)"
+        required: false
+      ref:
+        description: "Commit, branch or tag to build and bench (empty: the release binaries of tag)"
         required: false
       runs:
         description: "Runs per file"
@@ -41,7 +50,7 @@ jobs:
   bench:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -59,20 +68,37 @@ jobs:
       - name: Resolve the release
         run: |
           tag="${{ inputs.tag }}"
-          [ -n "$tag" ] || tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+          [ -n "$tag" ] || [ -n "${{ inputs.ref }}" ] ||
+            tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          echo "TAG=${tag:-${{ inputs.ref }}}" >> "$GITHUB_ENV"
 
-      # The budgets come from the release being benched, so a run is judged by the rules that ship
-      # with the code it measures. Only the gate directory is fetched.
+      # The budgets come from what is being benched, so a run is judged by the rules that ship with the
+      # code it measures. A release run only needs the gate directory; a source run needs the tree, the
+      # runner and the crates the build reads.
       - name: Read the gate budgets
+        if: inputs.ref == ''
         uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
           sparse-checkout: |
+            bench/run.sh
             bench/gate
           sparse-checkout-cone-mode: false
 
+      - name: Check out the source under review
+        if: inputs.ref != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build the source under review
+        if: inputs.ref != ''
+        run: |
+          cargo build --release --bins
+          echo "BIN=$PWD/target/release" >> "$GITHUB_ENV"
+
       - name: Download the release binaries
+        if: inputs.ref == ''
         run: |
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "${{ matrix.asset }}" -D dl
           cd dl

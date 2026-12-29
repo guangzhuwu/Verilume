@@ -1,14 +1,16 @@
 #!/usr/bin/env sh
 # Runs the core benchmarks of BENCHMARKS.md (no window) on the generated corpus and keeps every
-# report in target/bench/<date>/ as a .txt to read. The judged set — the one the gate reads — is a
-# separate pass over the cached 1 GB file, written as gate-run<N>.json and merged to gate-median.json.
-# Usage: scripts/bench.sh [DIR] [RUNS]
-# The GUI benchmark is separate: target/release/verilume --bench-ui FILE --report OUT --bench-json R
-# (it opens a window; see BENCHMARKS.md).
+# report in target/bench/<date>/ as a .txt to read. The judged set — the one the gate reads — is its
+# own pass over the cached 1 GB file, done by bench/run.sh, which writes a dated run directory and
+# judges the median of the repeats against bench/gate/baseline-<class>.json.
+# Usage: scripts/bench.sh [DIR] [RUNS] [extra bench/run.sh options, e.g. --force]
+# The window suite is the same runner with --suite gui (it opens a window off any screen; see
+# BENCHMARKS.md and bench/gate/README.md).
 set -e
 cd "$(dirname "$0")/.."
 DIR="${1:-testdata}"
 RUNS="${2:-3}"
+shift 2 2>/dev/null || true
 cargo build --release --bins
 OUT="target/bench/$(date +%Y-%m-%d)"
 mkdir -p "$OUT"
@@ -34,27 +36,7 @@ for r in "$OUT"/core-*.txt; do
 done
 # The judged set is its own pass over one cached file, last, because a 10 GB read evicts the 1 GB
 # one and a median that mixes a cached run with an uncached one reports a nine-fold "regression".
-# Warm up with a run nobody judges, then RUNS consecutive ones, with nothing else compiling: a worst
-# frame is the number a busy machine moves on its own. BENCHMARKS.md, "The benchmark gate".
-JUDGED="$DIR/random-lines-1g.txt"
-if [ -f "$JUDGED" ]; then
-  ./target/release/verilume-bench "$JUDGED" --no-replace > "$OUT/gate-warmup.txt"
-  run=1
-  while [ "$run" -le "$RUNS" ]; do
-    ./target/release/verilume-bench "$JUDGED" --json "$OUT/gate-run$run.json" \
-      > "$OUT/gate-run$run.txt"
-    run=$((run + 1))
-  done
-  ./target/release/verilume-bench --merge "$OUT/gate-median.json" "$OUT"/gate-run*.json
-  case "$(uname -sm)" in
-    "Darwin arm64") CLASS=desktop-macos-arm64 ;;
-    "Darwin x86_64") CLASS=desktop-macos-x64 ;;
-    *) CLASS=desktop-linux-x64 ;;
-  esac
-  BASE="bench/gate/baseline-$CLASS.json"
-  if [ -f "$BASE" ]; then
-    ./target/release/verilume-bench --gate "$BASE" bench/gate/thresholds.json "$OUT"/gate-run*.json
-  else
-    echo "no $BASE: commit $OUT/gate-median.json there to gate $CLASS runs"
-  fi
-fi
+# bench/run.sh is the one implementation of that pass: warm-up, RUNS repeats, the median, and the
+# verdict against the committed baseline of this machine class. It refuses a busy machine and fails
+# when the class has no baseline yet, rather than printing a note and exiting 0. BENCHMARKS.md.
+exec bench/run.sh --suite cli --runs "$RUNS" --fixture "$DIR/random-lines-1g.txt" "$@"

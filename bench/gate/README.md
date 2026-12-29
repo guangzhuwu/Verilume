@@ -1,0 +1,359 @@
+# The benchmark gate
+
+One command, one verdict: `bench/run.sh`. It warms up, repeats, takes the median, and judges that
+median against a committed baseline under a committed budget. What is here is the record of what the
+gate actually does, measured rather than intended, and the rules for changing it.
+
+`BENCHMARKS.md` explains what each number measures and why the budgets are where they are. This file
+is about the machinery: which files it reads, which budgets can fire, what the exit codes mean, and
+what is not yet gated.
+
+## The files
+
+| File | What it holds |
+|---|---|
+| `thresholds.json` | 40 entries: 5 `_`-prefixed notes and 35 rules, one per metric |
+| `baseline-<class>.json` | the median run of the core suite on one machine class |
+| `baseline-gui-<class>.json` | the median run of the window suite on that class |
+
+A budget is read only for a metric the baseline names, so the two suites cannot share one file: a
+core baseline has no `first_paint_ms` and a window baseline has no `regex1_mb_s`. The classes are
+the four CI runners (`linux-x64`, `macos-arm64`, `macos-x64`, `windows-x64`) and `desktop-*` for a
+developer machine; `bench/run.sh` derives its own class from `uname -sm`.
+
+## What the gate fails on
+
+Three things, all of them measured rather than assumed, each exit 1:
+
+```
+first_screen_ms: 0.126 -> 0.186 (over the 1.35x budget)                 a number that moved
+regex1_mb_s is no longer reported (was 18930.975)                       a number that vanished
+no budget for brand_new_metric: add a rule to the thresholds file       a number nobody budgeted
+```
+
+A judged run also ends with the tally, naming the file the promise lives in:
+`15 benchmark regressions against "bench/gate/baseline-desktop-macos-arm64.json"`.
+
+The second and third are the reason the gate is worth having: a metric that stops being reported has
+not been optimised away, and a cost nobody wrote a rule for is not free. Verified by injecting each
+one into a copy of a run document; the committed baseline was not touched.
+
+`bench/run.sh` exits 0 inside budget, 1 on any of the three, and 2 when nothing was judged — no
+binary, no fixture, no baseline, no display for a window-only run, or not enough room on the volume.
+`verilume-bench` uses the same three codes: 2 for a file it cannot read and for a call missing an
+argument, with the usage line on standard error rather than a panic.
+
+## Which budgets can actually fire today
+
+Of the 35 rules, 31 are reachable: 24 through the core baseline and 7 more through the window
+baseline (`first_paint_ms`, `startup_first_frame_ms`, `open_worker_ms`, `goto_after_p99_ms`,
+`scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`). Four are not, and the reason is a
+property of the window suite rather than of the budget file:
+
+- `goto_before_p99_ms` and the three `scroll_indexing_*` keys measure frames taken while the index
+  job is still running. On a machine that indexes a cached 1 GB file in a few tens of milliseconds,
+  the job is finished before the scenario reaches those steps, so the run simply does not report
+  them. Three repeats of one recording on an Apple M5 reported 12, 15 and 12 of the 18 keys the
+  window suite can emit: the sets differ in exactly these keys plus `goto_before_avg_ms` and
+  `goto_before_max_ms`, and those two are still judged because the core baseline names them.
+- Therefore those four have no entry in a baseline a quiet machine can produce, and nothing judges
+  them. They are kept in `thresholds.json` because a loaded or slower class does report them.
+
+This is also why `bench/run.sh --record` refuses a window baseline whose repeats did not agree on
+their own metric set: the median would then promise a number this machine only produces while it is
+busy, and the next quiet run would fail with "no longer reported". The check is `same_keyset`, and
+it was proven to answer both ways on the documents above rather than assumed: the three repeats that
+all reported 12 keys pass it, the 12/15/12 set fails it, and the core repeats pass. Writing it the
+first time used `tr -d ''` instead of `tr -d ' '`, which made the comparison always unequal and the
+refusal always fire; the both-ways test is what caught it, so both halves belong in this file.
+
+## The run that is recorded here
+
+2026-12-29, Apple M5 (10 cores, 16 GB), Darwin 27.2.0, Verilume 0.27.0,
+`testdata/random-lines-1g.txt` (1,073,741,834 bytes, the size the baseline names):
+**15 of the 24 core budgets fired**, exit 1.
+
+The 15 are every latency and throughput rule that moved: `open_ms`, `first_screen_ms`,
+`open_to_first_screen_ms`, `index_s`, `index_mb_s`, `goto_before_avg_ms`, `goto_before_max_ms`,
+`goto_after_avg_ms`, `goto_after_max_ms`, `literal1_mb_s`, `literal1_icase_mb_s`, `regex1_mb_s`,
+`regex2_mb_s`, `replace_s`, `replace_mb_s`. The 9 that held are all memory (`idle_bytes`,
+`index_memory_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `memory_open_bytes`,
+`replace_peak_bytes`, `replace_memory_before_bytes`) plus the two exact fixture counts
+(`index_lines`, `replace_bytes_out`).
+
+That split is the finding: nothing about the code's memory behaviour or its output changed, while
+every wall-clock number moved 3–8×. The load average during that run was 23–30 on 10 cores — other
+work on the same machine. A breach measured while the machine is busy is a reason to run again,
+which is why `bench/run.sh` refuses a loaded machine by default (`--force` runs it anyway and
+records `load_at_start` and `load_at_end` in `machine.json` so the record says what it was measured
+under).
+
+## Re-baselining
+
+Only `bench/run.sh --record` writes a baseline, and only from 3 or more repeats of the commit
+being recorded, with the repeats agreeing on their metric set. The record itself is one
+`verilume-bench --merge` call, and that call prints what the median does to the promise it replaces
+— `delta` over the document already on disk — before it writes: one line per metric, biggest
+movement first, and a refusal instead of a delta when the target belongs to another machine or
+another file. The block below is real output from the committed baseline against a median measured
+on 2026-12-29, on the loaded machine described above:
+
+```
+goto_after_max_ms: 0.421 -> 42.332 (+9960.1%)
+index_mb_s: 48964.064 -> 17350.088 (-64.6%)
+replace_s: 0.481 -> 0.792 (+64.9%)
+idle_bytes: 268985088 -> 301433648 (+12.1%)
+index_lines: 9069553 -> 9069553 (+0.0%)
+```
+
+A record taken on a busy machine reads as an accusation in the first line and an exoneration in the
+last: `goto_after_max_ms` moved 100×, the two exact fixture counts did not move at all. That is why
+the printout exists — a widening that survives being looked at line by line is a decision, and one
+that does not is a reason to run again.
+
+Two shapes a gate will fail on have their own line, and both came out of two median window documents
+this machine recorded an hour apart — one while it was busy enough to still be indexing when the
+scenario sampled, one while it was not:
+
+```
+goto_before_p99_ms: gone (was 4.369)          the busy recording named it, the quiet one does not
+goto_before_p99_ms: new at 4.369              the same pair, read the other way
+```
+
+A metric that left the document is shown as `gone` because the next gate spells the
+same fact as a failure — `index_lines is no longer reported (was 9069553)`, exit 1,
+measured on a copy of a run document with that key removed. A metric that appears only
+stops the gate if it has no rule: on a copy carrying an invented key, the gate says
+`no budget for brand_new_metric: add a rule to the thresholds file`, and the diff says
+`brand_new_metric: new at 5`. The lines above are the same facts `git diff` shows afterwards; the
+difference is that these are readable as percentages at the moment the decision is made, and the run
+ends with `review the diff before committing it: a baseline is a promise, not a receipt`. It writes
+the median document into the run directory as well (`median-cli.json`, `median-gui.json`) so what
+was recorded can be read beside the run it came from.
+
+A baseline of zero gets its own wording rather than a percentage: `a: 0 -> 5 (from zero)`. The
+first version of `delta` divided through `f64::MAX` and printed `+inf%`, which is what the unit test
+`a_zero_baseline_is_not_a_division` caught; disabling the branch now fails that test with `+0.0%`,
+which is the other way to state something that did change.
+
+Never edit a baseline by hand to silence a red gate, and never widen a rule in `thresholds.json`
+without naming the metric, the measured before and after values, and the cause in the same commit.
+`git log -p bench/gate` is the history of what this product promised; an unexplained change there is
+the first thing to ask about in review.
+
+## The machine a budget belongs to
+
+A budget is a promise about one machine, so there are two names in play and one table:
+
+| Name | Spelled | Where it lives |
+|---|---|---|
+| class | `desktop-macos-arm64`, `linux-x64`, `windows-x64` | the baseline file name, `machine.json`'s `platform` |
+| platform | `macos-aarch64`, `linux-x86_64` | inside every run document, stamped by `bench_report::run_json` from `std::env::consts` |
+
+`bench/run.sh` maps one to the other in `stamp_of` and nowhere else, and derives this machine's
+class from `uname`. `--platform` may name the class you want the numbers filed under (`macos-arm64`
+and `desktop-macos-arm64` are the same machine) but it must be a machine this box is:
+
+```
+linux-x64 is a linux-x86_64 machine and this box is macos-aarch64: a baseline written here would be
+a promise this machine cannot keep                                            exit 2, no override
+```
+
+There is deliberately no `--force` for that one. `--force` means the machine is busy; it does not
+mean the machine is somewhere else. The platform comparison itself lives in the binary, which is the
+only place that can stop a hand-made merge:
+
+```
+gate: the baseline is from linux-x86_64 and these runs are from macos-aarch64; a budget belongs to
+     the machine that produced it                                             exit 2
+gate: the baseline "…json" does not say what machine it was measured on, so nothing here can be
+     judged against it                                                        exit 2
+gate: these runs do not agree on one machine (macos-aarch64, linux-x86_64), so they have no median to
+     judge                                                                    exit 2
+merge: these runs do not agree on one machine, so their median belongs to neither
+       (macos-aarch64, linux-x86_64)                                          exit 2
+```
+
+Each was produced by editing a copy of a real document in `data/tmp`, not by reading the
+branch, and each is backed by a unit test: `the_document_names_the_machine_that_measured_it`
+ties the reading code to the writing code, `runs_from_two_machines_agree_on_no_platform` and
+`a_document_that_does_not_name_its_machine_has_no_platform` cover the two refusals. With the
+agreement check inside `bench_report::agreed_platform` replaced by "take the first run's stamp", the
+first of those fails — the test bites.
+
+## What the runner refuses, and with what words
+
+The gate is only worth having if a run cannot pass by accident, so every way to make a hollow number
+is a refusal rather than a warning. Observed on 2026-12-29:
+
+```
+recording a baseline needs at least 3 runs (--runs 3 or more); a median of two is not a baseline
+a baseline must be a stable promise: record it on a quieter machine …
+unknown machine class: riscv-bogus — the vocabulary is [desktop-]os-arch, os in macos/linux/windows, arch in arm64/x64
+no committed baseline at bench/gate/baseline-desktop-macos-arm64.json — make one with: bench/run.sh --record
+only 23 GB free here; a benchmark run needs 25 GB of headroom (--force to run anyway)
+load average 23.98 on 10 cores: this machine is busy and its numbers are not evidence (--force to record it anyway)
+cannot read a load average on Linux: this script does not know this kernel's numbers, and an unknown
+    machine is not a quiet one (--force to measure it anyway)
+--record and --report-only contradict each other: one writes a promise, the other says none is made
+linux-x64 is a linux-x86_64 machine and this box is linux-aarch64: a baseline written here would be a
+    promise this machine cannot keep
+```
+
+All exit 2. The disk line is not hypothetical: it fired on the machine writing this, twice, at 22
+and then 23 GB free, and the runner measured nothing until the regenerable build caches brought the
+volume back above the water mark. A benchmark that fills the volume halfway leaves a half-written
+report and a replace pass that cannot finish, which is a worse use of an afternoon than waiting.
+
+The load line has two halves because the first version of this runner had a hole in it. `vm.loadavg`
+is a BSD key; Linux keeps the same number in `/proc/loadavg` and has no such sysctl, so on a runner
+the reading came back empty, `awk` scored an empty string as `0`, and the guard written to refuse a
+busy machine passed *because* the machine ran an unfamiliar kernel. One function now reads whichever
+place this kernel keeps it, and an unreadable load is a refusal instead of a quiet machine. Both
+branches were exercised on the macOS box that wrote this, by putting a `uname` that answers `Linux`
+and `x86_64` earlier on `PATH`: the refusal above fired word for word, `--force` went on to measure,
+and the run directory recorded `"load_at_start": null` rather than inventing an idle zero. A real
+Linux run is still owed — the file says so under "What is not gated yet" — but it can no longer pass
+by being unreadable.
+
+The deleted-key case is not a refusal but the point of the gate, and it was proven by deleting
+`index_lines` from a copy of a run document: `index_lines is no longer reported (was 9069553)`, exit
+1. A budget removed from `thresholds.json` instead leaves the metric unjudged — the gate reads a
+rule only for a metric the baseline names — which is why the third failure line above ("no budget
+for X") exists: a metric nobody budgeted stops the gate the moment it appears in a run.
+
+## Running the window half without touching the desk
+
+The window suite opens a real window, so it has to be measured from the machine a person is working
+on. Three things make that safe, all of them in the binary rather than in the shell script, because
+a script cannot be trusted to remember them:
+
+- `stay_unseen()` (`src/main.rs:83`) sets the AppKit activation policy to `Prohibited` before the
+  event loop starts, and tells the vendored winit via `claim_activation_policy()` that this is the
+  policy to keep — otherwise winit answers for an un-bundled binary and makes the process a regular
+  application again, with a Dock tile and a menu bar. Prohibited is stronger than `Accessory`: the
+  window server will not hand the process the keyboard or the menu bar at all.
+- `veil_windows()` (`src/main.rs:102`) sets every window of the process to alpha 0 and
+  `ignoresMouseEvents`, each frame, so nothing is composited and the mouse reaches what is behind.
+  The window stays "visible" as far as the toolkit is concerned, which matters: a window the toolkit
+  considers hidden is painted on a slow timer, and the frames being counted would no longer be the
+  frames a person gets.
+- The scenario itself places the viewport where no screen reaches it (`src/main.rs:381` onward).
+
+`--self-test` asserts this from inside the process, every run, as the step
+`the run itself is off the desktop: not activatable, no window drawn or clicked`
+(`src/self_test.rs:828`): the policy must answer 2 and no window may remain drawable or clickable.
+Outside the process, a three-repeat window round on 2026-12-29 left `lsappinfo front` reporting the
+same ASN before and after, so the frontmost application never moved.
+
+## What relocates user state
+
+The runner's isolation claim is that a measured run cannot read or write the settings a person uses,
+because the next run would otherwise inherit an index cache, a window size and a recent-files list.
+`bench/run.sh` exports four variables into a throwaway folder; this is what each one actually does,
+read out of `src/settings_file.rs` and now asserted by `settings_file::tests` rather than trusted.
+
+| Platform | The variable that owns the folder | The folder |
+|---|---|---|
+| macOS | `HOME` | `$HOME/Library/Application Support/Verilume` |
+| Linux | `XDG_CONFIG_HOME`, else `HOME` | `<xdg>/Verilume`, or `$HOME/.config/Verilume` when it is unset |
+| Windows | `APPDATA` | `%APPDATA%\Verilume` |
+
+The file inside is `state.txt`. Three things outside that table also decide the answer:
+
+- `VERILUME_NO_STATE` (or the older `BIGTEXT_NO_STATE`) short-circuits before any of it and the app
+  remembers nothing. Any value counts, including the empty string, because the test is `is_some()`.
+- A folder named `Verilume-data` next to the executable beats every variable
+  (`settings_file::PORTABLE_DIR`). Isolation therefore means the binary's directory too: the runner
+  uses `target/release`, which has no such folder, and would silently measure a portable install if
+  one were ever created there.
+- `XDG_CACHE_HOME` relocates no state at all — nothing in the sources reads it for settings — and
+  `LOCALAPPDATA` is read only to find Git's bash (`src/pipe.rs:43`), never for state. The runner
+  sets `XDG_CACHE_HOME` anyway, so a host whose owning variable is not the one it expects still
+  cannot reach a real profile.
+
+The line-index cache is not a separate decision: `app::extras::cache_folder()` builds it as
+`state.txt`'s parent joined with `lineindex`, so it lives inside the state folder and moves with
+it, and the setting that switches it on (`index_cache`, default `true` at `src/app/mod.rs:1195` and
+again when `state.txt` is missing at `src/app/extras.rs:1624`) is itself read from that folder. The
+effect on a measured pass is worth being exact about, because it changes what the budgets mean: the
+isolated folder is empty when the pass starts, so the warm-up run pays for a cold index and writes
+the cache, and the measured repeats share it. That is the shape of a normal working day — an opened
+file is usually opened again — and it is the shape the committed baseline was recorded under. What
+the runner removes is the *person's* cache: their real profile cannot flatter a number, and a run
+cannot leave a count behind that the next measurement would find.
+
+Proven by flipping a branch, not by reading it: with the macOS arm changed to read `appdata` and the
+Linux arm changed to prefer `home` over `xdg_config`, all three of
+`state_dir_reads_one_variable_per_platform`,
+`home_alone_names_a_folder_on_mac_and_linux_and_none_on_windows` and
+`only_the_owning_variable_moves_the_state_folder` fail. On the unmodified rule, 8 of 8 pass.
+
+## Proving the window half judges
+
+No window baseline has ever blocked a commit, so the claim was tested on documents instead of
+asserted: a real median window run (12 keys, `macos-aarch64`) used as the baseline, and two
+throwaway copies of it.
+
+```
+first_paint_ms: 57.165 -> 171.495 (over the 1.35x budget)          the copy widened 3×, exit 1
+scroll_idle_p99_ms is no longer reported (was 3.577)               the copy missing one key, exit 1
+```
+
+Both names are keys only the window suite reports, so no core number is judging them. Why they
+cannot live in the core file is measurable rather than a style choice: that same window document
+judged against the committed core baseline reports `22 benchmark regressions`, and the first line
+— `first_screen_ms is no longer reported (was 0.126)` — is not a regression but a key the window
+scenario never emits. Two suites, two files.
+
+## A budget is for one file too
+
+The machine is only half of what a baseline names: `index_mb_s` on a 1 GB fixture is not a promise
+about a 10 GB one, and the difference between them is the size of the file rather than of the code.
+So a document's `file` field is read the same way its `platform` is, and both refusals live in
+the binary, so a hand-made merge meets them too. Observed 2026-12-29 with hand-labelled copies in
+`data/tmp/proof`:
+
+```
+merge: these runs do not agree on one file, so their median measures nothing (BENCHMARKS.md,
+       jsonl-1g.jsonl)                                                                     exit 2
+merge: "…/target-file.json" promises BENCHMARKS.md and these runs measured jsonl-1g.jsonl;
+       record a file for these numbers instead of overwriting a promise                    exit 2
+gate: the baseline measured BENCHMARKS.md and these runs measured jsonl-1g.jsonl; a budget
+     is for one file, not for whichever one is convenient                                  exit 2
+data/tmp/proof/happy.json: the median of 3 runs on macos-aarch64, over
+     testdata/random-lines-1g.txt                                                          exit 0
+```
+
+The last line is the case that must keep working: three real runs of the file the committed
+baseline names, merged into a copy of that baseline, write the file and say what it covers.
+`bench/run.sh --record` now goes through `--merge` rather than copying the median over the
+baseline, so the runner cannot do the one thing the binary refuses. `agreed_fixture` shares its one
+implementation with `agreed_platform`, and `runs_over_two_files_agree_on_no_fixture` is the test
+that holds them apart; taking the first document's file instead of the agreed one fails it.
+
+## What is not gated yet
+
+- No committed baseline exists for any CI class. `.github/workflows/build.yml` (job `bench-gate`)
+  runs `bench/run.sh --suite cli --platform linux-x64 --force --report-only` against the packaged
+  binaries and judges nothing, because a runner's own neighbours move a latency further than most
+  commits: the numbers are filed as an artifact and the job says out loud that `linux-x64` is
+  measured, not promised. Adding `bench/gate/baseline-linux-x64.json` flips that step into a real
+  gate with no workflow change, because the job only passes `--report-only` when the file is absent.
+- No window baseline is committed for any class, so `first_paint_ms`, `startup_first_frame_ms`,
+  `open_worker_ms` and the `scroll_idle_*` budgets have never blocked anything.
+- `bench.yml` runs the window suite nowhere; its jobs are core-only by design (a shared runner
+  has no display), so the window half is gated on a developer machine or not at all. It can now
+  be dispatched against a `ref` rather than a published release, which is the difference between
+  catching a slowdown before it merges and reading about it in the next release notes.
+
+`--report-only` is the runner's word for "this class makes no promise": it measures,
+files the repeats, the median and `machine.json` (with `"mode": "report-only"`, so an
+artifact cannot be mistaken for a verdict) and exits 0 without judging. It refuses to
+combine with `--record`, and it stops being honest the moment a baseline exists for the
+class — which is why the workflow passes it conditionally instead of keeping two copies
+of the same commands. Observed on 2026-12-29, both ways: with no committed baseline the
+run exits 0 printing `core: reported, not judged (no desktop-macos-arm64 baseline)`,
+and with a baseline the same numbers do not hold it still judges and exits 1 with
+`core: 6 benchmark regressions against "…/small-base.json"`. The flag removes the promise, never the
+judgement.

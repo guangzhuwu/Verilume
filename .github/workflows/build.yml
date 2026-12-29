@@ -195,9 +195,13 @@ jobs:
           python3 scripts/check_public_materials.py --self-test
           python3 scripts/check_public_materials.py
 
-  # The numbers a change moves, judged against the budget in bench/gate: a slower build or a bigger
-  # footprint fails the pull request instead of surfacing a release later. It runs the binaries the
-  # job above packaged, so nothing is built twice. BENCHMARKS.md, "The benchmark gate".
+  # The numbers a change moves, measured with the same runner a person uses on a desktop and filed in one
+  # run directory. It runs the binaries the job above packaged, so nothing is built twice. A GitHub
+  # runner is a shared virtual machine: its frame times and latencies move by more than most commits, so
+  # this job reports and uploads numbers and judges them only if a baseline for this class has been
+  # committed by hand. Nothing here writes a baseline — `bench/run.sh --record` on a quiet desktop is the
+  # only way one is made, and `bench/gate/README.md` says who may commit it. BENCHMARKS.md, "The benchmark
+  # gate".
   bench-gate:
     name: bench-gate
     needs: build
@@ -208,37 +212,31 @@ jobs:
           name: verilume-linux-x64
           path: pkg
 
-      # Only the budgets are needed here, and they are read from the branch being merged.
+      # The runner and the budgets, read from the branch being merged: a run is judged by the rules that
+      # ship with the code it measures.
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            bench/run.sh
             bench/gate
           sparse-checkout-cone-mode: false
 
       - name: Bench
         run: |
           bin=pkg/verilume-linux-x64
-          mkdir -p out
           "$bin/gen-testfiles" --out testdata --only random-lines-1g
-          f=testdata/random-lines-1g.txt
-          "$bin/verilume-bench" "$f" --no-replace > out/warmup.txt
-          for run in 1 2 3; do
-            "$bin/verilume-bench" "$f" --json "out/run$run.json" > "out/run$run.txt"
-          done
-          "$bin/verilume-bench" --merge out/gate-median.json out/run1.json out/run2.json \
-            out/run3.json
-
-      - name: Gate
-        run: |
-          bin=pkg/verilume-linux-x64
+          # --force because the two preconditions this project holds a desktop to — an idle machine and
+          # 25 GB of headroom — are not what a shared runner offers, and the numbers taken anyway are
+          # filed as measurements rather than evidence.
+          mode=--report-only
           base=bench/gate/baseline-linux-x64.json
-          if [ ! -f "$base" ]; then
-            echo "::error::no committed baseline $base"
-            echo "Commit this job's out/gate-median.json to $base once; the gate judges after."
-            exit 1
+          if [ -f "$base" ]; then
+            mode=
+          else
+            echo "no committed $base: linux-x64 is measured here and promised nowhere"
           fi
-          "$bin/verilume-bench" --gate "$base" bench/gate/thresholds.json out/run1.json \
-            out/run2.json out/run3.json
+          sh bench/run.sh --suite cli --platform linux-x64 --runs 3 --force $mode \
+            --bin-dir "$bin" --fixture testdata/random-lines-1g.txt --out out
 
       - uses: actions/upload-artifact@v7
         if: always()

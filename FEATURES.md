@@ -4,6 +4,10 @@ Everything Verilume does, in detail. The [README](README.md) has the overview, t
 comparison with other editors; [USAGE.md](USAGE.md) has the command line, `verilume-cli` and the
 keyboard shortcuts.
 
+A duration or a throughput quoted below is one observation from the version that
+wrote it. The numbers a machine re-judges on every recorded run are the keys in
+[BENCHMARKS.md](BENCHMARKS.md#what-the-committed-gate-holds-0270-macos-arm64) and `bench/gate/`.
+
 - **Open anything**: File → Open, drag & drop, command line (`verilume file.txt`), Windows
   "Open with" (registered by the installer), multiple tabs. A closed tab's file stays on a
   stack, and **File → Reopen closed tab** (Alt+Shift+T) takes the tabs back newest-first;

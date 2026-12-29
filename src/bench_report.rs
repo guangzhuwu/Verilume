@@ -78,6 +78,92 @@ pub fn median(runs: &[Value]) -> Value {
     })
 }
 
+/// The machine one document says it was measured on, spelled as [`run_json`] stamps it:
+/// `{os}-{arch}` from `std::env::consts`, e.g. `macos-aarch64`. `None` when it does not say.
+pub fn platform_of(doc: &Value) -> Option<String> {
+    doc.get("platform")
+        .and_then(Value::as_str)
+        .map(String::from)
+}
+
+/// The stamp a set of runs agrees on, or `None` when they disagree or any of them does not say.
+/// A median of numbers from two machines is a number from neither, so a baseline may only be built
+/// from runs that came from one class. The file name of a baseline is a person's claim about a
+/// machine; this is the machine's own answer.
+pub fn agreed_platform(runs: &[Value]) -> Option<String> {
+    agreed(runs, platform_of)
+}
+
+/// The file one document says it measured, spelled as [`run_json`] writes it. `None` when it does not
+/// say, which makes the numbers a report about an unnamed input.
+pub fn fixture_of(doc: &Value) -> Option<String> {
+    doc.get("file").and_then(Value::as_str).map(String::from)
+}
+
+/// The file a set of runs agrees on, or `None` when they differ or any is silent. A median of a 1 GB
+/// scan and a 10 GB scan is a throughput figure for a file nobody measured, and a baseline written
+/// from it would promise the wrong thing to the next run.
+pub fn agreed_fixture(runs: &[Value]) -> Option<String> {
+    agreed(runs, fixture_of)
+}
+
+/// The one value every document shares for a field, or `None` when any document differs or stays
+/// silent. Both identity questions a gate asks — which machine, which file — are this shape.
+fn agreed(runs: &[Value], of: fn(&Value) -> Option<String>) -> Option<String> {
+    let first = of(runs.first()?)?;
+    let agrees = runs
+        .iter()
+        .all(|r| of(r).as_deref() == Some(first.as_str()));
+    agrees.then_some(first)
+}
+
+/// How one set of numbers moved against another, biggest movement first. `--record` prints this
+/// before it overwrites a baseline, so widening a promise is a line in the commit rather than a
+/// number a reviewer has to subtract. A metric that appeared or went away is movement too, and the
+/// loudest kind: `gone` means the next gate will fail on it.
+pub fn delta(old: &Value, new: &Value) -> Vec<String> {
+    let (a, b) = (numbers(old), numbers(new));
+    let mut moved: Vec<(f64, String)> = Vec::new();
+    for name in a
+        .keys()
+        .chain(b.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let (was, now) = (a.get(name), b.get(name));
+        let line = match (was, now) {
+            (Some(w), Some(n)) => {
+                // A baseline of zero has no percentage to move by, and "+inf%" is not a fact a
+                // reader can use, so growth out of zero gets its own words and sorts with changes.
+                if *w == 0.0 && *n != 0.0 {
+                    (
+                        f64::MAX,
+                        format!("{name}: {} -> {} (from zero)", num(*w), num(*n)),
+                    )
+                } else {
+                    let ratio = if *w == 0.0 { 1.0 } else { n / w };
+                    let pct = (ratio - 1.0) * 100.0;
+                    (
+                        (ratio - 1.0).abs(),
+                        format!("{name}: {} -> {} ({pct:+.1}%)", num(*w), num(*n)),
+                    )
+                }
+            }
+            (Some(w), None) => (f64::MAX, format!("{name}: gone (was {})", num(*w))),
+            (None, Some(n)) => (f64::MAX, format!("{name}: new at {}", num(*n))),
+            (None, None) => continue,
+        };
+        moved.push(line);
+    }
+    // Biggest movement first, so the line that matters is the first one a skimming reader sees. A
+    // metric that appeared or vanished sorts with the changes, not among the stable ones.
+    moved.sort_by(|x, y| {
+        y.0.partial_cmp(&x.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| x.1.cmp(&y.1))
+    });
+    moved.into_iter().map(|(_, line)| line).collect()
+}
+
 /// Why this run does not hold the budget, one line per problem, sorted by metric. Empty means it
 /// holds. `rules` maps a metric to `{ "kind": "latency" | "throughput" | "memory", "ratio": n }` or
 /// to an absolute `{ "max": n }` / `{ "min": n }`. A judged metric that stops being reported, and a
@@ -175,6 +261,117 @@ mod tests {
         assert_eq!(v["metrics"]["search_literal_mb_s"], json!(900.0), "{text}");
         assert!(v["version"].is_string(), "{text}");
         assert!(v["platform"].is_string(), "{text}");
+    }
+
+    #[test]
+    fn the_document_names_the_machine_that_measured_it() {
+        // The cross-machine guard rests on this spelling matching what `run_json` writes; if one of
+        // the two changes, the other says so in a failing test rather than in a review.
+        let text = run_json(&[("open_ms".to_string(), 1.5)], "f.txt", 10);
+        let doc: Value = serde_json::from_str(&text).unwrap();
+        let stamped = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+        assert_eq!(
+            platform_of(&doc).as_deref(),
+            Some(stamped.as_str()),
+            "{text}"
+        );
+        assert_eq!(
+            agreed_platform(std::slice::from_ref(&doc)).as_deref(),
+            Some(stamped.as_str())
+        );
+    }
+
+    #[test]
+    fn runs_from_two_machines_agree_on_no_platform() {
+        let mine = json!({ "platform": "macos-aarch64", "metrics": { "open_ms": 1.0 } });
+        let other = json!({ "platform": "linux-x86_64", "metrics": { "open_ms": 1.0 } });
+        assert_eq!(
+            agreed_platform(&[mine.clone(), mine.clone()]).as_deref(),
+            Some("macos-aarch64")
+        );
+        assert_eq!(agreed_platform(&[mine, other]), None);
+        assert_eq!(agreed_platform(&[]), None, "no run agrees on nothing");
+    }
+
+    #[test]
+    fn the_document_names_the_file_it_measured() {
+        // The same argument as the machine stamp: the refusal reads a field `run_json` writes, so a
+        // change to either spelling fails a test instead of quietly comparing different inputs.
+        let text = run_json(&[("open_ms".to_string(), 1.5)], "random-lines-1g.txt", 10);
+        let doc: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            fixture_of(&doc).as_deref(),
+            Some("random-lines-1g.txt"),
+            "{text}"
+        );
+        assert_eq!(
+            agreed_fixture(std::slice::from_ref(&doc)).as_deref(),
+            Some("random-lines-1g.txt")
+        );
+    }
+
+    #[test]
+    fn runs_over_two_files_agree_on_no_fixture() {
+        let jsonl = json!({ "file": "jsonl-1g.jsonl", "metrics": { "index_mb_s": 4000.0 } });
+        let plain = json!({ "file": "random-lines-1g.txt", "metrics": { "index_mb_s": 9000.0 } });
+        assert_eq!(
+            agreed_fixture(&[jsonl.clone(), jsonl.clone()]).as_deref(),
+            Some("jsonl-1g.jsonl")
+        );
+        assert_eq!(agreed_fixture(&[jsonl, plain.clone()]), None);
+        assert_eq!(agreed_fixture(&[]), None, "no run agrees on nothing");
+        assert_eq!(
+            fixture_of(&json!({ "metrics": {} })),
+            None,
+            "a document that does not name its file measures an unnamed input"
+        );
+    }
+
+    #[test]
+    fn a_document_that_does_not_name_its_machine_has_no_platform() {
+        // Hand-written and older documents are the case: refusing to judge is the only safe answer,
+        // because a silent pass would be a gate reading a number it cannot attribute.
+        let doc = json!({ "metrics": { "open_ms": 1.0 } });
+        assert_eq!(platform_of(&doc), None);
+        assert_eq!(agreed_platform(&[doc.clone(), doc]), None);
+    }
+
+    #[test]
+    fn a_record_shows_which_promise_moved() {
+        let old = metrics(&[("open_ms", 100.0), ("idle_bytes", 10.0)]);
+        let new = metrics(&[("open_ms", 150.0), ("idle_bytes", 10.0), ("copy_mb_s", 5.0)]);
+        let out = delta(&old, &new);
+        assert_eq!(out.len(), 3, "{out:?}");
+        assert_eq!(out[0], "copy_mb_s: new at 5", "{out:?}");
+        assert_eq!(out[1], "open_ms: 100 -> 150 (+50.0%)", "{out:?}");
+        assert_eq!(out[2], "idle_bytes: 10 -> 10 (+0.0%)", "{out:?}");
+    }
+
+    #[test]
+    fn letting_go_of_a_metric_shows_as_gone() {
+        // The number a later gate will fail on, printed while the promise is being rewritten.
+        let out = delta(
+            &metrics(&[("index_lines", 9069553.0)]),
+            &metrics(&[("index_mb_s", 1.0)]),
+        );
+        assert_eq!(out[0], "index_lines: gone (was 9069553)", "{out:?}");
+        assert_eq!(out[1], "index_mb_s: new at 1", "{out:?}");
+    }
+
+    #[test]
+    fn a_zero_baseline_is_not_a_division() {
+        let out = delta(&metrics(&[("a", 0.0)]), &metrics(&[("a", 0.0)]));
+        assert_eq!(out, vec![String::from("a: 0 -> 0 (+0.0%)")], "{out:?}");
+        let out = delta(&metrics(&[("a", 0.0)]), &metrics(&[("a", 5.0)]));
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!(out[0], "a: 0 -> 5 (from zero)", "{out:?}");
+        // A metric that grew out of zero sorts with the ones that moved, above a stable number.
+        let out = delta(
+            &metrics(&[("a", 0.0), ("b", 10.0)]),
+            &metrics(&[("a", 5.0), ("b", 10.0)]),
+        );
+        assert_eq!(out[0], "a: 0 -> 5 (from zero)", "{out:?}");
+        assert_eq!(out[1], "b: 10 -> 10 (+0.0%)", "{out:?}");
     }
 
     #[test]
