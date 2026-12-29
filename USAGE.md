@@ -148,6 +148,8 @@ verilume-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL 
 verilume-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
 verilume-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
                                                                 a repair's undo records, read or folded into one
+verilume-cli ledger-entries LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--field F] [--record R] [--limit N] [--all-findings] [--json]
+                                                                which round wrote a record over, one change to a line
 verilume-cli proposal list [ROOT] [--json]                      the patch inbox read-only, as the app lists it
 verilume-cli gaps FILE [--min 30s] [--top N] [--bursts]         silences and storms, by line number
                                                                 --bursts: the storms of ten stamps
@@ -469,6 +471,7 @@ then a closing total with `mode`, `files`, `restored`, `refused`, `skipped` and 
 on `eval-check` one record for each matching pair and then the totals (with `--keep` or
 `--keep-train`, the totals carry a `clean` or `clean_train` object naming the output and its
 kept lines and dropped records), and for a batch a closing batch total after the per-file totals;
+on `ledger-entries` one record for each change the rounds left and then the totals;
 on `proposal list` one record holding the `proposals`, the `problems` and the `counts`: each
 proposal carries its metadata with `state` (`pending`, `applied` or `dismissed`) and, once applied,
 an `applied` object of `{at, ledger, undone}` with the ledger path relative to the root when it lies
@@ -637,7 +640,8 @@ hidden as **AI → AI settings** say and at most `--limit` bytes of it (16K by d
 that would change a file (`replace`, `print`, `rename`, `repair`, `ledger`, `case`, `split` and
 `sqldump`) are not offered, nor `ask`, which would spend the provider's credits, nor `proposal`,
 which only lists the proposal inbox for a person, nor `mcp`, which would only start another server;
-naming one says why. `-o` and
+naming one says why. `ledger-entries` is that campaign read with
+the writing left out, so a caller that may not change a file is handed that one. `-o` and
 its like write nothing unless `--allow-write` was given, and then only to a name that is not there
 yet and is not a link. With `--allow-write`, `verilume_propose` files a correction proposal as a
 pair of new files under the `.verilume/proposals` folder of the root that holds the target: the
@@ -835,6 +839,20 @@ the patches is only an option while somebody still keeps them, whereas the ledge
 campaign leaves behind. `ledger LEDGER... --files --patch-dir DIR --merge-patch` is the answer that stays a
 patch: it writes each removal into the folder as a `null` and prints the `repair` command that reads the
 null back as a removal, so a drift of a dropped column is closed without the ledger standing in for it.
+The same rounds answer a narrower question, which is the one a person asks when a repaired file does
+not say what they expected: not how a folder of rounds went, but which round wrote this record over
+and what it left there. `ledger-entries LEDGER... --field answer` lists one field
+of one record to a line, oldest round first, with the value on each side whole, and it opens the
+ledgers only: the records file stays shut, so an edit afterwards cannot change the answer, which
+is what a reconciliation of the file cannot promise. `--field` looks for a name the round did not
+spell, and `--record` for the text a key carries, so a digit finds every record whose key holds it.
+`--limit N` is how many are listed, 100 unless told and 0 for all, and the run closes
+with how many entries the ledgers hold against how many it read, because a short list that does not
+mention its own cut is read as the whole campaign. The rounds take the order `--revert` would give
+them, so a row saying a round left a value and the run that could put it back cannot disagree.
+`--json` is one record per change and a closing record of counts, keys and files, and
+a command that writes nothing is one an agent can be handed: `ledger` is withheld from the server
+for the folder of patches it can write, and this is the half of it that only reads.
 A replay needs nothing else: `repair rec.jsonl --replay camp.jsonl --in-place`
 puts the file back to what its rounds left. It is repeated per ledger the way `--revert` is, with the
 newest value winning rather than the oldest; it takes its corrections and its key from the ledgers, so

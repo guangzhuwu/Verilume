@@ -2111,6 +2111,15 @@ Current release notes and downloads live in
   of a campaign and a person concluding from forty rows that nothing else changed; a ledger whose
   rounds find their records by another key is refused by name, because two rounds keyed apart cannot
   both be undone.
+- **The same question from a script**: `verilume-cli ledger-entries LEDGER... --field answer
+  --record '{"id":7}'` lists one field of one record to a line, oldest first, the value on
+  each side in full, a field a round took out or first wrote named as that rather than as the
+  marker the ledger keeps for it, and a closing count of the entries held against the ones read.
+  It opens only the ledgers, so an edit made to the records file afterwards cannot move the
+  answer, and it writes nothing, which is the half a program that may read but not change can be
+  handed: `ledger` is withheld from the MCP server for the patches it can write. `--limit N`
+  is how many are listed, 100 unless told and 0 for all of them, and a list that stopped says
+  so; `--json` is one record per change and then the totals.
 
 - **A server that says how to be reached**: `verilume-cli mcp --print-config` prints the setup an MCP
   client asks for as JSON — the program to run and the switches that name the folders it may read —

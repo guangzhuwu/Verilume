@@ -1685,6 +1685,16 @@ keyboard shortcuts.
   entries it read to reach them, so forty rows are not read as proof that nothing else changed, and
   a walk the status bar cancels gives the window back rather than leaving a part of a run that
   cannot be counted.
+- **`verilume-cli ledger-entries LEDGER…`** is that question with the console as its answer: one
+  field of one record to a line, oldest round first, the value on each side in full rather than the
+  head of it, a field a round took out named as gone rather than as the marker the ledger keeps,
+  and a closing line counting the entries held against the ones the walk read.
+  `--field` and `--record` narrow it as the window's two boxes do, `--limit` is how many changes
+  to list (100 unless told, 0 for every one the filters leave), and `--json` gives one record per
+  change and then the totals. Only the ledgers are opened and nothing is written, so an edit made to
+  the records file afterwards cannot move the answer, and a program that may read but not change
+  can be handed the command: the MCP server offers it while `ledger`, which writes a folder of
+  patches, stays withheld.
 - **File → Audit & Repair → Patch proposals…** is the inbox for corrections an agent files without
   touching a records file: each pair under the root's `.verilume/proposals` folder names its target,
   key fields, reason, creation time and patch row count. Every row carries its lifecycle

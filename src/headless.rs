@@ -1078,6 +1078,33 @@ COMMAND --help (or -h) prints only that command's part of this help;
         lost is still beyond a patch. --merge-patch without --patch-dir is
         refused: a walk that writes no patch has nothing for a null to say.
 
+  ledger-entries LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']]
+          [--field F] [--record R] [--limit N] [--all-findings] [--json]
+        Lists the changes a campaign's ledgers recorded, one field of one record to a
+        line, oldest round first: which round wrote this record over, what the field held
+        before that round, and what the round left there. The rows come from the reader an
+        undo trusts and take the order a revert would give the rounds, so a list that says
+        a field changed cannot disagree with the run that could put its value back. Only
+        the ledgers are opened, and nothing is written, which is why the answer stands here
+        rather than in `ledger`: that command can write a folder of patches, so a program
+        which may read but must not change is not handed it.
+        -r DIR --names finds a folder's ledgers as `ledger` does, and a file two names
+        match is read once; rounds written with different key fields are refused as no one
+        campaign, which is the same agreement an undo asks for.
+        --field F keeps the changes whose field name holds the text whatever case the round
+        spelled it in, and --record R the records whose key holds the text, so one digit finds
+        every record whose key carries it rather than the one record a whole key names.
+        --limit N is how many changes are listed, one hundred unless told otherwise, and 0
+        lists every one the filters leave. The closing line counts the entries the ledgers
+        hold against the ones the walk read, because a short list which does not say it
+        stopped is read as an answer rather than as the head of one.
+        --all-findings names every unreadable line of the ledgers instead of four of them.
+        --json is one record per change with the round, the line of the ledger, the key, the
+        records file, the field and both values in full, and a closing record with the
+        counts, the key fields and the files the rounds named.
+        Exit code 1 when the ledgers hold nothing the filters left, and 2 when a ledger
+        could not be read, disagreed about its key, or held nothing to undo.
+
   proposal list [ROOT] [--json]
         Lists the patch proposals filed under ROOT, the current folder unless named, as
         the app's inbox sees them: whether each is pending, applied or dismissed, when
@@ -1140,7 +1167,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 59] = [
+const COMMANDS: [&str; 60] = [
     "filter",
     "levels",
     "count",
@@ -1169,6 +1196,7 @@ const COMMANDS: [&str; 59] = [
     "shapediff",
     "repair",
     "ledger",
+    "ledger-entries",
     "proposal",
     "join",
     "pivot",
@@ -7654,6 +7682,209 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
     Ok(if records == 0 { 1 } else { 0 })
 }
 
+/// How many changes `ledger-entries` lists when it is not told, which is what a report read from
+/// the top wants: a campaign whose rounds are counted in the tens of thousands answers with the
+/// head of the list and the size of the rest, not with the whole of it.
+const LEDGER_ROWS: usize = 100;
+
+/// One change as the row prints it. Owned rather than borrowed, because the entry a row comes
+/// from is gone before the walk hands over the next one, and a campaign cannot be held in memory
+/// on the way to a screenful of it.
+struct LedgerRow {
+    round: usize,
+    line: u64,
+    key: String,
+    file: Option<PathBuf>,
+    field: String,
+    /// What the field held before the round and what it left: `None` is the field not being there.
+    before: Option<String>,
+    after: Option<String>,
+}
+
+/// Lists what a campaign's ledgers recorded, one field of one record to a line, oldest round
+/// first: the question a person asks when a repaired file does not say what they expected, which
+/// is which round wrote this record over and what it left there. The rows come from the reader an
+/// undo trusts, so a list that says a field changed cannot disagree with the run that could put
+/// its value back. Only the ledgers are opened, and nothing is written, which is the half
+/// `ledger` cannot offer a program that may read but must not change.
+fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--all-findings"],
+        &[
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+            "--field",
+            "--record",
+            "--limit",
+        ],
+    )?;
+    SAY_ALL.with(|s| s.set(a.flag(&["--all-findings"])));
+    let files = file_list(
+        &a.rest,
+        a.opt(&["-r", "--recursive"]),
+        a.opt(&["--names"]),
+        a.opt(&["--except"]),
+        err,
+    )?;
+    if files.is_empty() {
+        return fail("needs LEDGER, the file --ledger wrote");
+    }
+    // The two questions the window asks, with the rules the window uses: a field is looked for by
+    // the name the round did not spell, and a record by the text its key carries.
+    let field = a.opt(&["--field"]).unwrap_or_default().to_lowercase();
+    let record = a.opt(&["--record"]).unwrap_or_default().to_string();
+    let limit = match a.opt(&["--limit"]) {
+        Some(v) => v
+            .parse::<usize>()
+            .map_err(|_| Fail(format!("--limit reads a count, not {v}")))?,
+        None => LEDGER_ROWS,
+    };
+    // Zero is a caller saying it would rather have the whole answer than the head of it, which a
+    // script writing the rows to a file means more often than a person reading a console does.
+    let cap = if limit == 0 { usize::MAX } else { limit };
+    let mut rows: Vec<LedgerRow> = Vec::new();
+    // How many changes the filters left and the limit had no room for: without it a run that
+    // filled its last row in the middle of an entry would report a campaign it had only begun.
+    let left = std::cell::Cell::new(0usize);
+    let got = crate::repair::for_each_entry(&files, &crate::repair::Watch::default(), |e| {
+        if !record.is_empty() && !e.key.contains(&record) {
+            return true;
+        }
+        for c in &e.changes {
+            if !field.is_empty() && !c.field.to_lowercase().contains(&field) {
+                continue;
+            }
+            if rows.len() >= cap {
+                left.set(left.get() + 1);
+                continue;
+            }
+            rows.push(LedgerRow {
+                round: e.round,
+                line: e.line,
+                key: e.key.clone(),
+                file: e.file.clone(),
+                field: c.field.clone(),
+                // The flags are what says a field was not there rather than set to something: the
+                // ledger text cannot, because a removal is written with the sentinel the undo
+                // reads back as a value and an add with the word for nothing.
+                before: if c.added { None } else { c.before.clone() },
+                after: if c.gone { None } else { c.after.clone() },
+            });
+        }
+        rows.len() < cap
+    })
+    .map_err(Fail)?;
+    // One records file is a fact about the campaign rather than about a row: the text says it once,
+    // and a JSON row says it every time, because a reader of one line cannot see the others.
+    let only = (got.files.len() == 1).then(|| got.files[0].clone());
+    let cut = got.entries > got.shown;
+    if json() {
+        for r in &rows {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({
+                    "round": r.round,
+                    "line": r.line,
+                    "key": r.key,
+                    "file": r.file.as_ref().or(only.as_ref()).map(|p| display_path(p)),
+                    "field": r.field,
+                    "before": r.before,
+                    "after": r.after,
+                })
+            )?;
+        }
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "status": "total",
+                "entries": got.entries,
+                "read": got.shown,
+                "listed": rows.len(),
+                "cut": cut || left.get() > 0,
+                "key": got.key,
+                "files": got.files.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
+                "refused": got.refused.len(),
+            })
+        )?;
+        return Ok(if rows.is_empty() { 1 } else { 0 });
+    }
+    if rows.is_empty() {
+        let said = if field.is_empty() && record.is_empty() {
+            "the ledgers record no change".to_string()
+        } else {
+            "the filters left nothing".to_string()
+        };
+        writeln!(out, "{said}")?;
+    }
+    for r in &rows {
+        let was = match &r.before {
+            Some(v) => format!("was {v}"),
+            None => "was absent".to_string(),
+        };
+        let now = match &r.after {
+            Some(v) => format!("now {v}"),
+            None => "now gone".to_string(),
+        };
+        // A file is named on a row only when the rounds speak for several of them: a campaign
+        // of one records file needs no repeated words in its own answer.
+        let file = match (got.files.len() > 1, r.file.as_ref().or(only.as_ref())) {
+            (true, Some(p)) => format!(" [{}]", display_path(p)),
+            _ => String::new(),
+        };
+        writeln!(
+            out,
+            "  round {} line {} {} {}: {}, {}{file}",
+            r.round, r.line, r.key, r.field, was, now
+        )?;
+    }
+    writeln!(
+        out,
+        "{} {} in the ledgers, {} read, {} {} listed",
+        got.entries,
+        if got.entries == 1 { "entry" } else { "entries" },
+        got.shown,
+        rows.len(),
+        if rows.len() == 1 { "change" } else { "changes" },
+    )?;
+    if cut || left.get() > 0 {
+        let mut bits: Vec<String> = Vec::new();
+        if cut {
+            bits.push(format!(
+                "{} {} not read",
+                got.entries - got.shown,
+                if got.entries - got.shown == 1 {
+                    "entry"
+                } else {
+                    "entries"
+                }
+            ));
+        }
+        if left.get() > 0 {
+            bits.push(format!("{} past the limit", left.get()));
+        }
+        writeln!(
+            out,
+            "  the list is the head of the campaign: {}",
+            bits.join(", ")
+        )?;
+    }
+    if !got.key.is_empty() {
+        writeln!(out, "  key: {}", got.key.join(","))?;
+    }
+    named(
+        got.refused.iter().map(|line| format!("unreadable: {line}")),
+        got.refused.len(),
+        "  ",
+        out,
+    )?;
+    Ok(if rows.is_empty() { 1 } else { 0 })
+}
+
 /// Writes `range` of `buf` (with line 1 first when `header` and the range starts later): as it
 /// is to a file, decoded to UTF-8 on the console.
 fn write_slice(
@@ -12322,6 +12553,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "replace"
             | "repair"
             | "ledger"
+            | "ledger-entries"
             | "proposal"
             | "saved"
             | "csv"
@@ -12381,6 +12613,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "shapediff" => cmd_shapediff(rest, out, err),
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out, err),
+        "ledger-entries" => cmd_ledger_entries(rest, out, err),
         "proposal" => cmd_proposal(rest, out, err),
         "join" => cmd_join(rest, out),
         "pivot" => cmd_pivot(rest, out),
@@ -24010,6 +24243,281 @@ mod tests {
         assert!(err.contains("verilume repair:"), "{err}");
         // The file it could reach went back all the same, which is the half a refusal must not undo.
         assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
+    }
+
+    /// The window's question, asked of a script: which round wrote this record over, and
+    /// what did it leave there. The rows are the ledger's, the order is the undo's, and the
+    /// records file stays shut, which is what makes the answer hold after somebody edits it.
+    #[test]
+    fn ledger_entries_lists_the_change_each_round_left() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let p1 = file(
+            &d,
+            "p1.jsonl",
+            b"{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let l1 = file(&d, "l1.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &p1,
+            "--in-place",
+            "--ledger",
+            &l1,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        // One record written twice is two rounds of the same key, so the answer says which
+        // round left which value rather than only that the record moved.
+        let p2 = file(&d, "p2.jsonl", b"{\"id\":1,\"q\":\"LAST\"}\n");
+        let l2 = file(&d, "l2.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &p2,
+            "--in-place",
+            "--ledger",
+            &l2,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        // Named newest first: the order the rounds take is a fact about the campaign rather
+        // than about how the files happened to be passed.
+        let (code, out, _) = run_args(&["ledger-entries", &l2, &l1]);
+        assert_eq!(code, 0, "{out}");
+        for want in [
+            "round 0 line 1 {\"id\":1} q: was \"a\", now \"A\"",
+            "round 0 line 2 {\"id\":2} q: was \"b\", now \"B\"",
+            "round 1 line 1 {\"id\":1} q: was \"A\", now \"LAST\"",
+        ] {
+            assert!(out.contains(want), "{out}");
+        }
+        assert!(
+            out.contains("3 entries in the ledgers, 3 read, 3 changes listed"),
+            "{out}"
+        );
+        assert!(out.contains("key: id"), "{out}");
+        let rows = |text: &str| text.lines().filter(|l| l.starts_with("  round")).count();
+        assert_eq!(rows(&out), 3, "{out}");
+        // The two filters are the window's: a field by a name the round did not spell, and a
+        // record by the text its key carries.
+        let (code, out, _) = run_args(&["ledger-entries", &l1, &l2, "--field", "Q"]);
+        assert_eq!((code, rows(&out)), (0, 3), "{out}");
+        let (code, out, _) = run_args(&["ledger-entries", &l1, &l2, "--record", "{\"id\":2}"]);
+        assert_eq!((code, rows(&out)), (0, 1), "{out}");
+        // A field no round wrote is an empty list with a reason, not a run that says nothing.
+        let (code, out, _) = run_args(&["ledger-entries", &l1, &l2, "--field", "nope"]);
+        assert_eq!(
+            (code, out.contains("the filters left nothing")),
+            (1, true),
+            "{out}"
+        );
+        // Nothing is asked of the records file, so a hand edit afterwards leaves the answer of
+        // the rounds standing, which is the half a reconciliation of the file cannot see.
+        std::fs::write(
+            &rec,
+            b"{\"id\":1,\"q\":\"HACKED\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        )
+        .unwrap();
+        let (code, out, _) = run_args(&["ledger-entries", &l1, &l2]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("was \"a\", now \"A\""), "{out}");
+    }
+
+    /// A list that stopped short has to say so, including the case a count of entries cannot see: a
+    /// limit that filled up in the middle of the last entry the walk read.
+    #[test]
+    fn ledger_entries_says_what_a_cut_left_out() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"a\":\"x\",\"b\":\"y\",\"c\":\"z\"}\n",
+        );
+        let p = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"a\":\"X\",\"b\":\"Y\",\"c\":\"Z\"}\n",
+        );
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &p,
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let rows = |text: &str| text.lines().filter(|l| l.starts_with("  round")).count();
+        let (code, out, _) = run_args(&["ledger-entries", &l, "--limit", "2"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(rows(&out), 2, "{out}");
+        assert!(
+            out.contains("1 entry in the ledgers, 1 read, 2 changes listed"),
+            "{out}"
+        );
+        assert!(
+            out.contains("the list is the head of the campaign: 1 past the limit"),
+            "{out}"
+        );
+        // Zero is the caller asking for the whole answer, which leaves nothing to apologise for.
+        let (code, out, _) = run_args(&["ledger-entries", &l, "--limit", "0"]);
+        assert_eq!((code, rows(&out)), (0, 3), "{out}");
+        assert!(!out.contains("head of the campaign"), "{out}");
+        // The default is a count too, and a campaign of three edits falls short of one hundred
+        // rows by nothing, so only a real cut is named.
+        let (code, out, _) = run_args(&["ledger-entries", &l]);
+        assert_eq!((code, rows(&out)), (0, 3), "{out}");
+        let (code, _, err) = run_args(&["ledger-entries", &l, "--limit", "two"]);
+        assert_eq!(
+            (code, err.contains("--limit reads a count")),
+            (2, true),
+            "{err}"
+        );
+    }
+
+    /// Why the rows are here rather than only in the window: a script needs the value whole, and a
+    /// field a round took out has to be told apart from one it never wrote.
+    #[test]
+    fn ledger_entries_json_carries_every_value_whole() {
+        let d = tempfile::tempdir().unwrap();
+        let long = "\"".to_string() + &"L".repeat(90) + "\"";
+        let short = "\"".to_string() + &"S".repeat(70) + "\"";
+        let first = format!("{{\"id\":1,\"q\":{long},\"gone\":\"here\"}}\n");
+        let rec = file(&d, "rec.jsonl", first.as_bytes());
+        // A null of a patch is the field to take out only to a run that was told, so the
+        // campaign and the reading have to agree about it the way these rows do.
+        let patch = format!("{{\"id\":1,\"q\":{short},\"gone\":null,\"added\":\"N\"}}\n");
+        let p = file(&d, "p.jsonl", patch.as_bytes());
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &p,
+            "--in-place",
+            "--ledger",
+            &l,
+            "--merge-patch",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = run_args(&["ledger-entries", &l, "--json"]);
+        assert_eq!(code, 0, "{out}");
+        let rows: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one record per change, then the totals"))
+            .collect();
+        assert_eq!(rows.len(), 4, "{out}");
+        assert_eq!(rows[0]["field"], "q");
+        assert_eq!(rows[0]["before"], long, "the value is handed over whole");
+        assert_eq!(rows[0]["after"], short);
+        assert_eq!(rows[0]["round"], 0);
+        assert_eq!(rows[0]["key"], "{\"id\":1}");
+        assert_eq!(
+            rows[1]["after"],
+            serde_json::Value::Null,
+            "a field a round took out says null"
+        );
+        assert_eq!(rows[1]["before"], "\"here\"");
+        assert_eq!(rows[1]["field"], "gone");
+        // The other half of the same rule: a field the record did not have is told as it was, which
+        // the ledger's own word for nothing would have blurred into a value that reads as `null`.
+        assert_eq!(rows[2]["field"], "added");
+        assert_eq!(
+            rows[2]["before"],
+            serde_json::Value::Null,
+            "a field a round wrote for the first time has no before"
+        );
+        assert_eq!(rows[2]["after"], "\"N\"");
+        assert_eq!(rows[3]["status"], "total");
+        assert_eq!(
+            (
+                rows[3]["entries"].as_u64(),
+                rows[3]["listed"].as_u64(),
+                rows[3]["cut"].as_bool(),
+                rows[3]["refused"].as_u64(),
+            ),
+            (Some(1), Some(3), Some(false), Some(0)),
+            "{out}"
+        );
+        let files = rows[3]["files"].as_array().expect("the files named");
+        assert_eq!(files.len(), 1, "{out}");
+        // In the console the same two facts are prose, and the field that went is not shown
+        // as a value that was never there.
+        let (code, out, _) = run_args(&["ledger-entries", &l]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains(&format!("was {long}, now {short}")), "{out}");
+        assert!(out.contains("was \"here\", now gone"), "{out}");
+        assert!(out.contains("was absent, now \"N\""), "{out}");
+        // The sentinel belongs to the ledger and not to the answer: printed as a value it would
+        // read as a round having left an exclamation mark where it left nothing at all.
+        assert!(!out.contains("\"!\""), "the sentinel is not a value: {out}");
+        // One records file needs no name on every row, since a campaign of one file is not a
+        // folder of them.
+        assert!(!out.contains("rec.jsonl]"), "{out}");
+    }
+
+    /// The read-only half of a campaign's audit: a switch that writes is refused by name, a
+    /// folder whose rounds disagree about their key is no one campaign, and a ledger with
+    /// nothing to undo has nothing to list.
+    #[test]
+    fn ledger_entries_refuses_what_it_cannot_do() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let p = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &p,
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        for opt in ["--patch-dir", "--merge", "--force", "-o"] {
+            let (code, _, err) = run_args(&["ledger-entries", &l, opt, "elsewhere"]);
+            assert_eq!(
+                (code, err.contains("unknown option")),
+                (2, true),
+                "{opt}: {err}"
+            );
+        }
+        // Rounds keyed by another field cannot be one campaign, which is the agreement a
+        // revert asks for and the reason two campaigns answer with a refusal, not a list.
+        let other = file(&d, "k.jsonl", b"{\"k\":\"x\",\"v\":\"1\"}\n");
+        let kp = file(&d, "kp.jsonl", b"{\"k\":\"x\",\"v\":\"2\"}\n");
+        let kl = file(&d, "kl.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &other,
+            "--patches",
+            &kp,
+            "--key",
+            "k",
+            "--in-place",
+            "--ledger",
+            &kl,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, _, err) = run_args(&["ledger-entries", &l, &kl]);
+        assert_eq!((code, err.contains("key")), (2, true), "{err}");
+        // A ledger that records nothing can put nothing back, so it is refused in the reader's own
+        // words rather than answered with an empty list that reads as a clean campaign.
+        let empty = file(&d, "empty.jsonl", b"");
+        let (code, out, err) = run_args(&["ledger-entries", &empty]);
+        let said = format!("{out}{err}");
+        assert_eq!((code, said.contains("undo")), (2, true), "{said}");
+        let (code, _, err) = run_args(&["ledger-entries"]);
+        assert_eq!((code, err.contains("needs LEDGER")), (2, true), "{err}");
     }
 
     /// The proposal list is the inbox an agent's suggestions are read through, and asking what is

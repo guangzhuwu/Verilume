@@ -151,6 +151,8 @@ impl VerilumeApp {
         let ui = &mut self.ledger;
         ui.open = true;
         ui.ledgers = ledgers;
+        ui.field.clear();
+        ui.record.clear();
         ui.list = None;
         ui.pending = false;
         ui.note = String::new();
@@ -211,8 +213,20 @@ impl VerilumeApp {
                         key: e.key.clone(),
                         file: e.file.clone(),
                         field: c.field.clone(),
-                        before: c.before.as_deref().map(|v| clip(v, WIDTH)),
-                        after: c.after.as_deref().map(|v| clip(v, WIDTH)),
+                        // The flags say a field was absent, the text cannot: a removal comes back
+                        // as the sentinel the ledger writes, and showing those bytes as a value
+                        // would tell a person the round left an exclamation mark where it left
+                        // nothing at all.
+                        before: if c.added {
+                            None
+                        } else {
+                            c.before.as_deref().map(|v| clip(v, WIDTH))
+                        },
+                        after: if c.gone {
+                            None
+                        } else {
+                            c.after.as_deref().map(|v| clip(v, WIDTH))
+                        },
                     });
                     if rows.len() >= CAP {
                         break;

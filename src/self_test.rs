@@ -31099,6 +31099,86 @@ r-2
                 }
             })),
         );
+        // What the ledger writes for a field that is no longer there is a sentinel of its own
+        // making, and what it writes for a field the record never had is the word for nothing.
+        // Neither is a value the record holds, so a row that showed the bytes would say an
+        // exclamation mark sits in a record that has nothing there at all.
+        s(
+            "ledger window: an absent value is a dash and not the ledger's sentinel",
+            released(Box::new(|app, c| {
+                const BEFORE: &str = "{\"id\":1,\"q\":\"a\",\"gone\":\"here\"}\n";
+                const PATCH: &str = "{\"id\":1,\"gone\":null,\"fresh\":\"N\"}\n";
+                let dir = c.file("ledger-absent");
+                if c.first() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    let (rec, p, l) = (
+                        dir.join("r.jsonl"),
+                        dir.join("p.jsonl"),
+                        dir.join("l.jsonl"),
+                    );
+                    let made = std::fs::create_dir_all(&dir)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| std::fs::write(&rec, BEFORE).map_err(|e| e.to_string()))
+                        .and_then(|()| std::fs::write(&p, PATCH).map_err(|e| e.to_string()));
+                    let args: Vec<String> = vec![
+                        "repair".into(),
+                        rec.to_string_lossy().into_owned(),
+                        "--patches".into(),
+                        p.to_string_lossy().into_owned(),
+                        "--ledger".into(),
+                        l.to_string_lossy().into_owned(),
+                        "--in-place".into(),
+                        "--merge-patch".into(),
+                    ];
+                    let (mut out, mut err) = (Vec::new(), Vec::new());
+                    let ran = verilume::headless::run(&args, &mut out, &mut err);
+                    if made.is_err() || ran != 0 {
+                        return Step::Fail(format!(
+                            "the round exited {ran}: {}",
+                            String::from_utf8_lossy(&err)
+                        ));
+                    }
+                    app.open_ledger_browser(vec![l]);
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if app.ledger.busy {
+                    return if c.over(Duration::from_secs(20)) {
+                        Step::Fail("the walk neither finished nor answered".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let Some(list) = app.ledger.list.as_ref() else {
+                    return if c.over(Duration::from_secs(20)) {
+                        Step::Fail(format!("no list: {}", app.ledger.note))
+                    } else {
+                        Step::Wait
+                    };
+                };
+                let Ok(rows) = list.rows.as_ref() else {
+                    return Step::Fail("the ledgers refused the walk".into());
+                };
+                // The field names carry the answer: a removal leaves the before and takes the
+                // after, an add is the other way round, and the unchanged field is no row at all.
+                let mut got: Vec<String> = rows
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{}:{}:{}",
+                            r.field,
+                            r.before.clone().unwrap_or_default(),
+                            r.after.clone().unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                got.sort();
+                check(
+                    got == ["fresh::\"N\"", "gone:\"here\":"] as [&str; 2],
+                    format!("the rows of a removal and an add: {got:?}"),
+                )
+            })),
+        );
         // The proposal inbox is the doorway an agent's suggestion comes through: its metadata and
         // patch live beside the records, previewing opens the repair window under the proposal's
         // own key, and dismissing moves the pair aside rather than deleting it. The records file
