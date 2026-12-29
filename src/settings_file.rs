@@ -127,9 +127,10 @@ pub fn parse_log_format(v: &str) -> Option<(String, String)> {
         .then(|| (name.to_string(), pattern.to_string()))
 }
 
-/// The log formats of a settings file, those that compile (a missing or unreadable file has
-/// none).
-pub fn log_formats(path: &Path) -> Vec<std::sync::Arc<crate::logformat::Custom>> {
+/// The log formats a settings file saves, as saved — name and expression, nothing compiled (a
+/// missing or unreadable file has none). Compiling them is the cost of the first reader that needs
+/// them, which is a document being parsed rather than a program starting.
+pub fn log_formats(path: &Path) -> Vec<(String, String)> {
     let Ok(f) = std::fs::File::open(path) else {
         return Vec::new();
     };
@@ -139,16 +140,12 @@ pub fn log_formats(path: &Path) -> Vec<std::sync::Arc<crate::logformat::Custom>>
     while let Ok(Some(whole)) = read_line(&mut r, &mut line, LINE_MAX) {
         let text = String::from_utf8_lossy(&line);
         let text = text.trim_end_matches(['\n', '\r']);
-        if let Some((name, pattern)) = text
+        if let Some(pair) = text
             .strip_prefix("log_format=")
             .filter(|_| whole)
             .and_then(parse_log_format)
         {
-            out.extend(
-                crate::logformat::Custom::new(&name, &pattern)
-                    .ok()
-                    .map(std::sync::Arc::new),
-            );
+            out.push(pair);
         }
     }
     out
@@ -390,9 +387,16 @@ mod tests {
         )
         .unwrap();
         let f = log_formats(&p);
-        assert_eq!(f.len(), 1, "only the format that compiles");
-        assert_eq!(f[0].name, "App");
-        assert_eq!(f[0].columns(), ["time", "level", "msg"]);
+        // What the file saves, as saved: an expression that cannot compile is still a saved format,
+        // and drops out when the first reader has the list compiled (`logformat` tests that).
+        assert_eq!(
+            f.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+            ["App", "Broken", "No groups"]
+        );
+        assert_eq!(
+            f[0].1, r"^(?P<time>\S+) (?P<level>\w+) (?P<msg>.*)",
+            "the pattern keeps its own pipes"
+        );
         assert_eq!(
             parse_log_format("A|b|c"),
             Some(("A".to_string(), "b|c".to_string()))

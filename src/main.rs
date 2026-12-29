@@ -311,6 +311,17 @@ fn main() -> eframe::Result {
 
     // Files go to the Verilume already running, unless asked otherwise.
     let tools = bench.is_some() || self_test.is_some() || tour.is_some() || demo.is_some();
+    // A benchmark told to read a settings file measures the launch a person gets: `bench/run.sh
+    // --with-state` points it at a state folder of its own, so what a returning start spends on
+    // that file becomes a stage in the record rather than a path no measurement has ever taken.
+    // Every other tool run, and every benchmark without the switch, keeps its hands off a person's
+    // file.
+    let warm = bench.is_some() && verilume::env_string("BENCH_PERSIST").is_some();
+    let settings = if tools && !warm {
+        app::Startup::Fresh
+    } else {
+        app::Startup::FromFile
+    };
     if !tools && !user.new_window && !user.stdin && !user.files.is_empty() {
         let start = app::StartOptions {
             files: user.files.clone(),
@@ -408,9 +419,7 @@ fn main() -> eframe::Result {
         "Verilume",
         options,
         Box::new(move |cc| {
-            let persist =
-                bench.is_none() && self_test.is_none() && tour.is_none() && demo.is_none();
-            let mut app = app::VerilumeApp::new(cc, start, process_start, persist);
+            let mut app = app::VerilumeApp::new(cc, start, process_start, settings);
             #[cfg(target_os = "macos")]
             {
                 app.unseen = unseen;
@@ -420,11 +429,13 @@ fn main() -> eframe::Result {
                 }
             }
             // The self-test, the tour, the demo and the benchmark drive and capture the main
-            // window only, so the find window is drawn inside it there.
-            if !persist {
+            // window only, so the find window is drawn inside it there — including a benchmark that
+            // was told to read a settings file, whose pictures have to stay comparable.
+            if tools {
                 cc.egui_ctx.set_embed_viewports(true);
-            }
-            if persist {
+            } else {
+                // Files asked of a second copy arrive here, and Finder gives its document to the
+                // process it started, which is what `open_docs` was listening for.
                 if let Some(lock) = instance::lock_path() {
                     app.start_instance_server(lock);
                 }

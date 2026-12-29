@@ -21,6 +21,9 @@
 #   --report-only     measure and file the run, judge nothing where no baseline exists, and exit 0:
 #                     for a machine class this project has decided not to promise numbers from
 #   --no-state        also set VERILUME_NO_STATE: a first run, not a returning one
+#   --with-state      also set VERILUME_BENCH_PERSIST, which lets the window suite read and write a
+#                     settings file: the launch a returning person gets, including what reading a
+#                     populated file costs. The file is still the run directory's own.
 #   --keep-run        keep the isolated state folder instead of removing it
 #   --force           measure anyway on a full volume, a loaded machine, or a kernel whose load this
 #                     script cannot read; the run directory says which of the three it was
@@ -95,6 +98,7 @@ thresholds=bench/gate/thresholds.json
 record=0
 report=0
 nostate=0
+withstate=0
 keep=0
 force=0
 
@@ -113,6 +117,7 @@ while [ $# -gt 0 ]; do
     --record) record=1; shift ;;
     --report-only) report=1; shift ;;
     --no-state) nostate=1; shift ;;
+    --with-state) withstate=1; shift ;;
     --keep-run) keep=1; shift ;;
     --force) force=1; shift ;;
     -h | --help)
@@ -136,6 +141,9 @@ esac
 [ "$runs" -ge 1 ] || fail "--runs is at least 1"
 if [ "$record" = 1 ] && [ "$report" = 1 ]; then
     fail "--record and --report-only contradict each other: one writes a promise, the other says none is made"
+fi
+if [ "$nostate" = 1 ] && [ "$withstate" = 1 ]; then
+    fail "--no-state and --with-state contradict: one refuses the file, the other reads it"
 fi
 case "$scenario" in
     scroll | view | wrap | hex | edit | search:* | close-search | close-replace) ;;
@@ -252,6 +260,16 @@ export XDG_CACHE_HOME="$state/Cache"
 export APPDATA="$state/Data"
 if [ "$nostate" = 1 ]; then
     export VERILUME_NO_STATE=1
+fi
+# Which launch the numbers came from, so the run document says so: an empty folder that was never
+# written, one the application refuses outright, or one a warm-up run of this very directory filled.
+state_word=isolated-home
+if [ "$nostate" = 1 ]; then
+    state_word=VERILUME_NO_STATE
+fi
+if [ "$withstate" = 1 ]; then
+    state_word=isolated-home+settings
+    export VERILUME_BENCH_PERSIST=1
 fi
 
 # One warm-up run before the measured ones: the first start pays for a cold page cache and a cold
@@ -433,7 +451,7 @@ load_end=$(load_now)
     echo "  \"suite_measured\": \"$ran\","
     echo "  \"window_skip_reason\": $([ -n "$gui_reason" ] && [ "$run_gui" = 0 ] && echo "\"$gui_reason\"" || echo "null"),"
     echo "  \"scenario\": $([ "$run_gui" = 1 ] && echo "\"$scenario\"" || echo "null"),"
-    echo "  \"state\": \"$([ "$nostate" = 1 ] && echo VERILUME_NO_STATE || echo isolated-home)\","
+    echo "  \"state\": \"$state_word\","
     echo "  \"runs\": $runs,"
     echo "  \"mode\": \"$([ "$record" = 1 ] && echo record ||
         { [ "$report" = 1 ] && echo report-only || echo judge; })\","

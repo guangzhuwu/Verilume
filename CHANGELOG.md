@@ -2209,6 +2209,31 @@ Current release notes and downloads live in
   group says plainly that nothing is listening: Verilume starts no server of its own, and the one
   that launches it is a program the user already trusts.
 
+### Changed
+
+- **A returning start shows its document before it does its housekeeping**: the launch used to
+  compile every saved log format's regexes, and make the journal folder with its directories, its
+  lock file and its listing, between reading `state.txt` and painting the window — measured 358 ms
+  before the first frame on a profile holding 600 saved formats. `logformat` now keeps the saved
+  lines beside the compiled ones and builds them once, on the first thread that asks: a worker
+  parsing a log, the formats window, a command-line run that wants to know what a file is. The
+  journal folder is queued as `AfterPaint::Recovery` and opened at the end of the frame that first
+  reports a frame, so a session that opens nothing still journals. The settings that change
+  appearance — theme, scale, font, interface language, code theme — still land inside the creation
+  callback, because a window that restyles itself after appearing is worse than one that waits:
+  `src/app/launch_tests.rs` plants a profile and asserts frame one is drawn in the saved look, that
+  the start compiled none of its 600 expressions, that it opened no folder, and that draining the
+  queue changes nothing the person has seen. `VerilumeApp::new` takes a `Startup` — `FromFile`,
+  `Fresh`, or a test-only `Planted` — instead of deciding by environment sniffing, so a test can
+  take a person's launch path with no settings file behind it.
+- **The automatic update check waits for a painted frame**: the tick ran from the app's `ui` before
+  anything had been painted, and a launch with no recorded check date started its worker, or a first
+  start its consent question, on that very first frame. `update_tick` now returns until a frame has
+  been reported and the schedule reads as one named predicate, `check_due`, which is the sort of
+  thing a test can break; the request itself is untouched — `check_for_updates` spawns a worker and
+  answers over the app's own channel, so a slow or unreachable feed costs that worker its timeouts
+  and costs the window nothing, and Help → Check for updates reports what it always did.
+
 ### Inherited from BigText 0.27.0
 
 - **Chinese encodings** (upstream #46, by @FreshFeel1ng): GBK (which also reads GB2312), GB18030 and Big5

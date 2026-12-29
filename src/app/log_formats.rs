@@ -112,15 +112,11 @@ fn cut(s: &str, n: usize) -> String {
 }
 
 impl VerilumeApp {
-    /// Makes the user's log formats (those that compile) known to everything that reads logs.
+    /// Makes the user's log formats known to everything that reads logs. Nothing is compiled here:
+    /// a saved expression costs its compile once, at the first log that needs it, which is a
+    /// document's worker rather than the window's first frame.
     pub(crate) fn apply_log_formats(&self) {
-        let list = self
-            .settings
-            .log_formats
-            .iter()
-            .filter_map(|(n, p)| Custom::new(n, p).ok().map(Arc::new))
-            .collect();
-        logformat::set_custom_formats(list);
+        logformat::set_custom_formats(self.settings.log_formats.clone());
     }
 
     /// Adds the format being typed, or replaces the one of that name.

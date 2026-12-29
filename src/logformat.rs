@@ -174,17 +174,93 @@ fn without_cr(line: &[u8]) -> &[u8] {
     line.strip_suffix(b"\r").unwrap_or(line)
 }
 
-/// The user's formats, tried when a log is in none of the known ones.
-static CUSTOM: RwLock<Vec<Arc<Custom>>> = RwLock::new(Vec::new());
+/// The user's formats, tried when a log is in none of the known ones. The saved expressions are
+/// kept beside the compiled ones because a start must not compile them: the settings file says what
+/// a person saved, not which of it the document on screen needs, so the first reader pays — on the
+/// thread that reads it, which is a document's worker rather than the window's first frame.
+static CUSTOM: RwLock<Saved> = RwLock::new(Saved::new());
 
-/// Sets the user's formats (the app's Log formats, or the command line's from the settings).
-pub fn set_custom_formats(list: Vec<Arc<Custom>>) {
-    *CUSTOM.write().unwrap_or_else(|e| e.into_inner()) = list;
+/// The running total of [`Saved::compile`]'s attempts, for a test that a start leaves the bill to
+/// the reader that asks.
+static COMPILES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// What a person saved, and its expressions once compiled.
+struct Saved {
+    lines: Vec<(String, String)>,
+    compiled: Vec<Arc<Custom>>,
+    /// Whether `compiled` was built from `lines`, which is what makes an empty list meaningful.
+    armed: bool,
 }
 
-/// The user's formats.
+impl Saved {
+    const fn new() -> Self {
+        Self {
+            lines: Vec::new(),
+            compiled: Vec::new(),
+            armed: false,
+        }
+    }
+
+    /// The compiled list, for a reader that finds the cache already built.
+    fn answer(&self) -> Option<Vec<Arc<Custom>>> {
+        self.armed.then(|| self.compiled.clone())
+    }
+
+    fn compile(&mut self) {
+        // Counted before the work, and counted as attempts: what a start must not pay for is the
+        // compiling, whether or not every expression survives it.
+        COMPILES.fetch_add(
+            self.lines.len() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        // A format whose expression does not compile is left out, as it was when a start built the
+        // list: a hand edit to the settings file cannot bring down log parsing.
+        self.compiled = self
+            .lines
+            .iter()
+            .filter_map(|(n, p)| Custom::new(n, p).ok().map(Arc::new))
+            .collect();
+        self.armed = true;
+    }
+}
+
+/// How many saved expressions this process has tried to compile. A launch that read a settings file
+/// adds nothing to it; the first document that needs the formats pays for all of them once.
+pub fn custom_format_compiles() -> u64 {
+    COMPILES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Sets the user's formats from what the settings hold, which compiles nothing: the app's Log
+/// formats panel, and the command line reading the settings file, both go through here.
+pub fn set_custom_formats(list: Vec<(String, String)>) {
+    *CUSTOM.write().unwrap_or_else(|e| e.into_inner()) = Saved {
+        lines: list,
+        compiled: Vec::new(),
+        armed: false,
+    };
+}
+
+/// The user's formats, compiling the saved expressions the first time anyone asks for them.
 pub fn custom_formats() -> Vec<Arc<Custom>> {
-    CUSTOM.read().unwrap_or_else(|e| e.into_inner()).clone()
+    if let Some(list) = CUSTOM.read().unwrap_or_else(|e| e.into_inner()).answer() {
+        return list;
+    }
+    let mut saved = CUSTOM.write().unwrap_or_else(|e| e.into_inner());
+    if !saved.armed {
+        saved.compile();
+    }
+    saved.compiled.clone()
+}
+
+/// What the settings hold, as held: the names and expressions in the order they were saved, with
+/// nothing compiled and nothing dropped for not compiling. A start that read a settings file hands
+/// its formats over this way, so a test can see the hand-off without being the one that pays.
+pub fn custom_formats_lines() -> Vec<(String, String)> {
+    CUSTOM
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .lines
+        .clone()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2115,6 +2191,37 @@ pub fn write_summary<W: Write>(r: &Report, f: &Format, out: &mut W, top: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A saved list costs its compile to the first reader that asks, not to the start that read it.
+    #[test]
+    fn a_saved_list_compiles_when_it_is_first_asked() {
+        let mut saved = Saved::new();
+        assert!(!saved.armed);
+        // Nothing asked yet: an unarmed cache answers nothing, not even an empty list.
+        assert!(saved.answer().is_none());
+        // What a settings file holds: two formats that compile and one that cannot.
+        saved.lines = vec![
+            ("App".into(), r"(?P<time>\S+) (?P<msg>.*)".into()),
+            ("Broken".into(), "(?P<x>".into()),
+            ("Svc".into(), r"^(?P<lvl>\w+)".into()),
+        ];
+        assert!(
+            saved.answer().is_none(),
+            "holding a list compiles none of it"
+        );
+        saved.compile();
+        let got = saved.answer().expect("asked, so answered");
+        assert_eq!(
+            got.iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
+            ["App", "Svc"],
+            "a pattern that does not compile is left out, as before"
+        );
+        // Armed and empty is an answer too: a reader must not compile again because a list is
+        // blank.
+        let mut blank = Saved::new();
+        blank.compile();
+        assert_eq!(blank.answer().map(|v| v.len()), Some(0));
+    }
 
     fn rows(f: &Format, lines: &[&str]) -> Vec<Vec<String>> {
         let mut sp = Splitter::new(f);

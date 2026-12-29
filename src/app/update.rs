@@ -232,27 +232,37 @@ enum Action {
 impl VerilumeApp {
     /// Starts the automatic check when it is due; called every frame.
     pub(super) fn update_tick(&mut self) {
+        // A frame the person has not seen yet is no place for update business: the question and the
+        // check both wait until the window has been painted, so neither a dialog nor a thread
+        // spawned for a feed can be what holds a first screen. Development builds, benchmarks and
+        // the self-test never check on their own.
+        if self.first_frame.is_none() || !self.persist || cfg!(debug_assertions) {
+            return;
+        }
         let u = &self.update;
-        // The first start asks before anything goes out (benchmarks and the self-test do not).
-        if !u.asked && !u.ask_later && self.persist && !u.dialog_open() {
+        // The first start asks before anything goes out.
+        if !u.asked && !u.ask_later && !u.dialog_open() {
             self.update.stage = Stage::Ask;
             return;
         }
-        // Debug builds (development), benchmarks and the self-test never check on their own.
-        if !u.auto
-            || !self.persist
-            || cfg!(debug_assertions)
-            || u.running
-            || u.pending.is_some()
-            || u.dialog_open()
-        {
-            return;
-        }
-        if u.retry_at.is_none_or(|t| Instant::now() >= t)
-            && now().abs_diff(u.last_check) >= CHECK_INTERVAL
-        {
+        if self.check_due() {
             self.check_for_updates(false);
         }
+    }
+
+    /// Whether the automatic check may go out now: a painted frame, an agreement to check, nothing
+    /// already running or waiting for an answer, and the day since the last one come round. The
+    /// request itself runs on a worker either way; this says whether the app asks for it.
+    fn check_due(&self) -> bool {
+        let u = &self.update;
+        self.first_frame.is_some()
+            && u.auto
+            && self.persist
+            && !u.running
+            && u.pending.is_none()
+            && !u.dialog_open()
+            && u.retry_at.is_none_or(|t| Instant::now() >= t)
+            && now().abs_diff(u.last_check) >= CHECK_INTERVAL
     }
 
     /// Help > Check for updates (`manual`: the dialog shows the answer, even "up to date"),
@@ -720,6 +730,38 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], strong: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_check_waits_for_a_frame_the_person_has_seen() {
+        let mut app = crate::app::test_app();
+        app.persist = true;
+        app.update.asked = true;
+        app.update.auto = true;
+        // Everything the schedule asks for is in place except the painted frame.
+        assert!(
+            !app.check_due(),
+            "the launch frame is for showing the document, not for going out"
+        );
+        app.first_frame = Some(std::time::Duration::from_millis(1));
+        assert!(
+            app.check_due(),
+            "a frame the person has seen is open to the check"
+        );
+        app.update.running = true;
+        assert!(
+            !app.check_due(),
+            "and only one check is in flight at a time"
+        );
+        app.update.running = false;
+        app.update.pending = Some(Pending::Replaced {
+            version: Version::parse("9.9.9").unwrap(),
+            exe: PathBuf::from("/a/Verilume"),
+        });
+        assert!(
+            !app.check_due(),
+            "an answer waiting to be applied holds the next check too"
+        );
+    }
 
     #[test]
     fn checks_on_its_own_only_after_the_user_agreed() {

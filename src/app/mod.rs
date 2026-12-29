@@ -62,6 +62,8 @@ pub mod json_validate;
 pub mod keymap_file;
 pub mod keymaps;
 pub mod keynav;
+#[cfg(test)]
+mod launch_tests;
 pub mod ledger_window;
 pub mod levels;
 pub mod lines_edit;
@@ -577,6 +579,9 @@ pub struct VerilumeApp {
     /// When each part of this launch happened, each measured from `process_start`. The window is
     /// already up when the app is built, so the clock starts before the work it is timed by.
     pub startup: Clock,
+    /// Work the launch hands to the frame after the first paint, so a returning start does not pay
+    /// for an operating system call before it has shown a document.
+    after_paint: VecDeque<AfterPaint>,
     pub bench: Option<crate::bench_ui::BenchUi>,
     pub self_test: Option<crate::self_test::SelfTest>,
     exit_confirmed: bool,
@@ -1152,7 +1157,31 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 pub(crate) fn test_app() -> VerilumeApp {
     let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
-    VerilumeApp::new(&cc, StartOptions::default(), Instant::now(), false)
+    VerilumeApp::new(&cc, StartOptions::default(), Instant::now(), Startup::Fresh)
+}
+
+/// Where a start gets the settings a previous session left. Saying it rather than passing a file
+/// path keeps the one thing that matters visible at the call site: whether this process may touch a
+/// person's settings file at all.
+pub enum Startup {
+    /// The launch a person gets: read the settings file, and save over it on the way out.
+    FromFile,
+    /// A tool run: no settings are read, so a benchmark or a self-test cannot disturb a person's
+    /// file.
+    Fresh,
+    /// A test's launch: these settings, applied as though they had been read, with no file behind
+    /// them and nothing written to one. Boxed because the struct is the size of a whole profile and
+    /// the other two variants say everything they need without one.
+    #[cfg(test)]
+    Planted(Box<extras::Persisted>),
+}
+
+/// Something the constructor could not do before the window had been painted, held as the smallest
+/// form of its own argument so a frame's worth of queued work costs nothing to carry.
+enum AfterPaint {
+    /// Open the journal folder: making directories, taking the lock file and listing the folder are
+    /// operating system calls, and the recovery reader only needs them before it reads a document.
+    Recovery(std::path::PathBuf),
 }
 
 /// A Replace All on disk waiting for its confirmation.
@@ -1170,8 +1199,17 @@ impl VerilumeApp {
         cc: &eframe::CreationContext<'_>,
         start: StartOptions,
         process_start: Instant,
-        persist: bool,
+        settings: Startup,
     ) -> Self {
+        // Only a start that read the file is allowed to write it back, and a planted one never read
+        // it, so a test cannot overwrite the person's settings.
+        let persist = matches!(settings, Startup::FromFile);
+        let loaded = match settings {
+            #[cfg(test)]
+            Startup::Planted(p) => Some(*p),
+            Startup::FromFile => Some(extras::load()),
+            Startup::Fresh => None,
+        };
         let (tx, rx) = mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         let waker: Waker = Arc::new(move || ctx.request_repaint());
@@ -1374,6 +1412,7 @@ impl VerilumeApp {
             results_running: false,
             fullscreen: false,
             window_place: None,
+            after_paint: VecDeque::new(),
             compare_texts: Default::default(),
             bin_compare: None,
             bin_pending: None,
@@ -1383,8 +1422,7 @@ impl VerilumeApp {
             link_mode: Default::default(),
         };
         app.search.query.case_sensitive = true;
-        if persist {
-            let mut state = extras::load();
+        if let Some(mut state) = loaded {
             app.startup.mark(Stage::SettingsLoaded);
             app.window_place = state.window;
             if state.unreadable {
@@ -1512,7 +1550,14 @@ impl VerilumeApp {
                 app.settings.font_size = state.font_size.unwrap_or(14.0).clamp(6.0, 72.0);
                 app.settings.syntax = state.syntax.unwrap_or(true);
             }
-            app.start_recovery(recovery::default_dir());
+            // The journal folder is opened after the first paint: making directories, taking a lock
+            // file and listing the folder are the operating system's slowest friends, and the
+            // window does not need any of them to show a document.
+            if app.recovery.enabled {
+                if let Some(dir) = recovery::default_dir() {
+                    app.after_paint.push_back(AfterPaint::Recovery(dir));
+                }
+            }
         }
         // Nothing applies a font again before the first frame, so the glyphs are final here.
         app.startup.mark(Stage::FontsApplied);
@@ -1523,6 +1568,17 @@ impl VerilumeApp {
         }
         app.startup.mark(Stage::LaunchTargets);
         app
+    }
+
+    /// Runs what the launch handed past the first painted frame, once. The frame path has no use
+    /// for the list afterwards, so a step that arrives late (a folder chosen in Settings) is not
+    /// held.
+    pub(crate) fn run_after_paint(&mut self) {
+        for step in std::mem::take(&mut self.after_paint) {
+            match step {
+                AfterPaint::Recovery(dir) => self.start_recovery(Some(dir)),
+            }
+        }
     }
 
     /// Opens the files from the command line (at their lines, followed, searched).
@@ -4236,6 +4292,10 @@ impl eframe::App for VerilumeApp {
             // `_NET_STARTUP_ID` on X11 windows.
             #[cfg(target_os = "linux")]
             jobs::spawn("startup-notify", crate::startup_notify::finish);
+            // The work the launch handed over runs now, after the first frame reached the screen: a
+            // person sees their document a frame before the journal folder exists, and nothing that
+            // writes a journal can happen in that frame.
+            self.run_after_paint();
         }
         // The view marks the frame in which it first laid out text; the launch clock reads the same
         // event from the process's side, which is what a budget on the wait needs.

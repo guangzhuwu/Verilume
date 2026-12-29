@@ -80,9 +80,12 @@ The launch family has one measured stage with no rule, on purpose: `startup_sett
 its cost are reported by every ordinary start, but a gated window run begins with persistence off so
 that it cannot read or write a person's settings, and such a launch never reaches that stage. The
 clock leaves it out rather than reporting zero, because a zero would pass every budget written for
-it. A run made with persistence on does report it, and the gate then asks for the rule by name —
-`no budget for startup_settings_loaded_ms: add a rule to the thresholds file` — which is how that
-number becomes a promise later rather than quietly going unjudged.
+it. `bench/run.sh --suite gui --with-state` is the run that does read a settings file — the
+warm-up fills the run's own state folder and the measured repeats return to it — and it reports the
+stage, so the gate then asks for the rule by name: `no budget for
+startup_settings_loaded_ms: add a rule to the thresholds file`. That is how the number becomes a
+promise later rather than quietly going unjudged; until someone writes the budget, the switch is for
+measurement and a recorded baseline stays on the run the gate can repeat without it.
 
 This is also why `bench/run.sh --record` refuses a window baseline whose repeats did not agree on
 their own metric set: the median would then promise a number this machine only produces while it is

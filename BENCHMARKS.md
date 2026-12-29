@@ -170,7 +170,10 @@ measure it elsewhere, empty the cache before each run:
   moment the process began — the window existing, the settings being read, the fonts being in the
   context, the launch targets being dispatched, the first frame, and the frame that first drew the
   document's own text. A stage a run never reaches is absent from the document rather than reported
-  as zero, because a zero passes every budget written for it.
+  as zero, because a zero passes every budget written for it. One of them needs the run to be told
+  to read a settings file at all: `bench/run.sh --suite gui --with-state` lets the warm-up write the
+  run's own state folder so the measured repeats return to it, which is the launch a returning
+  person gets and the only window run that reports `startup_settings_loaded_ms`.
 - **Launch stage costs** (`--bench-ui`, keys `startup_*_cost_ms`): what each of those stages' own
   work took, measured from the previous stage the same run reached. The distance says how long a
   person waited to get there and the cost says where the time went, which are not the same question:
@@ -320,6 +323,33 @@ of the judged set put `goto_after_max_ms` at 0.287–0.423 ms, and the same set 
 live reported 2.712 ms — one frame, no other number moved. The budget is 2× the baseline precisely
 because the worst frame is the one a scheduler touches, and the gate is loud about it on purpose: the
 answer is to run the set again on a quiet machine, not to edit `thresholds.json` until the noise fits.
+
+### The launch a person gets (`--with-state`)
+
+Every gated window run starts with persistence off so a measurement cannot read or overwrite
+anyone's settings — and such a launch never opens `state.txt`, so the stage that measures it had no
+number to commit. `VERILUME_BENCH_PERSIST=1`, set by `bench/run.sh --suite gui --with-state`, lets
+the warm-up write the run's own state folder and the measured repeats return to a populated one. The
+run document records which of the three launches it measured, and `--no-state` with `--with-state` is
+refused as a contradiction.
+
+One run each on the Apple M5 desktop over the 1 GB fixture, during wave 2 of `startup-footprint`:
+
+| profile | settings read (ms) | the block to fonts applied (ms) |
+| --- | --- | --- |
+| empty state folder (a fresh 2,339-byte file) | 2.0 | 3.4 |
+| this machine's file (3,576 bytes, 50 saved keys, 14 recent paths) | 6.9 | 8.9 |
+| planted heavy file (122 KB: 600 log formats, 1,500 marks, 200 macros, 1,000 key bindings) | 7.8 | 358 |
+| the same heavy file without the 600 `log_format=` lines | 0.7 | 16.7 |
+
+The read is milliseconds; the block was not. Some 341 ms of the heavy profile went to compiling
+regexes before a pixel appeared, and dropping the marks, macros or key bindings instead of the
+formats changed the block by less than the run-to-run noise — which is why the format registry is
+lazy now rather than the settings read being split across threads. A first launch against a repeat
+launch was 1,337 ms to the window existing against 292 ms, all of it the platform bringing in the
+binary and the file rather than anything the application's own setup does. What this section does not
+have is the committed version of the table: three repeats on a quiet machine, which the gate records
+as `baseline-gui-desktop-macos-arm64.json`, is still owed.
 
 ### Re-baselining
 
