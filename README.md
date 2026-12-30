@@ -377,8 +377,10 @@ campaign reconciliation view use the same engine.
 
 Verilume is at **0.27.0**. The first compiled Verilume release is available at
 [guangzhuwu/Verilume releases](https://github.com/guangzhuwu/Verilume/releases/latest). Release files
-use these names; package-manager channels (Scoop, Homebrew, AUR, crates.io, winget) and the VS Code
-extension are not published yet:
+use these names. The measured status of every channel (GitHub releases, package managers and the
+editor extensions) is in [DISTRIBUTION.md](DISTRIBUTION.md); as of 2026-12-30 only GitHub release
+assets are published, while the package-manager channels (Scoop, Homebrew, AUR, crates.io, winget)
+and the VS Code extension are staged, not published yet:
 
 | Platform | Release files |
 | --- | --- |

@@ -337,6 +337,7 @@ fn assert_same(a: &Persisted, b: &Persisted) {
         update_check,
         update_asked,
         skip_version,
+        channel,
         update_checked,
         seen_version,
         marks,
@@ -432,7 +433,8 @@ fn assert_app_keeps(p: &Persisted) {
     }
     let mut u = UpdateUi::default();
     u.restore(p);
-    assert_eq!(u.skipped.map(|v| v.to_string()), p.skip_version);
+    assert_eq!(u.skipped.as_ref().map(|v| v.to_string()), p.skip_version);
+    assert_eq!(u.channel, p.channel.unwrap_or_default());
     assert_eq!(Some(u.last_check).filter(|&t| t > 0), p.update_checked);
     if let Some(f) = p.font_size {
         assert_eq!(f.clamp(6.0, 72.0), f);

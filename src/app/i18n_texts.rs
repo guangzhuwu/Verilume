@@ -3248,4 +3248,10 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Superseded", "Заменено", "Almashtirildi"],
     ["Drifted", "Изменено после записи", "Yozuvdan keyin o'zgargan"],
     ["Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "Проверка: подтверждено {confirmed}, не подтверждено {unconfirmed}, изменено после записи {drifted}.", "Tekshiruv: {confirmed} tasdiqlangan, {unconfirmed} tasdiqlanmagan, {drifted} o'zgargan."],
+    ["Update channel", "Канал обновлений", "Yangilanish kanali"],
+    ["Stable", "Стабильный", "Barqaror"],
+    ["Candidate", "Кандидатный", "Nomzod"],
+    ["Candidate build", "Кандидатная сборка", "Nomzod nusxasi"],
+    ["Candidate build available", "Доступна кандидатная сборка", "Nomzod nusxasi mavjud"],
+    ["This is a candidate build, not a stable release.", "Это кандидатная сборка, а не стабильный выпуск.", "Bu nomzod nusxasi, barqaror reliz emas."],
 ];

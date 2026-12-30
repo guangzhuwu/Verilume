@@ -307,7 +307,9 @@ verilume-cli repair train.jsonl --revert repair.ledger.jsonl --in-place
 
 Verilume 当前版本为 **0.27.0**。首个编译版 Verilume 已发布在
 [guangzhuwu/Verilume releases](https://github.com/guangzhuwu/Verilume/releases/latest)。发布文件使用
-以下名称；软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与 VS Code 扩展尚未发布：
+以下名称。各渠道的实测状态见 [DISTRIBUTION.md](DISTRIBUTION.md)；截至 2026-12-30 仅 GitHub
+发布文件已发布，软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与 VS Code 扩展仍处于
+staged（尚未发布）：
 
 | 平台 | 发布文件 |
 | --- | --- |

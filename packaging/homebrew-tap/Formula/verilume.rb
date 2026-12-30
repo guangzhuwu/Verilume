@@ -1,27 +1,27 @@
 # verilume and verilume-cli from the release binaries, for macOS and Linux. Homebrew does not
 # quarantine a formula's downloads, so macOS opens them without the unsigned-app warning. The
 # tap's update workflow keeps `version` and the checksums at the latest release.
-class Bigtext < Formula
+class Verilume < Formula
   desc "Text editor for huge files that never loads them into memory"
   homepage "https://guangzhuwu.github.io/Verilume/"
-  version "0.7.0"
+  version "0.27.0"
   license "MIT"
 
   on_macos do
     on_arm do
       url "https://github.com/guangzhuwu/Verilume/releases/download/v#{version}/verilume-macos-arm64.tar.gz"
-      sha256 "24a1012e48ed8983ebcfab3078f89765cdde96f9f5e8e0b621e67d9e66540ef2"
+      sha256 "d899e09c2abd7f61ee52f26562a1e0d9de7d00c31377be4022b7ac8ea59236a6"
     end
     on_intel do
       url "https://github.com/guangzhuwu/Verilume/releases/download/v#{version}/verilume-macos-x64.tar.gz"
-      sha256 "25ca65cd95e5d211986714339de9cd7f5874e625c1a38454d8bade36391f2c3c"
+      sha256 "5ebd4018a281ebbb14cc82bcb573d9da8fa857bec5416233c00943c3278e067b"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/guangzhuwu/Verilume/releases/download/v#{version}/verilume-linux-x64.tar.gz"
-      sha256 "5c24fc2a2cd7923cff854e5eb24bc1f823206b42cc2b43b42ef279a0fabadbd4"
+      sha256 "f5edac18b2e4a329f5b71688d6421a26ef94be780e40b4e4e4f5cd76dbe32a2b"
     end
   end
 

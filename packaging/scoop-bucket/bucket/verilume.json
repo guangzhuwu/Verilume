@@ -1,12 +1,12 @@
 {
-    "version": "0.7.0",
+    "version": "0.27.0",
     "description": "Fast text editor for huge files (1-50+ GB): opens 10 GB logs without loading them into memory.",
     "homepage": "https://guangzhuwu.github.io/Verilume/",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/guangzhuwu/Verilume/releases/download/v0.7.0/verilume-windows-x64.zip",
-            "hash": "4a81eacb9b43f52bf1079ce56ae730a488f26e46cad6f287f3198f4ddb8987db"
+            "url": "https://github.com/guangzhuwu/Verilume/releases/download/v0.27.0/verilume-windows-x64.zip",
+            "hash": "f59ba559f241f9626002324c31fd7d6cdbb74d6ca6ebd1fb458337aed12e243c"
         }
     },
     "extract_dir": "verilume-windows-x64",

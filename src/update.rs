@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use base64::Engine as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::jobs::{CancelToken, Progress};
 
@@ -38,40 +40,165 @@ const ARCHIVE_ASSET: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")
     None
 };
 
-/// A release version (major.minor.patch). Pre-releases are never offered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Version(pub u64, pub u64, pub u64);
+/// A release version (major.minor.patch with an optional pre-release suffix such as `beta.2`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pre: Option<String>,
+}
 
 impl Version {
-    /// This build's version; a pre-release build (`0.2.0-beta.1`) counts as its release.
-    pub fn current() -> Version {
-        Version::parse(
-            env!("CARGO_PKG_VERSION")
-                .split(['-', '+'])
-                .next()
-                .unwrap_or(""),
-        )
-        .unwrap_or(Version(0, 0, 0))
+    pub const fn new(major: u64, minor: u64, patch: u64) -> Version {
+        Version {
+            major,
+            minor,
+            patch,
+            pre: None,
+        }
     }
 
-    /// Parses `1.2.3` or a tag such as `v1.2.3`; `1.2` means `1.2.0`. Pre-release versions
-    /// (`1.2.3-rc.1`) give `None`.
+    /// This build's version, including a candidate suffix when `CARGO_PKG_VERSION` carries one.
+    pub fn current() -> Version {
+        Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version::new(0, 0, 0))
+    }
+
+    /// Parses `1.2.3`, `v1.2.3` or `1.2.3-rc.1`; `1.2` means `1.2.0`.
     pub fn parse(s: &str) -> Option<Version> {
         let s = s.trim();
         let s = s.strip_prefix(['v', 'V']).unwrap_or(s);
-        let mut parts = s.split('.').map(|p| p.parse::<u64>().ok());
-        let v = Version(
-            parts.next()??,
-            parts.next().unwrap_or(Some(0))?,
-            parts.next().unwrap_or(Some(0))?,
-        );
-        parts.next().is_none().then_some(v)
+        if s.is_empty() {
+            return None;
+        }
+        let (core, pre) = match s.split_once('-') {
+            Some((core, pre)) => {
+                if !valid_prerelease(pre) {
+                    return None;
+                }
+                (core, Some(pre.to_string()))
+            }
+            None => (s, None),
+        };
+        let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
+        let version = Version {
+            major: parts.next()??,
+            minor: parts.next().unwrap_or(Some(0))?,
+            patch: parts.next().unwrap_or(Some(0))?,
+            pre,
+        };
+        parts.next().is_none().then_some(version)
+    }
+
+    pub fn is_prerelease(&self) -> bool {
+        self.pre.is_some()
+    }
+
+    fn pre_key(&self) -> Option<&str> {
+        self.pre.as_deref()
+    }
+}
+
+fn valid_prerelease(pre: &str) -> bool {
+    !pre.is_empty()
+        && pre
+            .split('.')
+            .all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+}
+
+fn compare_prerelease(a: Option<&str>, b: Option<&str>) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(a), Some(b)) => {
+            let mut left = a.split('.');
+            let mut right = b.split('.');
+            loop {
+                match (left.next(), right.next()) {
+                    (None, None) => return Ordering::Equal,
+                    (None, Some(_)) => return Ordering::Less,
+                    (Some(_), None) => return Ordering::Greater,
+                    (Some(x), Some(y)) => {
+                        let order = match (numeric_id(x), numeric_id(y)) {
+                            (Some(nx), Some(ny)) => nx.cmp(&ny),
+                            (Some(_), None) => Ordering::Less,
+                            (None, Some(_)) => Ordering::Greater,
+                            (None, None) => x.cmp(y),
+                        };
+                        if order != Ordering::Equal {
+                            return order;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn numeric_id(id: &str) -> Option<u64> {
+    id.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| id.parse().ok())
+        .flatten()
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| compare_prerelease(self.pre_key(), other.pre_key()))
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if let Some(pre) = &self.pre {
+            write!(f, "-{pre}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Which releases an installation is offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Channel {
+    /// Released versions only; a candidate is never offered.
+    #[default]
+    Stable,
+    /// Released versions and pre-release candidates.
+    Candidate,
+}
+
+impl Channel {
+    pub fn parse(s: &str) -> Option<Channel> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "stable" => Some(Channel::Stable),
+            "candidate" => Some(Channel::Candidate),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Channel::Stable => "stable",
+            Channel::Candidate => "candidate",
+        }
+    }
+
+    fn admits(self, github_prerelease: bool, version: &Version) -> bool {
+        match self {
+            Channel::Stable => !github_prerelease && !version.is_prerelease(),
+            Channel::Candidate => true,
+        }
     }
 }
 
@@ -98,6 +225,156 @@ pub struct Asset {
     pub size: u64,
     /// Lowercase hex SHA-256 that GitHub computed on upload, when known.
     pub sha256: Option<String>,
+    /// The detached Ed25519 signature asset (`<name>.sig`) published with the release.
+    pub signature: Option<SignatureAsset>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignatureAsset {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: Option<String>,
+}
+
+/// A release-signing public key with the dates during which it is accepted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseKey {
+    pub id: String,
+    pub accepted_from: String,
+    pub retired_from: Option<String>,
+    pub public: Vec<u8>,
+}
+
+/// Parses keyring lines of the form `<id> <accepted-from> <retired-from|-> <base64 public key>`.
+pub fn parse_keyring(text: &str) -> Result<Vec<ReleaseKey>, String> {
+    let mut keys = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() != 4 {
+            return Err(format!("Keyring line {} needs 4 fields.", n + 1));
+        }
+        if !valid_date(fields[1]) || (fields[2] != "-" && !valid_date(fields[2])) {
+            return Err(format!("Keyring line {} has an invalid date.", n + 1));
+        }
+        if keys.iter().any(|k: &ReleaseKey| k.id == fields[0]) {
+            return Err(format!(
+                "Keyring line {} repeats key id {}.",
+                n + 1,
+                fields[0]
+            ));
+        }
+        let public = base64::engine::general_purpose::STANDARD
+            .decode(fields[3])
+            .map_err(|_| format!("Keyring line {} has an invalid public key.", n + 1))?;
+        if public.len() != ring::signature::ED25519_PUBLIC_KEY_LEN {
+            return Err(format!(
+                "Keyring line {} is not a 32-byte Ed25519 key.",
+                n + 1
+            ));
+        }
+        keys.push(ReleaseKey {
+            id: fields[0].to_string(),
+            accepted_from: fields[1].to_string(),
+            retired_from: (fields[2] != "-").then(|| fields[2].to_string()),
+            public,
+        });
+    }
+    if keys.is_empty() {
+        return Err("The release keyring is empty.".into());
+    }
+    Ok(keys)
+}
+
+fn valid_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    if !b
+        .iter()
+        .enumerate()
+        .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    {
+        return false;
+    }
+    let month = s[5..7].parse::<u32>().unwrap_or(0);
+    let day = s[8..10].parse::<u32>().unwrap_or(0);
+    (1..=12).contains(&month) && (1..=31).contains(&day)
+}
+
+/// Verifies a base64 Ed25519 signature over `payload` with a key active on `on_date`
+/// (`YYYY-MM-DD`, UTC), returning the id of the key that verified it.
+pub fn verify_signature(
+    keys: &[ReleaseKey],
+    payload: &[u8],
+    signature_b64: &str,
+    on_date: &str,
+) -> Result<String, String> {
+    let clean: String = signature_b64
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let signature = base64::engine::general_purpose::STANDARD
+        .decode(clean)
+        .map_err(|_| "The update signature is not valid base64.".to_string())?;
+    if signature.len() != 64 {
+        return Err("The update signature has the wrong length.".into());
+    }
+    let mut active = 0usize;
+    for key in keys {
+        let accepted = key.accepted_from.as_str() <= on_date;
+        let retired = key.retired_from.as_deref().is_some_and(|r| on_date >= r);
+        if !accepted || retired {
+            continue;
+        }
+        active += 1;
+        let verifier = ring::signature::UnparsedPublicKey::new(
+            &ring::signature::ED25519,
+            key.public.as_slice(),
+        );
+        if verifier.verify(payload, &signature).is_ok() {
+            return Ok(key.id.clone());
+        }
+    }
+    if active == 0 {
+        return Err(format!(
+            "The update signature cannot be checked: no release signing key is active on {on_date}."
+        ));
+    }
+    Err("The update signature does not match any active release signing key.".into())
+}
+
+/// The committed release keyring compiled into the running build.
+pub fn bundled_keyring() -> Result<Vec<ReleaseKey>, String> {
+    parse_keyring(include_str!("../packaging/release-keyring.txt"))
+}
+
+/// Today's UTC date as `YYYY-MM-DD`.
+pub fn today_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    utc_date_from_unix_days((secs / 86_400) as i64)
+}
+
+fn utc_date_from_unix_days(z: i64) -> String {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 #[derive(Deserialize)]
@@ -125,14 +402,26 @@ struct ApiAsset {
 
 /// The stable releases newer than `current` in a GitHub "list releases" answer, newest first.
 pub fn parse_newer(json: &str, current: Version) -> Result<Vec<Release>, String> {
+    parse_newer_in(json, current, Channel::Stable)
+}
+
+/// The releases newer than `current` admitted by `channel`, newest first.
+pub fn parse_newer_in(
+    json: &str,
+    current: Version,
+    channel: Channel,
+) -> Result<Vec<Release>, String> {
     let list: Vec<ApiRelease> =
         serde_json::from_str(json).map_err(|e| format!("Unexpected answer from GitHub: {e}"))?;
     let mut out: Vec<Release> = list
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease)
+        .filter(|r| !r.draft)
         .filter_map(|r| {
-            let version = Version::parse(&r.tag_name).filter(|v| *v > current)?;
-            let assets = r
+            let version = Version::parse(&r.tag_name)?;
+            if !channel.admits(r.prerelease, &version) || version <= current {
+                return None;
+            }
+            let all: Vec<Asset> = r
                 .assets
                 .into_iter()
                 .map(|a| Asset {
@@ -142,6 +431,25 @@ pub fn parse_newer(json: &str, current: Version) -> Result<Vec<Release>, String>
                     name: a.name,
                     url: a.browser_download_url,
                     size: a.size,
+                    signature: None,
+                })
+                .collect();
+            let signatures: Vec<SignatureAsset> = all
+                .iter()
+                .filter(|a| a.name.ends_with(".sig"))
+                .map(|a| SignatureAsset {
+                    name: a.name.clone(),
+                    url: a.url.clone(),
+                    size: a.size,
+                    sha256: a.sha256.clone(),
+                })
+                .collect();
+            let assets = all
+                .into_iter()
+                .map(|mut a| {
+                    let sig_name = format!("{}.sig", a.name);
+                    a.signature = signatures.iter().find(|s| s.name == sig_name).cloned();
+                    a
                 })
                 .collect();
             Some(Release {
@@ -152,8 +460,8 @@ pub fn parse_newer(json: &str, current: Version) -> Result<Vec<Release>, String>
             })
         })
         .collect();
-    out.sort_by_key(|r| std::cmp::Reverse(r.version));
-    out.dedup_by_key(|r| r.version);
+    out.sort_by(|a, b| b.version.cmp(&a.version));
+    out.dedup_by(|a, b| a.version == b.version);
     Ok(out)
 }
 
@@ -181,8 +489,8 @@ fn net_error(e: ureq::Error) -> String {
     }
 }
 
-/// Asks GitHub for the releases newer than `current`, newest first.
-pub fn check(current: Version) -> Result<Vec<Release>, String> {
+/// Asks GitHub for the releases newer than `current` admitted by `channel`, newest first.
+pub fn check_channel(current: Version, channel: Channel) -> Result<Vec<Release>, String> {
     let mut resp = agent()
         .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
@@ -190,7 +498,12 @@ pub fn check(current: Version) -> Result<Vec<Release>, String> {
         .call()
         .map_err(net_error)?;
     let json = resp.body_mut().read_to_string().map_err(net_error)?;
-    parse_newer(&json, current)
+    parse_newer_in(&json, current, channel)
+}
+
+/// Asks GitHub for the stable releases newer than `current`, newest first.
+pub fn check(current: Version) -> Result<Vec<Release>, String> {
+    check_channel(current, Channel::Stable)
 }
 
 /// How this copy of Verilume updates itself.
@@ -300,6 +613,7 @@ pub fn local_backend() -> &'static str {
             url: String::new(),
             size: 0,
             sha256: None,
+            signature: None,
         })
         .collect();
     let release = Release {
@@ -448,14 +762,50 @@ pub fn download_dir() -> PathBuf {
     std::env::temp_dir().join("verilume-update")
 }
 
-/// Downloads `asset` to `dest` and checks its size and SHA-256; on any failure, or when
-/// `cancel` fires, nothing is left at `dest`.
+/// Downloads `asset` to `dest` and checks its size, SHA-256 and Ed25519 release signature; on any
+/// failure, or when `cancel` fires, nothing is left at `dest`.
 pub fn download(
     asset: &Asset,
     dest: &Path,
     progress: &Progress,
     cancel: &CancelToken,
 ) -> Result<(), String> {
+    let keys = bundled_keyring()?;
+    download_verified(asset, dest, progress, cancel, &keys, &today_utc()).map(|_| ())
+}
+
+fn fetch_signature(signature: &SignatureAsset) -> Result<String, String> {
+    if signature.url.is_empty() {
+        return Err(
+            "The download is unauthenticated: the release signature has no address.".into(),
+        );
+    }
+    let resp = agent().get(&signature.url).call().map_err(net_error)?;
+    let mut text = String::new();
+    resp.into_body()
+        .into_reader()
+        .take(4097)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("The update signature download failed: {e}"))?;
+    if text.len() > 4096 {
+        return Err("The update signature file is too large.".into());
+    }
+    if signature.size > 0 && text.len() as u64 != signature.size {
+        return Err("The update signature file does not match its reported size.".into());
+    }
+    Ok(text)
+}
+
+/// [`download`] against an explicit keyring and date, returning the id of the key that verified
+/// the asset. The destination is only written after both digest and signature pass.
+pub fn download_verified(
+    asset: &Asset,
+    dest: &Path,
+    progress: &Progress,
+    cancel: &CancelToken,
+    keys: &[ReleaseKey],
+    on_date: &str,
+) -> Result<String, String> {
     let part = sibling(dest, ".part");
     let dir = dest.parent().unwrap_or(Path::new("."));
     // Created before the request, so an unwritable folder fails without a download.
@@ -506,13 +856,29 @@ pub fn download(
         // What the guard still holds has not reached the file, so it goes down before the sync.
         file.flush()
             .and_then(|()| file.inner().get_ref().sync_all())
-            .map_err(|e| format!("{}: {e}", part.display()))
+            .map_err(|e| format!("{}: {e}", part.display()))?;
+        let signature = asset.signature.as_ref().ok_or_else(|| {
+            "The download is unauthenticated: the release has no signature file.".to_string()
+        })?;
+        let sig_text = fetch_signature(signature)?;
+        let staged = File::open(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        let key_id = if asset.size == 0 {
+            verify_signature(keys, &[], &sig_text, on_date)?
+        } else {
+            // The file was synced above and the map is dropped before the rename below.
+            let map = unsafe { memmap2::Mmap::map(&staged) }
+                .map_err(|e| format!("{}: {e}", part.display()))?;
+            verify_signature(keys, &map, &sig_text, on_date)?
+        };
+        Ok(key_id)
     })();
     drop(file);
-    match result
-        .and_then(|()| fs::rename(&part, dest).map_err(|e| format!("{}: {e}", dest.display())))
-    {
-        Ok(()) => Ok(()),
+    match result.and_then(|key_id| {
+        fs::rename(&part, dest)
+            .map_err(|e| format!("{}: {e}", dest.display()))
+            .map(|()| key_id)
+    }) {
+        Ok(key_id) => Ok(key_id),
         Err(e) => {
             let _ = fs::remove_file(&part);
             Err(e)
@@ -1055,16 +1421,90 @@ mod tests {
 
     #[test]
     fn versions() {
-        assert_eq!(Version::parse("v0.1.2"), Some(Version(0, 1, 2)));
-        assert_eq!(Version::parse("1.10"), Some(Version(1, 10, 0)));
-        assert_eq!(Version::parse(" 2 "), Some(Version(2, 0, 0)));
-        assert_eq!(Version::parse("1.2.3-rc.1"), None);
+        assert_eq!(Version::parse("v0.1.2"), Some(Version::new(0, 1, 2)));
+        assert_eq!(Version::parse("1.10"), Some(Version::new(1, 10, 0)));
+        assert_eq!(Version::parse(" 2 "), Some(Version::new(2, 0, 0)));
         assert_eq!(Version::parse("1.2.3.4"), None);
         assert_eq!(Version::parse("nightly"), None);
         assert_eq!(Version::parse(""), None);
-        assert!(Version(0, 10, 0) > Version(0, 9, 9));
-        assert_eq!(Version(1, 2, 3).to_string(), "1.2.3");
+        assert!(Version::new(0, 10, 0) > Version::new(0, 9, 9));
+        assert_eq!(Version::new(1, 2, 3).to_string(), "1.2.3");
         assert!(env!("CARGO_PKG_VERSION").starts_with(&Version::current().to_string()));
+    }
+
+    #[test]
+    fn prerelease_versions_order_below_their_release() {
+        let beta2 = Version::parse("1.27.1-beta.2").unwrap();
+        let beta10 = Version::parse("1.27.1-beta.10").unwrap();
+        let release = Version::parse("1.27.1").unwrap();
+        assert_eq!(beta2.to_string(), "1.27.1-beta.2");
+        assert!(beta2 < beta10);
+        assert!(beta10 < release);
+        assert!(release > beta2);
+        assert_eq!(
+            Version::parse("1.2.3-rc.1")
+                .map(|v| v.to_string())
+                .as_deref(),
+            Some("1.2.3-rc.1")
+        );
+        assert_eq!(Version::parse("1.2.3-"), None);
+        assert_eq!(Version::parse("1.2.3-beta..1"), None);
+    }
+
+    const RELEASES_WITH_CANDIDATE: &str = r###"[
+        {"tag_name":"v0.3.0-beta.2","html_url":"https://x/b2","prerelease":true,"assets":[]},
+        {"tag_name":"v0.3.0-beta.1","html_url":"https://x/b1","prerelease":false,"assets":[]},
+        {"tag_name":"v0.2.9","html_url":"https://x/flagged","prerelease":true,"assets":[]},
+        {"tag_name":"v0.1.10","html_url":"https://x/0.1.10","assets":[]},
+        {"tag_name":"v0.1.2","html_url":"https://x/0.1.2","assets":[]}
+    ]"###;
+
+    #[test]
+    fn stable_installations_never_see_prereleases() {
+        let stable = parse_newer_in(
+            RELEASES_WITH_CANDIDATE,
+            Version::new(0, 1, 1),
+            Channel::Stable,
+        )
+        .unwrap();
+        let versions: Vec<Version> = stable.iter().map(|r| r.version.clone()).collect();
+        assert_eq!(
+            versions,
+            [
+                Version::parse("0.1.10").unwrap(),
+                Version::parse("0.1.2").unwrap()
+            ]
+        );
+        assert!(versions.iter().all(|v| !v.is_prerelease()));
+        let default_channel = parse_newer(RELEASES_WITH_CANDIDATE, Version::new(0, 1, 1)).unwrap();
+        assert_eq!(
+            default_channel
+                .iter()
+                .map(|r| r.version.clone())
+                .collect::<Vec<_>>(),
+            versions
+        );
+    }
+
+    #[test]
+    fn candidate_channel_admits_prereleases_newest_first() {
+        let candidate = parse_newer_in(
+            RELEASES_WITH_CANDIDATE,
+            Version::new(0, 1, 1),
+            Channel::Candidate,
+        )
+        .unwrap();
+        let versions: Vec<Version> = candidate.iter().map(|r| r.version.clone()).collect();
+        assert_eq!(
+            versions,
+            [
+                Version::parse("0.3.0-beta.2").unwrap(),
+                Version::parse("0.3.0-beta.1").unwrap(),
+                Version::parse("0.2.9").unwrap(),
+                Version::parse("0.1.10").unwrap(),
+                Version::parse("0.1.2").unwrap(),
+            ]
+        );
     }
 
     const RELEASES: &str = r###"[
@@ -1082,9 +1522,9 @@ mod tests {
 
     #[test]
     fn newer_releases() {
-        let r = parse_newer(RELEASES, Version(0, 1, 1)).unwrap();
-        let v: Vec<Version> = r.iter().map(|r| r.version).collect();
-        assert_eq!(v, [Version(0, 1, 10), Version(0, 1, 2)]);
+        let r = parse_newer(RELEASES, Version::new(0, 1, 1)).unwrap();
+        let v: Vec<Version> = r.iter().map(|r| r.version.clone()).collect();
+        assert_eq!(v, [Version::new(0, 1, 10), Version::new(0, 1, 2)]);
         assert_eq!(r[0].notes, "## What's new in 0.1.10\n- B");
         assert_eq!(r[1].notes, "");
         let zip = r[0].asset("verilume-windows-x64.zip").unwrap();
@@ -1096,8 +1536,10 @@ mod tests {
             r[0].asset("verilume-setup-windows-x64.exe").unwrap().sha256,
             None
         );
-        assert!(parse_newer(RELEASES, Version(0, 1, 10)).unwrap().is_empty());
-        assert!(parse_newer("{\"message\":\"Not Found\"}", Version(0, 1, 1)).is_err());
+        assert!(parse_newer(RELEASES, Version::new(0, 1, 10))
+            .unwrap()
+            .is_empty());
+        assert!(parse_newer("{\"message\":\"Not Found\"}", Version::new(0, 1, 1)).is_err());
     }
 
     fn release(assets: &[&str]) -> Release {
@@ -1108,10 +1550,11 @@ mod tests {
                 url: String::new(),
                 size: 1,
                 sha256: None,
+                signature: None,
             })
             .collect();
         Release {
-            version: Version(9, 0, 0),
+            version: Version::new(9, 0, 0),
             notes: String::new(),
             page: String::new(),
             assets,
@@ -1312,6 +1755,7 @@ mod tests {
             url,
             size: new.len() as u64,
             sha256: None,
+            signature: None,
         };
         // No network here: a file:// URL fails in ureq, and the old file must be left alone.
         let r = update_exe(&asset, &image, &Progress::default(), &CancelToken::new());
@@ -1565,12 +2009,291 @@ mod tests {
         );
     }
 
+    fn signing_key() -> (Vec<u8>, String) {
+        use base64::Engine as _;
+        use ring::signature::KeyPair as _;
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pair = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let public = base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref());
+        (pkcs8.as_ref().to_vec(), public)
+    }
+
+    fn sign(pkcs8: &[u8], payload: &[u8]) -> String {
+        use base64::Engine as _;
+        let pair = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(pair.sign(payload).as_ref())
+    }
+
+    #[test]
+    fn a_valid_signature_verifies_and_reports_its_key_id() {
+        let (private, public) = signing_key();
+        let ring_text = format!("test-2026 2026-01-01 - {public}\n");
+        let keys = parse_keyring(&ring_text).unwrap();
+        let payload = b"the release archive";
+        let sig = sign(&private, payload);
+        assert_eq!(
+            verify_signature(&keys, payload, &sig, "2026-06-01").unwrap(),
+            "test-2026"
+        );
+    }
+
+    #[test]
+    fn a_tampered_payload_fails() {
+        let (private, public) = signing_key();
+        let ring_text = format!("test-2026 2026-01-01 - {public}\n");
+        let keys = parse_keyring(&ring_text).unwrap();
+        let sig = sign(&private, b"the release archive");
+        let err = verify_signature(&keys, b"the tampered archive", &sig, "2026-06-01").unwrap_err();
+        assert!(err.contains("signature"), "{err}");
+    }
+
+    #[test]
+    fn a_signature_from_a_key_outside_the_keyring_fails() {
+        let (private, _) = signing_key();
+        let (_, known_public) = signing_key();
+        let ring_text = format!("known 2026-01-01 - {known_public}\n");
+        let keys = parse_keyring(&ring_text).unwrap();
+        let sig = sign(&private, b"payload");
+        let err = verify_signature(&keys, b"payload", &sig, "2026-06-01").unwrap_err();
+        assert!(err.contains("signature"), "{err}");
+    }
+
+    #[test]
+    fn both_keys_verify_during_rotation_and_retired_key_stops_after() {
+        let (old_private, old_public) = signing_key();
+        let (new_private, new_public) = signing_key();
+        let ring_text =
+            format!("old 2025-01-01 2026-07-01 {old_public}\nnew 2026-01-01 - {new_public}\n");
+        let keys = parse_keyring(&ring_text).unwrap();
+        let payload = b"payload";
+        let old_sig = sign(&old_private, payload);
+        let new_sig = sign(&new_private, payload);
+        let during = "2026-06-30";
+        assert_eq!(
+            verify_signature(&keys, payload, &old_sig, during).unwrap(),
+            "old"
+        );
+        assert_eq!(
+            verify_signature(&keys, payload, &new_sig, during).unwrap(),
+            "new"
+        );
+        let after = "2026-07-01";
+        let err = verify_signature(&keys, payload, &old_sig, after).unwrap_err();
+        assert!(err.contains("signature"), "{err}");
+        assert_eq!(
+            verify_signature(&keys, payload, &new_sig, after).unwrap(),
+            "new"
+        );
+    }
+
+    #[test]
+    fn a_digest_only_substitute_is_reported_as_unauthenticated() {
+        let payload = b"substituted update bytes";
+        let digest = hex(&Sha256::digest(payload));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let served = payload.to_vec();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut req);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                served.len()
+            );
+            std::io::Write::write_all(&mut stream, head.as_bytes()).unwrap();
+            std::io::Write::write_all(&mut stream, &served).unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("verilume.AppImage");
+        fs::write(&dest, b"the installed version").unwrap();
+        let asset = Asset {
+            name: APPIMAGE_ASSET.into(),
+            url: format!("http://{addr}/verilume.AppImage"),
+            size: payload.len() as u64,
+            sha256: Some(digest),
+            signature: None,
+        };
+        let keys = bundled_keyring().unwrap();
+        let err = download_verified(
+            &asset,
+            &dest,
+            &Progress::default(),
+            &CancelToken::new(),
+            &keys,
+            &today_utc(),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(err.contains("unauthenticated"), "{err}");
+        assert_eq!(fs::read(&dest).unwrap(), b"the installed version");
+        assert!(!sibling(&dest, ".part").exists());
+    }
+
+    fn table_statuses(table: &str) -> Vec<(String, String)> {
+        table
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                if !line.starts_with('|') {
+                    return None;
+                }
+                let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+                if cells.len() != 4 {
+                    return None;
+                }
+                let status = cells[1].to_ascii_lowercase();
+                matches!(status.as_str(), "published" | "staged" | "not started")
+                    .then(|| (cells[0].to_ascii_lowercase(), status))
+            })
+            .collect()
+    }
+
+    fn channel_aliases(channel: &str) -> &'static [&'static str] {
+        match channel {
+            "aur" => &["aur", "verilume-bin"],
+            "homebrew cask" => &["homebrew cask", "brew install --cask", "verilume-app"],
+            "homebrew tap" => &["homebrew tap", "homebrew", "brew install"],
+            "scoop bucket" => &["scoop"],
+            "winget" => &["winget"],
+            "crates.io" => &["crates.io", "cargo install verilume"],
+            "vs code marketplace" => &["vs code marketplace", "marketplace.visualstudio"],
+            "open vsx" => &["open vsx", "open-vsx"],
+            "github issues" => &["issue tracker", "github issues"],
+            "github discussions" => &["github discussions"],
+            _ => &[],
+        }
+    }
+
+    fn has_conditional_context(paragraph: &str) -> bool {
+        let words: Vec<&str> = paragraph
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        const MARKERS: &[&str] = &[
+            "not",
+            "no",
+            "never",
+            "until",
+            "once",
+            "if",
+            "when",
+            "after",
+            "before",
+            "require",
+            "requires",
+            "template",
+            "staged",
+            "planned",
+            "would",
+            "will",
+            "while",
+            "prerequisite",
+            "submit",
+            "submitted",
+            "exists",
+            "enabled",
+            "yet",
+        ];
+        words.iter().any(|w| MARKERS.contains(w))
+            || paragraph.contains("尚未")
+            || paragraph.contains("未发布")
+    }
+
+    /// False installability claims in `doc` against the statuses in `table`.
+    pub(super) fn channel_claim_problems(table: &str, doc_name: &str, doc: &str) -> Vec<String> {
+        let statuses = table_statuses(table);
+        let mut problems = Vec::new();
+        for paragraph in doc.split("\n\n") {
+            let trimmed = paragraph.trim();
+            if trimmed.is_empty() || trimmed.lines().all(|l| l.trim_start().starts_with('|')) {
+                continue;
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            let claims = [
+                "is published",
+                "are published",
+                "is available",
+                "are available",
+                "is installable",
+                "are installable",
+                "update to them",
+                "updates to them",
+                "pick up the new version",
+                "picks up the new version",
+                "scoop install",
+                "brew install",
+                "winget install",
+                "cargo install verilume",
+            ];
+            if !claims.iter().any(|c| lower.contains(c)) || has_conditional_context(&lower) {
+                continue;
+            }
+            for (channel, status) in &statuses {
+                if status == "published" {
+                    continue;
+                }
+                if channel_aliases(channel)
+                    .iter()
+                    .any(|alias| lower.contains(alias))
+                {
+                    problems.push(format!(
+                        "{doc_name}: presents {channel} ({status}) as installable"
+                    ));
+                }
+            }
+        }
+        problems
+    }
+
+    #[test]
+    fn docs_never_present_a_staged_channel_as_installable() {
+        const TABLE: &str = include_str!("../DISTRIBUTION.md");
+        const DOCS: &[(&str, &str)] = &[
+            ("README.md", include_str!("../README.md")),
+            ("README.zh.md", include_str!("../README.zh.md")),
+            ("SECURITY.md", include_str!("../SECURITY.md")),
+            ("CONTRIBUTING.md", include_str!("../CONTRIBUTING.md")),
+            ("FEATURES.md", include_str!("../FEATURES.md")),
+            ("USAGE.md", include_str!("../USAGE.md")),
+            ("FORMATS.md", include_str!("../FORMATS.md")),
+            ("DISTRIBUTION.md", TABLE),
+            (
+                "packaging/README.md",
+                include_str!("../packaging/README.md"),
+            ),
+        ];
+        for (name, doc) in DOCS {
+            let problems = channel_claim_problems(TABLE, name, doc);
+            assert!(problems.is_empty(), "{problems:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("README-copy.md");
+        fs::write(
+            &copy,
+            format!(
+                "{}\n\nScoop is available for every platform.\n",
+                include_str!("../README.md")
+            ),
+        )
+        .unwrap();
+        let false_claim = fs::read_to_string(&copy).unwrap();
+        let problems = channel_claim_problems(TABLE, "README-copy.md", &false_claim);
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("scoop bucket") && p.contains("staged")),
+            "{problems:?}"
+        );
+    }
+
     /// Downloads the real latest release for this platform and unpacks it. Needs the network:
     /// `cargo test --lib update -- --ignored`.
     #[test]
     #[ignore]
     fn live_download() {
-        let releases = check(Version(0, 0, 0)).unwrap();
+        let releases = check(Version::new(0, 0, 0)).unwrap();
         let latest = &releases[0];
         println!(
             "latest {} with {} assets",

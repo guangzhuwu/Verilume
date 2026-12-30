@@ -26,6 +26,24 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
+      - name: Publishing status
+        if: always()
+        env:
+          AUR_PUBLISH: ${{ vars.AUR_PUBLISH }}
+          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          needs="(needs variable AUR_PUBLISH and secret AUR_SSH_PRIVATE_KEY)."
+          if [ "$AUR_PUBLISH" != "true" ]; then
+            msg="Push to the AUR is skipped: repository variable AUR_PUBLISH is not 'true'"
+            echo "::notice title=AUR publish skipped::$msg $needs"
+          elif [ -z "$AUR_KEY" ]; then
+            msg="Push to the AUR is skipped: secret AUR_SSH_PRIVATE_KEY is not set"
+            echo "::notice title=AUR publish skipped::$msg $needs"
+          else
+            echo "AUR publishing enabled: AUR_PUBLISH is true and AUR_SSH_PRIVATE_KEY is set."
+          fi
+
       - name: Install tools
         run: pacman -Syu --noconfirm --needed git openssh pacman-contrib jq
 
@@ -70,6 +88,11 @@ jobs:
           AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "$AUR_KEY" ]; then
+            msg="Push to the AUR is skipped: secret AUR_SSH_PRIVATE_KEY is not set"
+            echo "::notice title=AUR publish skipped::$msg (needs variable AUR_PUBLISH and secret AUR_SSH_PRIVATE_KEY)."
+            exit 0
+          fi
           install -dm700 ~/.ssh
           printf '%s\n' "$AUR_KEY" > ~/.ssh/aur
           chmod 600 ~/.ssh/aur

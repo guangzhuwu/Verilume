@@ -3,7 +3,8 @@
 ## Supported versions
 
 Only the latest release gets fixes. Verilume offers new versions itself (**Help → Check for
-updates…**), and Scoop, Homebrew and `cargo install verilume` update to them.
+updates…**). Which package-manager and extension channels are published today is measured in
+[DISTRIBUTION.md](DISTRIBUTION.md); channels marked staged there are not installable yet.
 
 ## Reporting a vulnerability
 
@@ -30,6 +31,9 @@ Verilume opens files from anywhere, so these matter most:
   than the one shown (Verilume runs `ssh`, `docker`, `kubectl` and `journalctl` for remote files
   and logs, and your own command for **Run command on selection…**).
 - The updater installing something other than the release it shows. It downloads only from the
-  project's GitHub releases and checks the file's SHA-256 against the digest GitHub reports.
+  project's GitHub releases, checks the file's size and SHA-256 against the digest GitHub reports,
+  and verifies its Ed25519 release signature against keys compiled into the app
+  (`packaging/release-keyring.txt`). An artifact without a valid signature is refused as
+  unauthenticated before installation is touched.
 
 A crash on a file you made by hand is welcome as a normal bug report too.

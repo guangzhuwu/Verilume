@@ -3,9 +3,9 @@
 cask "verilume-app" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.7.0"
-  sha256 arm:   "b42a761dd69f3fb69ab0d72545ecc7996666a6677b32babeb10653106b0f080f",
-         intel: "b12dac3ac7d9a03acb8030fa7dfcb64b7ea3352d30145742d01a8a356f3f486d"
+  version "0.27.0"
+  sha256 arm:   "965923715f45a107f7a51fbfa1e2b9f8cb1181aec811e4903eb8d48faf042372",
+         intel: "5631259ea2f154d051220649e29bbfcb29d6e4477b84e89d1b876ddd3b42c98f"
 
   url "https://github.com/guangzhuwu/Verilume/releases/download/v#{version}/verilume-macos-#{arch}.app.zip"
   name "Verilume"

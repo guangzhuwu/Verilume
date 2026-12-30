@@ -2830,4 +2830,10 @@ pub static TR: &[(&str, &str)] = &[
     ("Superseded", "Değiştirildi"),
     ("Drifted", "Sapma"),
     ("Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "Doğrulama: {confirmed} onaylandı, {unconfirmed} onaylanmadı, {drifted} sapma."),
+    ("Update channel", "Güncelleme kanalı"),
+    ("Stable", "Kararlı"),
+    ("Candidate", "Aday"),
+    ("Candidate build", "Aday derleme"),
+    ("Candidate build available", "Aday derleme mevcut"),
+    ("This is a candidate build, not a stable release.", "Bu bir aday derlemedir, kararlı bir sürüm değildir."),
 ];

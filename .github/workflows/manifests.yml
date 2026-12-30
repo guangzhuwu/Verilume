@@ -1,0 +1,30 @@
+name: manifests
+
+# Lints every release manifest in packaging/ (AUR PKGBUILD and .SRCINFO, Homebrew formula and
+# cask, Scoop bucket, winget) against the GitHub release each one names. No credentials are
+# needed: the check reads the public release and its SHA256SUMS.txt. Runs on main and PRs rather
+# than release tags, because a tag's release assets do not exist yet while the tag build runs.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git python python-yaml ca-certificates
+
+      - uses: actions/checkout@v7
+
+      - name: Validate manifests against their release
+        run: |
+          set -euo pipefail
+          useradd -m checker
+          su checker -c "cd $GITHUB_WORKSPACE && python3 scripts/check_manifests.py"

@@ -60,6 +60,8 @@ pub struct Persisted {
     /// The user has chosen whether to check for updates automatically.
     pub update_asked: Option<bool>,
     pub skip_version: Option<String>,
+    /// Which releases updates offer: stable only or candidates too.
+    pub channel: Option<verilume::update::Channel>,
     /// Unix time of the last update check.
     pub update_checked: Option<u64>,
     /// The version that saved the settings (after an update, Verilume says what changed).
@@ -530,6 +532,11 @@ pub(super) fn parse(text: &str) -> Persisted {
             "update_check" => p.update_check = Some(v == "1"),
             "update_asked" => p.update_asked = Some(v == "1"),
             "skip_version" => p.skip_version = Some(v.to_string()),
+            "channel" => {
+                if let Some(c) = verilume::update::Channel::parse(v) {
+                    p.channel = Some(c);
+                }
+            }
             "seen_version" => p.seen_version = Some(v.to_string()),
             "update_checked" => p.update_checked = v.parse().ok(),
             "mark" => p.marks.extend(parse_mark(v)),
@@ -804,6 +811,9 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     if let Some(v) = &p.skip_version {
         s.push_str(&format!("skip_version={v}\n"));
+    }
+    if let Some(c) = p.channel {
+        s.push_str(&format!("channel={}\n", c.as_str()));
     }
     if let Some(v) = &p.seen_version {
         s.push_str(&format!("seen_version={v}\n"));
@@ -1411,7 +1421,8 @@ impl VerilumeApp {
             syntax: Some(self.settings.syntax),
             update_check: Some(self.update.auto),
             update_asked: Some(self.update.asked),
-            skip_version: self.update.skipped.map(|v| v.to_string()),
+            skip_version: self.update.skipped.as_ref().map(|v| v.to_string()),
+            channel: Some(self.update.channel),
             update_checked: Some(self.update.last_check).filter(|&t| t > 0),
             seen_version: Some(verilume::update::Version::current().to_string()),
             loaded: false,
@@ -2725,6 +2736,7 @@ mod tests {
             update_check: Some(false),
             update_asked: Some(true),
             skip_version: Some("0.2.0".into()),
+            channel: Some(verilume::update::Channel::Candidate),
             update_checked: Some(1_761_550_000),
             seen_version: Some("0.7.2".into()),
             loaded: false,
@@ -3035,9 +3047,16 @@ mod tests {
                 q.update_check,
                 q.update_asked,
                 q.skip_version.as_deref(),
+                q.channel,
                 q.update_checked
             ),
-            (Some(false), Some(true), Some("0.2.0"), Some(1_761_550_000))
+            (
+                Some(false),
+                Some(true),
+                Some("0.2.0"),
+                Some(verilume::update::Channel::Candidate),
+                Some(1_761_550_000)
+            )
         );
     }
 }

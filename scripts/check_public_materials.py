@@ -30,6 +30,7 @@ PUBLIC_FILES = (
     "FORMATS.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    "DISTRIBUTION.md",
     "BENCHMARKS.md",
     "PLAN.md",
     "prompt.md",

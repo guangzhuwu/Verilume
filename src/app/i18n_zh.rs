@@ -2817,4 +2817,10 @@ pub static ZH: &[(&str, &str)] = &[
     ("Superseded", "已被替换"),
     ("Drifted", "已漂移"),
     ("Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "校验：已确认 {confirmed}，未确认 {unconfirmed}，已漂移 {drifted}。"),
+    ("Update channel", "更新渠道"),
+    ("Stable", "稳定版"),
+    ("Candidate", "候选版"),
+    ("Candidate build", "候选版构建"),
+    ("Candidate build available", "有候选版可用"),
+    ("This is a candidate build, not a stable release.", "这是候选版构建，不是稳定版。"),
 ];

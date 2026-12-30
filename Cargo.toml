@@ -15,6 +15,7 @@ default-run = "verilume"
 include = [
     "/src/",
     "/build.rs",
+    "/packaging/release-keyring.txt",
     "/assets/verilume.ico",
     "/assets/icon-256.png",
     "/assets/verilume.exe.manifest",

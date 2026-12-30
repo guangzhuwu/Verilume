@@ -33,7 +33,7 @@ pub struct Welcome {
 }
 
 /// Settings without the version that saved them come from before 0.8.0, which began noting it.
-const FIRST_NOTING: Version = Version(0, 8, 0);
+const FIRST_NOTING: Version = Version::new(0, 8, 0);
 /// The note tells about at most this many versions.
 pub(crate) const MAX_VERSIONS: usize = 8;
 
@@ -88,14 +88,14 @@ pub fn changes(
     seen: Option<Version>,
     current: Version,
 ) -> Vec<(Version, Vec<Block>)> {
-    let newer = |v: Version| match seen {
+    let newer = |v: &Version| match &seen {
         Some(s) => v > s,
-        None => saved_before && v >= FIRST_NOTING,
+        None => saved_before && v >= &FIRST_NOTING,
     };
     versions(md)
-        .filter(|&v| v <= current && newer(v))
+        .filter(|v| v <= &current && newer(v))
         .filter_map(|v| {
-            section(md, v)
+            section(md, &v)
                 .map(parse_notes)
                 .filter(|b| !b.is_empty())
                 .map(|b| (v, b))
@@ -113,7 +113,7 @@ fn versions(md: &str) -> impl Iterator<Item = Version> + '_ {
 
 /// The section of `md` (CHANGELOG.md) for version `v`: from its "## X.Y.Z" heading to the next
 /// one, without the heading.
-pub fn section(md: &str, v: Version) -> Option<&str> {
+pub fn section<'a>(md: &'a str, v: &Version) -> Option<&'a str> {
     let mut start = None;
     let mut pos = 0;
     for line in md.split_inclusive('\n') {
@@ -122,7 +122,7 @@ pub fn section(md: &str, v: Version) -> Option<&str> {
                 return start.map(|s| md[s..pos].trim());
             }
             let ver = title.split_whitespace().next().and_then(Version::parse);
-            if ver == Some(v) {
+            if ver.as_ref() == Some(v) {
                 start = Some(pos + line.len());
             }
         }
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn the_current_version_has_notes() {
-        let notes = section(CHANGELOG, Version::current())
+        let notes = section(CHANGELOG, &Version::current())
             .map(parse_notes)
             .expect("CHANGELOG.md has a section for this version");
         assert!(
@@ -539,14 +539,14 @@ mod tests {
     fn every_version_since_the_one_used_before() {
         let md = "# Changelog\n\n## 0.9.0 — next\n\n- not out\n\n## 0.8.2\n\n- c\n\n## 0.8.1\n\n- b\n\n## 0.8.0\n\n- a\n\n## 0.7.3\n\n- old\n";
         let got = |saved: bool, seen: Option<Version>| {
-            changes(md, saved, seen, Version(0, 8, 2))
+            changes(md, saved, seen, Version::new(0, 8, 2))
                 .into_iter()
                 .map(|(v, _)| v.to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(got(true, Some(Version(0, 8, 0))), ["0.8.2", "0.8.1"]);
-        assert_eq!(got(true, Some(Version(0, 8, 1))), ["0.8.2"]);
-        assert!(got(true, Some(Version(0, 8, 2))).is_empty());
+        assert_eq!(got(true, Some(Version::new(0, 8, 0))), ["0.8.2", "0.8.1"]);
+        assert_eq!(got(true, Some(Version::new(0, 8, 1))), ["0.8.2"]);
+        assert!(got(true, Some(Version::new(0, 8, 2))).is_empty());
         // Saved by a version before 0.8.0 (no version in the settings): 0.8.0 and later.
         assert_eq!(got(true, None), ["0.8.2", "0.8.1", "0.8.0"]);
         assert!(got(false, None).is_empty());
@@ -556,7 +556,13 @@ mod tests {
             .map(|p| format!("## 1.0.{p}\n\n- n\n\n"))
             .collect();
         assert_eq!(
-            changes(&long, true, Some(Version(0, 9, 0)), Version(1, 0, 19)).len(),
+            changes(
+                &long,
+                true,
+                Some(Version::new(0, 9, 0)),
+                Version::new(1, 0, 19)
+            )
+            .len(),
             MAX_VERSIONS
         );
     }
@@ -565,22 +571,26 @@ mod tests {
     fn finds_a_version_section() {
         let md = "# Changelog\n\nIntro.\n\n## 1.2.0 — 2026-01-02\n\n### Fixes\n\n- **A**: one\n\n## 1.1.0 — 2026-01-01\n\n- old\n";
         assert_eq!(
-            section(md, Version(1, 2, 0)),
+            section(md, &Version::new(1, 2, 0)),
             Some("### Fixes\n\n- **A**: one")
         );
-        assert_eq!(section(md, Version(1, 1, 0)), Some("- old"));
-        assert_eq!(section(md, Version(1, 0, 0)), None);
+        assert_eq!(section(md, &Version::new(1, 1, 0)), Some("- old"));
+        assert_eq!(section(md, &Version::new(1, 0, 0)), None);
     }
 
     #[test]
     fn notes_after_an_update_only() {
         let current = Version::current();
-        let older = Version(0, 0, 1).to_string();
+        let older = Version::new(0, 0, 1).to_string();
         let mut w = Welcome::default();
         w.after_start(true, Some(&older));
         assert_eq!(
-            w.whats_new.as_ref().and_then(|n| n.first()).map(|n| n.0),
-            Some(current)
+            w.whats_new
+                .as_ref()
+                .and_then(|n| n.first())
+                .filter(|n| n.0 == current)
+                .map(|n| n.0.clone()),
+            Some(current.clone())
         );
         // Settings without a version were saved by a version before this note.
         let mut w = Welcome::default();

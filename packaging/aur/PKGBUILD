@@ -5,7 +5,7 @@
 # AUR once publishing is set up (packaging/README.md → AUR).
 
 pkgname=verilume-bin
-pkgver=0.7.0
+pkgver=0.27.0
 pkgrel=1
 pkgdesc='Text editor for huge files (1-50+ GB) that never loads them into memory'
 arch=('x86_64')
@@ -19,7 +19,7 @@ conflicts=('verilume')
 options=('!strip' '!debug')
 source=("verilume-linux-x64-$pkgver.tar.gz::$url/releases/download/v$pkgver/verilume-linux-x64.tar.gz"
         "LICENSE-$pkgver::https://raw.githubusercontent.com/guangzhuwu/Verilume/v$pkgver/LICENSE")
-sha256sums=('5c24fc2a2cd7923cff854e5eb24bc1f823206b42cc2b43b42ef279a0fabadbd4'
+sha256sums=('f5edac18b2e4a329f5b71688d6421a26ef94be780e40b4e4e4f5cd76dbe32a2b'
             '1abe148c0be194a1fcdb711bc2668141a2db0fa6a03974698ff27905448966bf')
 
 package() {

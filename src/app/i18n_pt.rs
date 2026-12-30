@@ -2829,4 +2829,10 @@ pub static PT: &[(&str, &str)] = &[
     ("Superseded", "Substituído"),
     ("Drifted", "Desviado"),
     ("Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "Verificação: {confirmed} confirmados, {unconfirmed} não confirmados, {drifted} desviados."),
+    ("Update channel", "Canal de atualizações"),
+    ("Stable", "Estável"),
+    ("Candidate", "Candidata"),
+    ("Candidate build", "Compilação candidata"),
+    ("Candidate build available", "Compilação candidata disponível"),
+    ("This is a candidate build, not a stable release.", "Esta é uma compilação candidata, não uma versão estável."),
 ];

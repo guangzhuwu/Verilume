@@ -1949,7 +1949,9 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   automatically changes it); until then nothing goes out on its own. A dialog shows the
   release notes of every newer version and installs nothing until you choose **Update now**;
   **Skip this version** stops the reminders until the next release. The download is checked
-  against its size and the SHA-256 that GitHub publishes. An installed copy runs the new
+  against its size, the SHA-256 that GitHub publishes, and its Ed25519 release signature against
+  the keys compiled into the app; an unsigned or mismatched download is refused as
+  unauthenticated before anything is installed. An installed copy runs the new
   installer silently when Verilume closes; a portable copy (zip, tar.gz) swaps its executable in
   place, and an AppImage swaps the AppImage file. **Restart now** reopens your tabs in the new
   version. A copy a package manager installed shows its command instead, so the manager keeps

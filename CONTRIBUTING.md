@@ -1,6 +1,8 @@
 # Building and contributing
 
-Bug reports and ideas are welcome in the [issue tracker](https://github.com/guangzhuwu/Verilume/issues).
+Bug reports and ideas are welcome, but the public issue tracker is disabled at the moment, so this
+page does not advertise it as a submission route. See [DISTRIBUTION.md](DISTRIBUTION.md#intake-while-issues-are-disabled)
+for the current intake state and [SECURITY.md](SECURITY.md) for private vulnerability reports.
 This page explains how Verilume is built, how it works inside, and how it is tested and released.
 
 ## First run
@@ -420,6 +422,10 @@ python scripts/make-demo.py
 
 ## Releasing
 
+[DISTRIBUTION.md](DISTRIBUTION.md) is the measured source of what each channel currently publishes;
+the steps below describe preparing a release and the steps that run when each channel's
+prerequisites exist.
+
 1. Run `python3 scripts/check_public_materials.py` and read the public docs once; the scan's rules
    live in the script and `--self-test` proves they still catch planted lines.
 2. Bump the version in `Cargo.toml`, `installer/verilume.iss` and `scripts/build-site.py`, add
@@ -451,11 +457,9 @@ python scripts/make-demo.py
      first version is submitted by hand as a pull request to
      [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), because this repository
      does not mirror winget manifests. Until that submission is merged the job skips itself.
-   - **AUR**: [`verilume-bin`](https://aur.archlinux.org/packages/verilume-bin) picks up the new
-     version within a day or two. The `aur` workflow, after the build, builds
-     `packaging/aur/PKGBUILD` from the release in an Arch container and checks it; it pushes to
-     the AUR only once `AUR_PUBLISH` and `AUR_SSH_PRIVATE_KEY` are set
+   - **AUR** (`aur` job) builds `packaging/aur/PKGBUILD` from the release in an Arch container
+     and checks it. `verilume-bin` is staged, not submitted yet; after the owner submits it, the
+     workflow pushes new versions only once `AUR_PUBLISH` and `AUR_SSH_PRIVATE_KEY` are set
      ([packaging/README.md → AUR](packaging/README.md#aur)).
-   - **Scoop and Homebrew** need nothing from the release: the bucket and the tap repositories
-     (once they exist, see [packaging/README.md](packaging/README.md#scoop-and-homebrew)) pick
-     up the new version by themselves within a few hours.
+   - **Scoop and Homebrew** are staged until the bucket and tap repositories exist and pass their
+     install tests; see [packaging/README.md](packaging/README.md#scoop-and-homebrew).

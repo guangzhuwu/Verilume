@@ -1,0 +1,18 @@
+PackageIdentifier: guangzhuwu.Verilume
+PackageVersion: 0.27.0
+PackageLocale: en-US
+Publisher: Verilume contributors
+PublisherUrl: https://github.com/guangzhuwu/Verilume
+PackageName: Verilume
+License: MIT
+LicenseUrl: https://github.com/guangzhuwu/Verilume/blob/main/LICENSE
+Copyright: Copyright (c) Verilume contributors
+ShortDescription: Text editor for huge files that never loads them into memory
+Description: Verilume is a free, open-source text editor for huge files and large collections of small files, with data repair, log forensics and a read-only MCP gateway.
+Moniker: verilume
+Tags:
+  - text-editor
+  - large-files
+  - log-viewer
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

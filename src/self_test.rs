@@ -2209,7 +2209,7 @@ impl SelfTest {
                 let Some(notes) = app.welcome.whats_new.clone() else {
                     return Step::Fail("no note after an update".into());
                 };
-                let versions: Vec<Version> = notes.iter().map(|n| n.0).collect();
+                let versions: Vec<Version> = notes.iter().map(|n| n.0.clone()).collect();
                 // Left open for the screenshot.
                 app.welcome.after_start(true, Some("0.7.0"));
                 let older = app.welcome.whats_new.as_ref().map_or(0, |n| n.len());
@@ -2218,8 +2218,8 @@ impl SelfTest {
                 let max = crate::app::welcome::MAX_VERSIONS;
                 let ok = none_when_same
                     && versions.first() == Some(&current)
-                    && (versions.last() == Some(&Version(0, 8, 0)) || versions.len() == max)
-                    && versions.iter().all(|v| *v >= Version(0, 8, 0))
+                    && (versions.last() == Some(&Version::new(0, 8, 0)) || versions.len() == max)
+                    && versions.iter().all(|v| *v >= Version::new(0, 8, 0))
                     && versions.windows(2).all(|w| w[0] > w[1])
                     && notes.iter().all(|n| !n.1.is_empty())
                     && (older > versions.len() || older == max);
@@ -2412,6 +2412,7 @@ impl SelfTest {
                 url: String::new(),
                 size: 1,
                 sha256: None,
+                signature: None,
             };
             s(
                 "update offer: a copy Scoop installed is told its command",
@@ -2436,6 +2437,99 @@ impl SelfTest {
                 ),
             );
         }
+        s(
+            "update channel: candidate is saved, reloaded, marked in the dialog, and stable stops it",
+            Box::new(|app, c| {
+                use crate::app::i18n::tr;
+                use crate::app::update::UpdateUi;
+                use verilume::update::{Channel, Method, Version};
+                if c.first() {
+                    let stable_saved = app.test_state_round_trip();
+                    let mut reloaded = UpdateUi::default();
+                    reloaded.restore(&stable_saved);
+                    if app.update.channel != Channel::Stable
+                        || stable_saved.channel != Some(Channel::Stable)
+                        || reloaded.channel != Channel::Stable
+                    {
+                        return Step::Fail(format!(
+                            "default channel {:?}, saved {:?}, reloaded {:?}",
+                            app.update.channel, stable_saved.channel, reloaded.channel
+                        ));
+                    }
+                    if app.update.test_offer_text().is_some() {
+                        return Step::Fail("a closed dialog reported offer text".into());
+                    }
+                    app.update.test_offer(Method::Manual);
+                    let Some(stable_text) = app.update.test_offer_text() else {
+                        return Step::Fail("stable offer had no text".into());
+                    };
+                    let want_stable = (tr("Update available").to_owned(), String::new());
+                    if stable_text != want_stable {
+                        return Step::Fail(format!(
+                            "stable offer text {stable_text:?}, wanted {want_stable:?}"
+                        ));
+                    }
+                    app.update.test_close();
+                    app.update.channel = Channel::Candidate;
+                    let candidate_saved = app.test_state_round_trip();
+                    let mut reloaded = UpdateUi::default();
+                    reloaded.restore(&candidate_saved);
+                    if candidate_saved.channel != Some(Channel::Candidate)
+                        || reloaded.channel != Channel::Candidate
+                    {
+                        return Step::Fail(format!(
+                            "candidate saved {:?}, reloaded {:?}",
+                            candidate_saved.channel, reloaded.channel
+                        ));
+                    }
+                    app.update.test_offer_candidate(Method::Manual);
+                    let Some(candidate_text) = app.update.test_offer_text() else {
+                        return Step::Fail("candidate offer had no text".into());
+                    };
+                    let want_candidate = (
+                        tr("Candidate build available").to_owned(),
+                        tr("This is a candidate build, not a stable release.").to_owned(),
+                    );
+                    if candidate_text != want_candidate || candidate_text.0 == stable_text.0 {
+                        return Step::Fail(format!(
+                            "candidate offer text {candidate_text:?}, wanted {want_candidate:?}"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    if !app.update.is_offering() {
+                        return Step::Fail("the candidate dialog closed before it painted".into());
+                    }
+                    app.update.test_close();
+                    app.update.channel = Channel::Stable;
+                    let saved = app.test_state_round_trip();
+                    let mut reloaded = UpdateUi::default();
+                    reloaded.restore(&saved);
+                    if saved.channel != Some(Channel::Stable) || reloaded.channel != Channel::Stable
+                    {
+                        return Step::Fail(format!(
+                            "back to stable saved {:?}, reloaded {:?}",
+                            saved.channel, reloaded.channel
+                        ));
+                    }
+                    let json = r#"[{"tag_name":"v99.0.0-beta.1","html_url":"https://x/candidate","assets":[]}]"#;
+                    let current = Version::new(0, 0, 1);
+                    let candidate = verilume::update::parse_newer_in(json, current.clone(), Channel::Candidate);
+                    let stable = verilume::update::parse_newer_in(json, current, reloaded.channel);
+                    let ok = candidate.as_ref().is_ok_and(|r| r.len() == 1)
+                        && stable.as_ref().is_ok_and(|r| r.is_empty());
+                    if !ok {
+                        return Step::Fail(format!(
+                            "candidate filter {candidate:?}, stable filter {stable:?}"
+                        ));
+                    }
+                    c.mark = 1;
+                    return Step::Next;
+                }
+                Step::Next
+            }),
+        );
         s("open edit.txt", open_step("edit.txt"));
         s(
             "screenshot: initial view",

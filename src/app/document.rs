@@ -2244,6 +2244,26 @@ impl Document {
         Ok(count)
     }
 
+    /// The start of the line after the one at `start`, scanning at most `limit` bytes; `None` when
+    /// the line break lies beyond that limit.
+    fn line_after(&self, start: u64, limit: u64) -> Option<u64> {
+        const WINDOW: u64 = 4 * 1024;
+        let codec = self.buf.codec;
+        let unit = codec.unit() as u64;
+        let len = self.buf.len();
+        let hi = start.saturating_add(limit).min(len);
+        let mut pos = start;
+        while pos < hi {
+            let end = (pos + WINDOW).min(hi);
+            let bytes = self.buf.read(pos..end)?;
+            if let Some(i) = codec.find_nl(&bytes, pos) {
+                return Some(pos + i as u64 + unit);
+            }
+            pos = end;
+        }
+        (hi == len).then_some(len)
+    }
+
     /// The bookmarks of the lines the selection touches, flipped: Ctrl+F2 on a block marks the block,
     /// as it does in UltraEdit and EmEditor, because the lines of interest are marked as a run and not
     /// one at a time. The count is the lines that gained a mark.
@@ -2257,10 +2277,10 @@ impl Document {
         let mut starts: Vec<u64> = Vec::new();
         let mut pos = lines.start;
         while pos < lines.end {
-            let Some((start, _, next)) = self.line_bounds(pos, LINE_CMD_LIMIT) else {
+            let Some(next) = self.line_after(pos, LINE_CMD_LIMIT) else {
                 return Err(too_long);
             };
-            starts.push(start);
+            starts.push(pos);
             pos = next;
             // Walking a whole huge file line by line, and remembering a mark for each of its lines, is
             // the work that would hang the window; the count is known no cheaper than by walking.

@@ -1,0 +1,4 @@
+# Verilume release signing keys (Ed25519, base64 raw public keys).
+# One key per line: <id> <accepted-from YYYY-MM-DD> <retired-from YYYY-MM-DD or -> <public-key-base64>
+# A retired key stops verifying once the current UTC date reaches its retired-from date.
+verilume-release-2026a 2026-12-30 - rYoqd3Bo4Vf3OZMPtZbCewZ+2i0uIqKavlN6c0wtcV4=

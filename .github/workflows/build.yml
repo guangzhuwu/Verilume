@@ -402,9 +402,7 @@ jobs:
         with:
           path: dist
 
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Assemble release files
         run: |
           set -euo pipefail
           mkdir out
@@ -412,14 +410,60 @@ jobs:
           (cd dist/verilume-windows-x64 && zip -qr ../../out/verilume-windows-x64.zip verilume-windows-x64)
           cp dist/verilume-*/verilume-*.tar.gz out/
           find dist -maxdepth 2 \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.AppImage.zsync' -o -name '*.app.zip' -o -name '*.vsix' \) -exec cp {} out/ \;
-          (cd out && sha256sum * > SHA256SUMS.txt)
           ls -l out
+
+      - name: Sign release assets
+        id: sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
+            (cd out && sha256sum * > SHA256SUMS.txt)
+            echo "unsigned=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::RELEASE_SIGNING_KEY is not set; this build is unsigned."
+            exit 0
+          fi
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          chmod 600 "$key"
+          for f in out/*; do
+            case "$f" in
+              *.sig|out/SHA256SUMS.txt) continue ;;
+            esac
+            openssl pkeyutl -sign -rawin -inkey "$key" -in "$f" | base64 > "$f.sig"
+          done
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          openssl pkeyutl -sign -rawin -inkey "$key" -in out/SHA256SUMS.txt | base64 > out/SHA256SUMS.txt.sig
+          echo "unsigned=false" >> "$GITHUB_OUTPUT"
+          ls -l out/*.sig
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNSIGNED: ${{ steps.sign.outputs.unsigned }}
+        run: |
+          set -euo pipefail
+          ls -l out
+          unsigned_line=""
+          if [ "$UNSIGNED" = "true" ]; then
+            unsigned_line=$'\n\n**unsigned build:** RELEASE_SIGNING_KEY was not configured, so this release carries no Ed25519 signatures and the in-app updater reports it as unauthenticated.'
+          fi
+          assets="$(cd out && ls -1 | sort | paste -sd ', ' -)"
+          assets_line=$'\n\n**Assets in this release:** '"$assets"
           # The opening lines of the notes; "What's new" is written by hand afterwards
           # (CONTRIBUTING.md → Releasing).
           notes="**Verilume** is a free, open-source editor for **huge files** (1–50+ GB) and large collections of small files, with auditable data repair, log forensics and a read-only MCP gateway for AI agents.
-          Website: [guangzhuwu.github.io/Verilume](https://guangzhuwu.github.io/Verilume/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [Privacy](https://github.com/guangzhuwu/Verilume#privacy)"
+          Website: [guangzhuwu.github.io/Verilume](https://guangzhuwu.github.io/Verilume/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [Privacy](https://github.com/guangzhuwu/Verilume#privacy)${assets_line}${unsigned_line}"
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
             --title "Verilume $GITHUB_REF_NAME" --notes "$notes" --generate-notes
+
+      - name: Refuse an unsigned release on the main repository
+        if: steps.sign.outputs.unsigned == 'true' && github.repository == 'guangzhuwu/Verilume'
+        run: |
+          echo "::error::RELEASE_SIGNING_KEY is not configured for guangzhuwu/Verilume; this unsigned release must not stand."
+          exit 1
 
   # Where each release file came from: a signed build provenance attestation ties its SHA-256 to
   # this workflow run, the tag and the commit (`gh attestation verify FILE --repo

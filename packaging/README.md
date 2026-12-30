@@ -28,9 +28,66 @@ file name other than the id would give. Check it with
 (Ubuntu 22.04's appstreamcli is the oldest that matters: it does not know `<developer>` or a
 `vcs-browser` link).
 
-There are no Verilume winget manifests yet. The release workflow's winget job checks for
-`guangzhuwu.Verilume` in `microsoft/winget-pkgs` and skips until the package has been submitted
-by hand.
+`winget/` holds the winget manifests for `guangzhuwu.Verilume` (version, installer and en-US
+locale files, schema `1.6.0`). They are staged, not submitted: the first version is an owner
+action — open a pull request adding `packaging/winget/*` under
+`manifests/g/guangzhuwu/Verilume/<version>/` in `microsoft/winget-pkgs`. After that merges, the
+release workflow's winget job updates later versions when the secret `WINGET_TOKEN` is set.
+
+## Checking manifests and release readiness
+
+`python3 scripts/check_manifests.py` needs no credentials: it reads the GitHub release named by
+the manifests and its `SHA256SUMS.txt`, parses `packaging/aur/PKGBUILD`, regenerates `.SRCINFO`
+(matching `makepkg`'s format, and using `makepkg --printsrcinfo` when available), checks the
+Homebrew formula and cask URL/sha256 entries, the Scoop JSON and the winget schema, and prints the
+version each manifest validated against. A mismatch fails naming the manifest and the asset.
+`.github/workflows/manifests.yml` runs this on main and pull requests in an Arch container.
+Pass `--root DIR` to check a copy, or `--tag vX.Y.Z` to require a particular release.
+
+`python3 scripts/release_readiness.py --tag vX.Y.Z` answers, for one tag: which assets exist and
+which are signed, which manifests match it, and which channels are blocked on an owner account
+with the exact variable or secret that closes each (`--json` prints the same state as JSON).
+
+## Publish checklist
+
+The release workflow runs most of these steps when a tag is pushed; each step below names the
+evidence that proves it happened.
+
+1. **Tag** — bump the version in `Cargo.toml`, `installer/verilume.iss` and
+   `scripts/build-site.py`, add the release to `CHANGELOG.md`, run
+   `python3 scripts/build-site.py --no-images`, and commit. Create
+   `git tag -a vX.Y.Z -m "Verilume X.Y.Z"` and push it with `git push origin vX.Y.Z`.
+   *Evidence:* `git rev-parse vX.Y.Z` equals `git rev-parse HEAD`, and
+   `git ls-remote origin refs/tags/vX.Y.Z` returns the same commit.
+2. **Build** — pushing the tag runs `.github/workflows/build.yml` on windows-x64, linux-x64,
+   macos-arm64 and macos-x64, produces every asset in the table above, and creates the GitHub
+   release. *Evidence:* `gh run list --workflow build.yml --branch vX.Y.Z` shows a successful run;
+   `python3 scripts/release_readiness.py --tag vX.Y.Z` lists all expected asset names.
+3. **Sign** — the `Sign release assets` step needs the repository secret `RELEASE_SIGNING_KEY`.
+   It writes `<asset>.sig` for every asset, regenerates `SHA256SUMS.txt` including the
+   signatures, writes `SHA256SUMS.txt.sig`, and refuses an unsigned release on
+   `guangzhuwu/Verilume`. *Evidence:* the step log says `unsigned=false`;
+   `python3 scripts/release_readiness.py --tag vX.Y.Z` reports `Signing: N of N assets signed`;
+   the release asset list contains the matching `.sig` files and `SHA256SUMS.txt.sig`.
+4. **Upload with digests and signatures** — the `release` job uploads all assets and signatures
+   with `gh release create`. *Evidence:* download the assets and `SHA256SUMS.txt` into one
+   directory and run `sha256sum -c SHA256SUMS.txt` (every line reports `OK`);
+   `SHA256SUMS.txt.sig` and the `.sig` files are present beside their assets and verify against
+   the bundled keyring in an update download; `python3 scripts/check_manifests.py` reports every
+   manifest matching this release.
+5. **Publish notes** — add the hand-written `## What's new in X.Y.Z` section to the release body
+   under the generated **Assets in this release:** line (and never hide an **unsigned build:**
+   line if one appears). *Evidence:* `gh release view vX.Y.Z --json body -q .body` contains both
+   the assets line and the What's new heading, and the in-app "What's new" view shows that
+   section.
+6. **Verify from a clean machine** — on a machine or VM with no build tree, download the
+   installer/archive from the public release URL, verify its checksum and signature, install and
+   run it, and open the update dialog. *Evidence:* `verilume --version` prints `Verilume X.Y.Z`,
+   `verilume-cli --version` prints `verilume-cli X.Y.Z`, the `sha256sum -c` lines all pass, the
+   update dialog verifies the release signature instead of reporting it unauthenticated, and
+   `python3 scripts/release_readiness.py --tag vX.Y.Z` reports `5/5 manifests match` plus the
+   channels that are still blocked on an owner account (use `DISTRIBUTION.md` to update any row
+   that became published).
 
 ## Scoop and Homebrew
 

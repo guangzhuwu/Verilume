@@ -2695,6 +2695,20 @@ impl VerilumeApp {
                     self.update.asked = true;
                     self.persist_state();
                 }
+                ui.menu_button(tr("Update channel"), |ui| {
+                    use verilume::update::Channel;
+                    for (channel, label) in [
+                        (Channel::Stable, tr("Stable")),
+                        (Channel::Candidate, tr("Candidate")),
+                    ] {
+                        if ui.radio(self.update.channel == channel, label).clicked()
+                            && self.update.channel != channel
+                        {
+                            self.update.channel = channel;
+                            self.persist_state();
+                        }
+                    }
+                });
                 ui.separator();
                 // The frame-rate and frame-time overlay: a thing to turn on when something is slow.
                 run = run.or(self.item(ui, Cmd::PerfOverlay));

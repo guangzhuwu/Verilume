@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use egui::RichText;
 
 use verilume::jobs::{self, human_bytes, CancelToken, Progress};
-use verilume::update::{self, Block, Manager, Method, Span, Version};
+use verilume::update::{self, Block, Channel, Manager, Method, Span, Version};
 
 use super::extras::Persisted;
 use super::i18n::{tr, trf};
@@ -78,6 +78,8 @@ pub struct UpdateUi {
     ask_later: bool,
     /// "Skip this version" (saved).
     pub skipped: Option<Version>,
+    /// Which releases are offered: stable only (the default), or candidates too (saved).
+    pub channel: Channel,
     /// Unix time of the last successful check (saved).
     pub last_check: u64,
     retry_at: Option<Instant>,
@@ -95,6 +97,7 @@ impl Default for UpdateUi {
             asked: false,
             ask_later: false,
             skipped: None,
+            channel: Channel::Stable,
             last_check: 0,
             retry_at: None,
             pending: None,
@@ -110,6 +113,7 @@ impl UpdateUi {
         self.asked = p.update_asked.unwrap_or(p.update_check == Some(false));
         self.auto = self.asked && p.update_check.unwrap_or(false);
         self.skipped = p.skip_version.as_deref().and_then(Version::parse);
+        self.channel = p.channel.unwrap_or(Channel::Stable);
         self.last_check = p.update_checked.unwrap_or(0);
     }
 
@@ -129,8 +133,25 @@ impl UpdateUi {
 
     /// Self-test: offers the next patch version, updated by `method`, with one note.
     pub(crate) fn test_offer(&mut self, method: Method) {
-        let Version(a, b, c) = Version::current();
-        let version = Version(a, b, c + 1);
+        let current = Version::current();
+        let version = Version::new(current.major, current.minor, current.patch + 1);
+        self.test_offer_at(method, version);
+    }
+
+    /// Self-test: offers a candidate the next patch release precedes, with one note.
+    pub(crate) fn test_offer_candidate(&mut self, method: Method) {
+        let current = Version::current();
+        let version = Version::parse(&format!(
+            "{}.{}.{}-beta.1",
+            current.major,
+            current.minor,
+            current.patch + 1
+        ))
+        .unwrap_or(current);
+        self.test_offer_at(method, version);
+    }
+
+    fn test_offer_at(&mut self, method: Method, version: Version) {
         // Long enough to reach the box's ceiling, which is the shape whose answer has to stay in the
         // window: a release with a dozen lines is what an update note really looks like.
         let long = (1..=12)
@@ -138,13 +159,24 @@ impl UpdateUi {
                 format!("- **Change number {i}**: what a line of release notes says about it, in a sentence or two about the thing the version now does.\n")
             })
             .collect::<String>();
-        let notes = vec![(version, update::parse_notes(&long))];
+        let notes = vec![(version.clone(), update::parse_notes(&long))];
         self.stage = Stage::Offer(Box::new(Offer {
             version,
             page: update::RELEASES_PAGE.into(),
             notes,
             method,
         }));
+    }
+
+    /// Self-test: the heading and notice the offer dialog shows.
+    pub(crate) fn test_offer_text(&self) -> Option<(String, String)> {
+        let Stage::Offer(o) = &self.stage else {
+            return None;
+        };
+        Some((
+            offer_heading(&o.version).to_owned(),
+            candidate_notice(&o.version).unwrap_or_default().to_owned(),
+        ))
     }
 
     /// Self-test: closes the dialog.
@@ -196,8 +228,8 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn find_update() -> Result<Option<Box<Offer>>, String> {
-    let releases = update::check(Version::current())?;
+fn find_update(channel: Channel) -> Result<Option<Box<Offer>>, String> {
+    let releases = update::check_channel(Version::current(), channel)?;
     let Some(latest) = releases.first() else {
         return Ok(None);
     };
@@ -207,10 +239,15 @@ fn find_update() -> Result<Option<Box<Offer>>, String> {
     };
     let notes = releases
         .iter()
-        .map(|r| (r.version, update::parse_notes(update::whats_new(&r.notes))))
+        .map(|r| {
+            (
+                r.version.clone(),
+                update::parse_notes(update::whats_new(&r.notes)),
+            )
+        })
         .collect();
     Ok(Some(Box::new(Offer {
-        version: latest.version,
+        version: latest.version.clone(),
         page: latest.page.clone(),
         notes,
         method,
@@ -280,9 +317,10 @@ impl VerilumeApp {
             return;
         }
         u.running = true;
+        let channel = u.channel;
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
         jobs::spawn("update-check", move || {
-            let _ = tx.send(Msg::Update(Event::Checked(find_update())));
+            let _ = tx.send(Msg::Update(Event::Checked(find_update(channel))));
             waker();
         });
     }
@@ -301,7 +339,8 @@ impl VerilumeApp {
                         match found {
                             Some(offer)
                                 if waiting
-                                    || (!u.dialog_open() && u.skipped != Some(offer.version)) =>
+                                    || (!u.dialog_open()
+                                        && u.skipped.as_ref() != Some(&offer.version)) =>
                             {
                                 u.stage = Stage::Offer(offer)
                             }
@@ -348,7 +387,7 @@ impl VerilumeApp {
             return;
         };
         let (progress, cancel) = (Progress::default(), CancelToken::new());
-        let (method, version) = (offer.method.clone(), offer.version);
+        let (method, version) = (offer.method.clone(), offer.version.clone());
         let (p, c, tx, waker) = (
             progress.clone(),
             cancel.clone(),
@@ -449,7 +488,10 @@ impl VerilumeApp {
                     }
                 }
                 Stage::Offer(o) => {
-                    ui.heading(tr("Update available"));
+                    ui.heading(offer_heading(&o.version));
+                    if let Some(note) = candidate_notice(&o.version) {
+                        ui.label(RichText::new(note).strong());
+                    }
                     ui.label(trf(
                         "Verilume {new} is available. You have {current}.",
                         &[
@@ -514,7 +556,7 @@ impl VerilumeApp {
                     let (version, text) = match &u.pending {
                         Some(Pending::Replaced { version, .. }) => {
                             (
-                                *version,
+                                version.clone(),
                                 tr(
                                     "The new version starts the next time you open Verilume. \
                                      Restart now to switch to it; your open files reopen.",
@@ -523,7 +565,7 @@ impl VerilumeApp {
                         }
                         Some(Pending::Installer { version, .. }) => {
                             (
-                                *version,
+                                version.clone(),
                                 tr(
                                     "The installer runs when Verilume closes. Restart now to \
                                      install it; Verilume then reopens with your files.",
@@ -583,7 +625,7 @@ impl VerilumeApp {
             Some(Action::Close) => self.update.stage = Stage::Idle,
             Some(Action::Skip) => {
                 if let Stage::Offer(o) = mem::take(&mut self.update.stage) {
-                    self.update.skipped = Some(o.version);
+                    self.update.skipped = Some(o.version.clone());
                     self.persist_state();
                 }
             }
@@ -617,6 +659,20 @@ impl VerilumeApp {
             None => {}
         }
     }
+}
+
+fn offer_heading(version: &Version) -> &'static str {
+    if version.is_prerelease() {
+        tr("Candidate build available")
+    } else {
+        tr("Update available")
+    }
+}
+
+fn candidate_notice(version: &Version) -> Option<&'static str> {
+    version
+        .is_prerelease()
+        .then(|| tr("This is a candidate build, not a stable release."))
 }
 
 fn notes_ui(ui: &mut egui::Ui, o: &Offer) {
@@ -656,11 +712,19 @@ pub(super) fn versions_ui(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for (v, blocks) in notes {
-                        ui.label(
-                            RichText::new(trf("What's new in {v}", &[("v", &v.to_string())]))
-                                .strong()
-                                .size(16.0),
-                        );
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(trf("What's new in {v}", &[("v", &v.to_string())]))
+                                    .strong()
+                                    .size(16.0),
+                            );
+                            if v.is_prerelease() {
+                                let colour = ui.visuals().warn_fg_color;
+                                ui.label(
+                                    RichText::new(tr("Candidate build")).strong().color(colour),
+                                );
+                            }
+                        });
                         if blocks.is_empty() {
                             ui.weak(tr("No release notes."));
                         }
@@ -807,6 +871,7 @@ mod tests {
             url: String::new(),
             size: 1,
             sha256: None,
+            signature: None,
         };
         assert_eq!(
             offer_buttons(&Method::Replace {
