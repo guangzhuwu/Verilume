@@ -4,8 +4,9 @@
 //! Cmd+Shift+N fallbacks where they do not collide. The menus show the first chord of each act on
 //! this platform; every other line is an accepted alternative.
 
-use egui::{Context, Modifiers};
+use egui::{Context, Key, Modifiers};
 
+use super::clip_keys::ClipKeys;
 use super::commands::{key_from_string, key_text_on};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,15 +90,34 @@ fn matches_mods(cur: Modifiers, want: Modifiers, on_mac: bool) -> bool {
 }
 
 /// The side bar action whose chord was pressed this frame, consuming the key.
-pub(crate) fn pressed(ctx: &Context) -> Option<SideAct> {
+pub(crate) fn pressed(ctx: &Context, clips: &mut ClipKeys) -> Option<SideAct> {
     let on_mac = cfg!(target_os = "macos");
     for l in LINES {
         let Some(Some(k)) = chord_text(l, on_mac).and_then(key_from_string) else {
             continue;
         };
+        if matches!(k.logical_key, Key::C | Key::X | Key::V)
+            && clips.take_press(ctx, k.logical_key, |m| matches_mods(m, k.modifiers, on_mac))
+        {
+            return Some(l.act);
+        }
         if ctx.input(|i| matches_mods(i.modifiers, k.modifiers, on_mac))
             && ctx.input_mut(|i| i.consume_key(k.modifiers, k.logical_key))
         {
+            if matches!(k.logical_key, Key::C | Key::X | Key::V) {
+                clips.note_press(k.logical_key);
+            }
+            return Some(l.act);
+        }
+    }
+    for l in LINES {
+        if !matches!(l.act, SideAct::Paste | SideAct::MoveHere) {
+            continue;
+        }
+        let Some(Some(k)) = chord_text(l, on_mac).and_then(key_from_string) else {
+            continue;
+        };
+        if clips.take_paste_release(ctx, |m| matches_mods(m, k.modifiers, on_mac)) {
             return Some(l.act);
         }
     }
@@ -162,6 +182,11 @@ mod tests {
                 command: true,
             }
         }
+    }
+
+    fn did(ctx: &Context) -> Option<SideAct> {
+        let mut clips = ClipKeys::default();
+        pressed(ctx, &mut clips)
     }
 
     fn press(key: Key, modifiers: Modifiers) -> Context {
@@ -313,49 +338,114 @@ mod tests {
 
     #[test]
     fn idea_and_finder_keys_reach_their_side_bar_action() {
+        assert_eq!(did(&press(Key::F6, Modifiers::NONE)), Some(SideAct::Move));
         assert_eq!(
-            pressed(&press(Key::F6, Modifiers::NONE)),
-            Some(SideAct::Move)
+            did(&press(Key::F6, Modifiers::SHIFT)),
+            Some(SideAct::Rename)
         );
+        assert_eq!(did(&press(Key::F2, Modifiers::NONE)), Some(SideAct::Rename));
         assert_eq!(
-            pressed(&press(Key::F6, Modifiers::SHIFT)),
+            did(&press(Key::Enter, Modifiers::NONE)),
             Some(SideAct::Rename)
         );
         assert_eq!(
-            pressed(&press(Key::F2, Modifiers::NONE)),
-            Some(SideAct::Rename)
-        );
-        assert_eq!(
-            pressed(&press(Key::Enter, Modifiers::NONE)),
-            Some(SideAct::Rename)
-        );
-        assert_eq!(
-            pressed(&press(Key::F5, Modifiers::NONE)),
+            did(&press(Key::F5, Modifiers::NONE)),
             Some(SideAct::Duplicate)
         );
         assert_eq!(
-            pressed(&press(Key::Delete, Modifiers::NONE)),
+            did(&press(Key::Delete, Modifiers::NONE)),
             Some(SideAct::Trash)
         );
         assert_eq!(
-            pressed(&press(Key::Delete, primary(false, false))),
+            did(&press(Key::Delete, primary(false, false))),
             Some(SideAct::Trash)
         );
         assert_eq!(
-            pressed(&press(Key::Backspace, primary(false, false))),
+            did(&press(Key::Backspace, primary(false, false))),
             Some(SideAct::Trash)
         );
+        assert_eq!(did(&press(Key::F4, Modifiers::NONE)), Some(SideAct::Open));
         assert_eq!(
-            pressed(&press(Key::F4, Modifiers::NONE)),
-            Some(SideAct::Open)
-        );
-        assert_eq!(
-            pressed(&press(Key::N, primary(false, true))),
+            did(&press(Key::N, primary(false, true))),
             Some(SideAct::NewFolder)
         );
         assert_eq!(
-            pressed(&press(Key::N, raw_ctrl_alt())),
+            did(&press(Key::N, raw_ctrl_alt())),
             Some(SideAct::NewFolder)
         );
+    }
+
+    fn clipboard(event: egui::Event, modifiers: Modifiers) -> Context {
+        let ctx = Context::default();
+        ctx.input_mut(|i| {
+            i.modifiers = modifiers;
+            i.events.push(event);
+        });
+        ctx
+    }
+
+    fn key_release(key: Key, modifiers: Modifiers) -> Context {
+        let ctx = Context::default();
+        ctx.input_mut(|i| {
+            i.modifiers = modifiers;
+            i.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers,
+            });
+        });
+        ctx
+    }
+
+    #[test]
+    fn native_clipboard_chords_reach_cut_copy_paste_and_move_here() {
+        let cmd = primary(false, false);
+        let cmd_alt = primary(true, false);
+        let cmd_shift = primary(false, true);
+        assert_eq!(did(&clipboard(egui::Event::Cut, cmd)), Some(SideAct::Cut));
+        assert_eq!(did(&clipboard(egui::Event::Copy, cmd)), Some(SideAct::Copy));
+        assert_eq!(
+            did(&clipboard(egui::Event::Paste("board".into()), cmd)),
+            Some(SideAct::Paste)
+        );
+        assert_eq!(
+            did(&clipboard(egui::Event::Paste("board".into()), cmd_alt)),
+            Some(SideAct::MoveHere)
+        );
+        // A Copy event with Shift held is not the side bar's plain Copy chord.
+        assert_eq!(did(&clipboard(egui::Event::Copy, cmd_shift)), None);
+    }
+
+    #[test]
+    fn an_empty_clipboard_paste_still_reaches_paste_and_move_here() {
+        assert_eq!(
+            did(&key_release(Key::V, primary(false, false))),
+            Some(SideAct::Paste)
+        );
+        assert_eq!(
+            did(&key_release(Key::V, primary(true, false))),
+            Some(SideAct::MoveHere)
+        );
+        assert_eq!(did(&key_release(Key::V, primary(false, true))), None);
+    }
+
+    #[test]
+    fn a_native_paste_swallows_the_release_that_follows_it() {
+        let ctx = clipboard(egui::Event::Paste("board".into()), primary(false, false));
+        let mut clips = ClipKeys::default();
+        assert_eq!(pressed(&ctx, &mut clips), Some(SideAct::Paste));
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: Key::V,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: primary(false, false),
+            });
+        });
+        assert_eq!(pressed(&ctx, &mut clips), None);
+        assert!(ctx.input(|i| i.events.is_empty()));
     }
 }

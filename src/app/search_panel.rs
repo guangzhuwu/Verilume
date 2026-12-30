@@ -808,11 +808,18 @@ impl VerilumeApp {
     fn search_shortcuts(&mut self, ctx: &egui::Context) {
         use super::commands::Cmd;
         for (cmd, k) in self.keymap.bound() {
-            if matches!(
+            if !matches!(
                 cmd,
                 Cmd::Find | Cmd::Replace | Cmd::FindNext | Cmd::FindPrev | Cmd::Filter
-            ) && ctx.input_mut(|i| i.consume_shortcut(&k))
-            {
+            ) {
+                continue;
+            }
+            let hit = self
+                .clip_keys
+                .take_shortcut(ctx, k.logical_key, k.modifiers, || {
+                    ctx.input_mut(|i| i.consume_shortcut(&k))
+                });
+            if hit {
                 self.run(ctx, cmd);
             }
         }

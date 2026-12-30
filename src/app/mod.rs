@@ -9,6 +9,7 @@ pub mod archive;
 pub mod bin_compare;
 pub mod bookmarks;
 pub mod case_window;
+pub mod clip_keys;
 pub mod clipboard;
 pub mod column_chart;
 pub mod column_editor;
@@ -763,6 +764,8 @@ pub struct VerilumeApp {
     pub file_index: quick_open::FileIndex,
     /// The side bar's New file, Rename and Move to the trash.
     pub file_ops: file_ops::FileOps,
+    /// Native clipboard chords and their releases, shared by every key consumer.
+    pub clip_keys: clip_keys::ClipKeys,
     /// File → Open remote file or URL, and the remote files followed.
     pub remote: remote::RemoteUi,
     /// Search → Go to symbol.
@@ -1399,6 +1402,7 @@ impl VerilumeApp {
             quick_open: None,
             file_index: Default::default(),
             file_ops: Default::default(),
+            clip_keys: Default::default(),
             remote: Default::default(),
             symbols: None,
             complete: None,

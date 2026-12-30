@@ -1285,22 +1285,11 @@ fn keycap(key: Key) -> &'static str {
 
 /// The key pressed this frame, with the modifiers it came with, and an empty queue after it, so
 /// that a capture takes the key once and the widgets of the frame do not see it too.
-pub(crate) fn pressed_key(ctx: &egui::Context) -> Option<(Key, Modifiers)> {
-    let hit = ctx.input(|i| {
-        i.events.iter().find_map(|e| match e {
-            egui::Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } => Some((*key, *modifiers)),
-            _ => None,
-        })
-    });
-    if hit.is_some() {
-        ctx.input_mut(|i| i.events.clear());
-    }
-    hit
+pub(crate) fn pressed_key(
+    ctx: &egui::Context,
+    clips: &mut super::clip_keys::ClipKeys,
+) -> Option<(Key, Modifiers)> {
+    clips.captured(ctx)
 }
 
 /// The modifiers a binding is kept with: the command key of the platform counts as Ctrl, and the
@@ -2290,7 +2279,7 @@ impl VerilumeApp {
     /// Keys that act on the side bar's selection while the side bar has focus (no text field).
     fn sidebar_shortcuts(&mut self, ctx: &egui::Context) {
         self.sidebar_tree_keys(ctx);
-        let Some(act) = super::side_keys::pressed(ctx) else {
+        let Some(act) = super::side_keys::pressed(ctx, &mut self.clip_keys) else {
             return;
         };
         let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
@@ -2405,6 +2394,7 @@ impl VerilumeApp {
 
     /// Keyboard shortcuts of all commands (when no dialog is open).
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        self.clip_keys.begin_frame(ctx);
         // The side bar comes first: its keys act on the files chosen there, and a text field that
         // holds the keyboard keeps every key for itself.
         let text_focused = text_field_focused(ctx);
@@ -2440,19 +2430,23 @@ impl VerilumeApp {
             {
                 continue;
             }
-            let hit = ctx.input_mut(|i| {
-                let mut also = i.consume_shortcut(&k);
-                // A key the command answers beyond its keymap chord, which is how Ctrl+= still
-                // sizes the text after a borrowed map moves Zoom in to IDEA's own key.
-                if !also {
-                    if let Some(a) = cmd.also_key().filter(|a| *a != k) {
-                        also = i.consume_shortcut(&a);
-                    }
-                }
-                also || (cmd == Cmd::ZoomIn
-                    && k == Cmd::ZoomIn.default_key().unwrap()
-                    && i.consume_shortcut(&KeyboardShortcut::new(CTRL, Key::Plus)))
-            });
+            let hit = self
+                .clip_keys
+                .take_shortcut(ctx, k.logical_key, k.modifiers, || {
+                    ctx.input_mut(|i| {
+                        let mut also = i.consume_shortcut(&k);
+                        // A key the command answers beyond its keymap chord, which is how Ctrl+=
+                        // still sizes the text after a borrowed map moves Zoom in to IDEA's key.
+                        if !also {
+                            if let Some(a) = cmd.also_key().filter(|a| *a != k) {
+                                also = i.consume_shortcut(&a);
+                            }
+                        }
+                        also || (cmd == Cmd::ZoomIn
+                            && k == Cmd::ZoomIn.default_key().unwrap()
+                            && i.consume_shortcut(&KeyboardShortcut::new(CTRL, Key::Plus)))
+                    })
+                });
             if hit {
                 self.run(ctx, cmd);
             }
@@ -3094,7 +3088,7 @@ impl VerilumeApp {
         }
         // A key pressed while capturing becomes the new binding.
         if let Some(cmd) = self.shortcuts_ui.capturing {
-            if let Some((k, m)) = pressed_key(ctx) {
+            if let Some((k, m)) = pressed_key(ctx, &mut self.clip_keys) {
                 if k == Key::Escape && m.is_none() {
                     self.shortcuts_ui.capturing = None;
                 } else {

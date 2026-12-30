@@ -349,7 +349,7 @@ impl VerilumeApp {
         let Some(name) = self.macro_ui.binding.clone() else {
             return;
         };
-        let Some((key, m)) = pressed_key(ctx) else {
+        let Some((key, m)) = pressed_key(ctx, &mut self.clip_keys) else {
             return;
         };
         if key == Key::Escape && m.is_none() {
@@ -433,7 +433,12 @@ impl VerilumeApp {
             if self.keymap.owner(k).is_some() {
                 continue;
             }
-            if !ctx.input_mut(|i| i.consume_shortcut(&k)) {
+            let hit = self
+                .clip_keys
+                .take_shortcut(ctx, k.logical_key, k.modifiers, || {
+                    ctx.input_mut(|i| i.consume_shortcut(&k))
+                });
+            if !hit {
                 continue;
             }
             match self.settings.macros.iter().position(|m| m.name == name) {

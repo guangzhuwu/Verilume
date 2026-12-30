@@ -2317,6 +2317,13 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   keyboard, the Edit menu and tool bar show the side bar's state, and clicking the menu bar, tool
   bar, status bar or side bar seam keeps that ownership. Hiding the side bar returns focus to the
   editor.
+- **The clipboard shortcuts reach the side bar and every other key consumer**: on macOS and
+  Windows the window layer turns Cmd/Ctrl+C, X and V into clipboard events before egui sees a
+  key press, and an empty system clipboard leaves only the paste key's release. The side bar's
+  Finder keys, file:line copy, paste history, registers, macro keys and shortcut capture now read
+  those forms too, so Cmd/Ctrl+C/X/V, Cmd+Alt+V move-here and the Shift/Alt history chords act
+  from the keyboard as their context menus do, while the text editor keeps the keys when it owns
+  focus.
 - **A remote file's first screen no longer reads its first block twice**: opening a web, S3 or SSH
   file in place could read its first megabyte for the encoding and line lengths, bypass the block
   cache, and then load block 0 again for the first screen, so the open counted up to 256 KiB more

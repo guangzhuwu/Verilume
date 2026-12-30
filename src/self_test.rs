@@ -667,6 +667,20 @@ impl Ctx {
             m,
         );
     }
+    /// Only the release, which is what a window sends for Cmd/Ctrl+V when the system clipboard
+    /// holds no text.
+    fn key_up(&mut self, k: Key, m: Modifiers) {
+        self.push(
+            vec![Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: m,
+            }],
+            m,
+        );
+    }
     /// The keys a command answers in the keymap the app is using, falling back to the command's own
     /// default when the map gives it none.
     fn chord(&self, app: &VerilumeApp, cmd: Cmd) -> Option<(Key, Modifiers)> {
@@ -9560,7 +9574,7 @@ impl SelfTest {
                             };
                         }
                         doc(app).set_caret(0, false);
-                        c.key(Key::V, CTRL_SHIFT);
+                        c.event(Event::Paste("clipboard text".into()), CTRL_SHIFT);
                         c.key(Key::ArrowDown, NONE);
                         c.key(Key::Enter, NONE);
                         c.mark = 2;
@@ -19182,6 +19196,7 @@ r-2
                 let py = root.join("script.py");
                 let other = root.join("z.py");
                 let copy = root.join("script 2.py");
+                let copy3 = root.join("script 3.py");
                 let late = c.waited() > Duration::from_secs(12);
                 let rect = |app: &VerilumeApp, p: &Path| {
                     app.folder
@@ -19309,7 +19324,7 @@ r-2
                                 Step::Wait
                             };
                         }
-                        c.key(Key::C, CTRL);
+                        c.event(Event::Copy, CTRL);
                         c.mark = 6;
                         Step::Wait
                     }
@@ -19321,12 +19336,14 @@ r-2
                             .is_some_and(|cl| !cl.cut && cl.paths == [py.clone()]);
                         if !held {
                             return if late {
-                                Step::Fail("Ctrl+C did not copy the chosen row".into())
+                                Step::Fail("Cmd+C did not copy the chosen row".into())
                             } else {
                                 Step::Wait
                             };
                         }
-                        c.key(Key::V, CTRL);
+                        // The command key stays down until the release that follows the paste.
+                        c.hold = CTRL;
+                        c.event(Event::Paste("board text".into()), CTRL);
                         c.mark = 7;
                         Step::Wait
                     }
@@ -19338,25 +19355,62 @@ r-2
                         }
                         if !copy.is_file() || app.file_ops.busy.is_some() {
                             return if late {
-                                Step::Fail("Ctrl+V did not paste into the file's folder".into())
+                                Step::Fail("Cmd+V did not paste into the file's folder".into())
                             } else {
                                 Step::Wait
                             };
                         }
                         if text(app) != "original\n" {
-                            return Step::Fail("Ctrl+V pasted text into the editor".into());
+                            return Step::Fail("Cmd+V pasted text into the editor".into());
                         }
                         if std::fs::read_to_string(&copy).ok().as_deref() != Some("original\n") {
                             return Step::Fail("the copy has the wrong bytes".into());
                         }
-                        c.key(Key::ArrowDown, NONE);
+                        // The release belonging to the native paste must not paste a second time.
+                        // The command key is still held until that release arrives.
+                        c.hold = CTRL;
+                        c.key_up(Key::V, CTRL);
                         c.mark = 8;
                         Step::Wait
                     }
                     8 => {
+                        c.hold = NONE;
+                        if c.waited() < Duration::from_millis(300) {
+                            return Step::Wait;
+                        }
+                        if copy3.exists() || app.file_ops.busy.is_some() {
+                            return Step::Fail("the first paste's release pasted again".into());
+                        }
+                        // With the system clipboard empty or holding no text, a paste arrives as
+                        // the release of V alone; the side bar's own clipboard must still paste.
+                        c.key_up(Key::V, CTRL);
+                        c.mark = 9;
+                        Step::Wait
+                    }
+                    9 => {
+                        if !copy3.is_file() || app.file_ops.busy.is_some() {
+                            return if late {
+                                Step::Fail("an empty clipboard lost the side bar's Cmd+V".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if text(app) != "original\n" {
+                            return Step::Fail(
+                                "the empty-clipboard paste reached the editor".into(),
+                            );
+                        }
+                        if std::fs::read_to_string(&copy3).ok().as_deref() != Some("original\n") {
+                            return Step::Fail("the second copy has the wrong bytes".into());
+                        }
+                        c.key(Key::ArrowDown, NONE);
+                        c.mark = 10;
+                        Step::Wait
+                    }
+                    10 => {
                         if app.folder.selected == vec![other.clone()] {
                             c.key(Key::F4, NONE);
-                            c.mark = 9;
+                            c.mark = 11;
                             Step::Wait
                         } else if late {
                             Step::Fail(format!(
@@ -19368,7 +19422,7 @@ r-2
                             Step::Wait
                         }
                     }
-                    9 => {
+                    11 => {
                         let ready = app.active_doc().is_some_and(|d| {
                             d.path.as_deref() == Some(other.as_path()) && d.is_ready()
                         });
@@ -19383,10 +19437,10 @@ r-2
                             };
                         }
                         app.toggle_sidebar();
-                        c.mark = 10;
+                        c.mark = 12;
                         Step::Wait
                     }
-                    10 => {
+                    12 => {
                         let ok = !app.folder.visible
                             && !app.folder.key_focus
                             && doc(app).view.text_focused;
@@ -19811,7 +19865,7 @@ r-2
                                 Step::Wait
                             };
                         }
-                        c.key(Key::X, CTRL);
+                        c.event(Event::Cut, CTRL);
                         c.mark = 26;
                         Step::Wait
                     }
@@ -19847,7 +19901,7 @@ r-2
                                 Step::Wait
                             };
                         }
-                        c.key(Key::V, CTRL_ALT);
+                        c.key_up(Key::V, CTRL_ALT);
                         c.mark = 28;
                         Step::Wait
                     }
@@ -25286,7 +25340,7 @@ r-2
                 if c.first() {
                     c.copied.clear();
                     doc(app).set_caret(line(2) + 3, false);
-                    c.key(Key::C, CTRL_SHIFT);
+                    c.event(Event::Copy, CTRL_SHIFT);
                     return Step::Wait;
                 }
                 let got = c.copied.last().cloned().unwrap_or_default();
@@ -25302,6 +25356,91 @@ r-2
                         && std::path::Path::new(got.trim_end_matches(":3")).exists(),
                     format!("copied {got:?}"),
                 )
+            }),
+        );
+        s(
+            "clipboard chords: an empty system clipboard still opens history and registers",
+            Box::new(|app, c| {
+                // The step opens two panels and takes no tab of its own, so the document the
+                // steps around it left is the one they find again.
+                let leave = |app: &mut VerilumeApp| {
+                    app.clips.open = None;
+                    app.registers.open = None;
+                };
+                if c.first() {
+                    leave(app);
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let late = c.waited() > Duration::from_secs(3);
+                match c.mark {
+                    1 => {
+                        if !wait_ready(app) {
+                            return if late {
+                                leave(app);
+                                Step::Fail("the document never became ready".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.copied = vec![text(app), doc(app).view.caret.to_string()];
+                        if app.clips.items.is_empty() {
+                            app.clips.record("saved clip".into());
+                        }
+                        c.key_up(Key::V, CTRL_SHIFT);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.clips.open == Some(0) && app.registers.open.is_none() {
+                            c.key(Key::Escape, NONE);
+                            c.mark = 3;
+                            Step::Wait
+                        } else if late {
+                            let seen = (app.clips.open, app.registers.open);
+                            leave(app);
+                            Step::Fail(format!("history {:?}, registers {:?}", seen.0, seen.1))
+                        } else {
+                            Step::Wait
+                        }
+                    }
+                    3 => {
+                        if app.clips.open.is_some() {
+                            if late {
+                                leave(app);
+                                return Step::Fail("Escape did not close the history".into());
+                            }
+                            return Step::Wait;
+                        }
+                        c.key_up(Key::V, CTRL_ALT);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if app.registers.open == Some(0) && app.clips.open.is_none() {
+                            c.key(Key::Escape, NONE);
+                            c.mark = 5;
+                            Step::Wait
+                        } else if late {
+                            let seen = (app.registers.open, app.clips.open);
+                            leave(app);
+                            Step::Fail(format!("registers {:?}, history {:?}", seen.0, seen.1))
+                        } else {
+                            Step::Wait
+                        }
+                    }
+                    _ => {
+                        let kept = text(app) == c.copied[0]
+                            && doc(app).view.caret.to_string() == c.copied[1];
+                        let seen = (app.registers.open, app.clips.open);
+                        leave(app);
+                        c.copied.clear();
+                        check(
+                            seen.0.is_none() && seen.1.is_none() && kept,
+                            format!("registers {:?}, history {:?}, kept {kept}", seen.0, seen.1),
+                        )
+                    }
+                }
             }),
         );
         s(
