@@ -253,7 +253,11 @@ fn ledger_fixtures_walk_rounds_and_merge_oldest_to_newest() {
             after: Some("\"B\"".into()),
             added: false,
             gone: false,
-            superseded_by: None,
+            superseded_by: Some(repair::LedgerSource {
+                round: 1,
+                ledger: two.clone(),
+                line: 1,
+            }),
         }
     );
     assert_eq!(
@@ -1719,6 +1723,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "mixed": [{"path": "score", "types": "string | number"}],
             "clashes": [{"a": "explanation", "b": "explaintion", "edits": 2}],
             "findings": 5,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
     let clean = put(
@@ -1745,6 +1750,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         json!({
             "status": "total", "files": 2, "clean": 1, "with_findings": 1,
             "skipped": 0, "failed": 0, "findings": 5,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
 
@@ -1787,6 +1793,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "kinds": [{"path": "score", "from": "number", "to": "string | number"}],
             "optional": [{"path": "tags", "from": [3, 3], "to": [2, 3]}],
             "findings": 5,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
     let (code, out, err) = run(&["shapediff", &before, &before, "--json"]);
@@ -1801,6 +1808,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         json!({
             "status": "total", "files": 2, "clean": 1, "with_findings": 1,
             "skipped": 0, "failed": 0, "findings": 5,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
 
@@ -1889,6 +1897,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         json!({
             "status": "total", "files": 1, "clean": 0, "with_findings": 1,
             "skipped": 0, "failed": 0, "findings": 1,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
 
@@ -1918,6 +1927,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "file": dirty, "mode": "preview", "changed": true, "lines": 2,
             "valid": 1, "repaired": 1, "unrepaired": 0, "fixes": fixes,
             "problems": [], "capped": false,
+            "confirmed": 0, "drifted": 0, "not_confirmed": [], "unconfirmed": 0,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
     let copy = d.path().join("copy.jsonl");
@@ -2539,6 +2550,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "status": "total", "files": 2, "changed": 1, "unchanged": 1,
             "skipped": 0, "failed": 0, "lines": 3, "valid": 2, "repaired": 1,
             "unrepaired": 0, "fixes": fixes,
+            "confirmed": 0, "drifted": 0, "not_confirmed": [], "unconfirmed": 0,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
     let qin = put(d.path(), "qin.jsonl", "{'x': 1,}\n{\"bad\": }\n");
@@ -2776,6 +2789,7 @@ fn evaluation_checks_print_documented_json_and_exit_codes() {
                 "against": Value::Null,
             },
             "matches": 1, "capped": false,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
     let (code, out, err) = run(&["eval-check", &dup, "--against", &train, "--json"]);
@@ -2817,6 +2831,7 @@ fn evaluation_checks_print_documented_json_and_exit_codes() {
         json!({
             "status": "total", "files": 2, "clean": 1, "with_findings": 1,
             "skipped": 0, "failed": 0, "findings": 1,
+            "limit_bytes": 0, "skipped_over_limit": 0, "skips": [],
         })
     );
 }

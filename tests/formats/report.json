@@ -2,6 +2,7 @@
   "generated": 1766614800,
   "generated_at": "2025-12-24T22:20:00Z",
   "kind": "verilume.report",
+  "limit_bytes": 0,
   "notices": [
     "run: repair",
     "key fields: id"
@@ -45,6 +46,8 @@
       "status": "cancelled"
     }
   ],
+  "skipped_over_limit": 0,
+  "skips": [],
   "summary": {
     "cancelled": 1,
     "findings": 1,

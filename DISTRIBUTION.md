@@ -22,6 +22,7 @@ Status values:
 | Scoop bucket | staged | `guangzhuwu/scoop-verilume` API returned 404; `packaging/scoop-bucket/bucket/verilume.json` is a template | 2026-12-30 |
 | winget | staged | `packaging/winget/` holds schema 1.6.0 manifests; submitting is an owner action: open a pull request to `microsoft/winget-pkgs` adding `manifests/g/guangzhuwu/Verilume/0.27.0/` (contents API returned 404) | 2026-12-30 |
 | crates.io | staged | `https://crates.io/api/v1/crates/verilume` returned 404; the `crates-io` workflow is gated on `CRATES_IO_PUBLISH` | 2026-12-30 |
+| crates.io (`verilume-repair`) | staged | `cargo package --allow-dirty --no-verify` succeeds for the engine crate; publishing it is an owner action (crates.io credentials and the first version), not performed by this repository change | 2026-12-30 |
 | VS Code Marketplace | staged | Marketplace `extensionquery` returned 0 extensions for `guangzhuwu.verilume`; `verilume-vscode.vsix` is a `v0.27.0` asset | 2026-12-30 |
 | Open VSX | staged | `https://open-vsx.org/api/guangzhuwu/verilume` returned 404 | 2026-12-30 |
 | GitHub issues | not started | Repository API returned `has_issues: false` | 2026-12-30 |
@@ -39,6 +40,7 @@ not presented as installable.
 | Apple developer identity and notarization | `codesign --verify --deep --strict Verilume.app` and `spctl -a -vv Verilume.app` report `accepted, Notarized Developer ID`; `xcrun stapler validate Verilume.app` succeeds; the release workflow log shows the notarization step |
 | Windows code-signing certificate | `signtool verify /pa verilume.exe` and `signtool verify /pa verilume-setup-windows-x64.exe` succeed and report a valid Authenticode signature |
 | crates.io publication | First version published by hand, then `https://crates.io/api/v1/crates/verilume` returns 200 with the release version, the trusted publishing configuration names `guangzhuwu/Verilume` and `build.yml`, and the `crates-io` job log shows a successful publish |
+| `verilume-repair` publication | The owner publishes the engine crate first, then `https://crates.io/api/v1/crates/verilume-repair` returns 200 with the release version and the published package carries the documented metadata |
 | Homebrew tap and cask | `https://api.github.com/repos/guangzhuwu/homebrew-tap` returns 200, its update workflow has refreshed both manifests to the latest release, and its install test passes on macOS and Linux |
 | Scoop bucket | `https://api.github.com/repos/guangzhuwu/scoop-verilume` returns 200, its Excavator workflow updated `bucket/verilume.json` to the latest release, and its install test installs and runs Verilume |
 | AUR `verilume-bin` | `AUR_PUBLISH` is `true` and `AUR_SSH_PRIVATE_KEY` is set; the `aur` workflow push step succeeds; AUR RPC `info?arg=verilume-bin` returns `resultcount: 1` with the release version |

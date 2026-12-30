@@ -1963,4 +1963,41 @@ mod tests {
         let missing = dir.path().join("missing.jsonl");
         assert!(read_shape_reference(&missing, &cancel).is_err());
     }
+
+    #[test]
+    fn workspace_audit_report_carries_its_skips() {
+        let mut skips = Skips::new();
+        skips.record(
+            "csv_check.problems",
+            7,
+            "problems",
+            "PROBLEMS_MAX",
+            1_000_000,
+            "problems",
+        );
+        let run = AuditRun {
+            root: PathBuf::from("/tmp"),
+            rows: Vec::new(),
+            counts: Default::default(),
+            over_limit: false,
+            truncated: false,
+            cancelled: false,
+            ledgers: Vec::new(),
+            schema: false,
+            shape: None,
+            chat: false,
+            skips,
+        };
+        let report = audit_report(&run, "test", None);
+        assert!(report
+            .notices
+            .iter()
+            .any(|n| n.contains("skipped over limit")));
+        let md = report.markdown();
+        assert!(md.contains("## Skipped over limit"), "{md}");
+        assert!(md.contains("csv_check.problems: 7 problems"), "{md}");
+        let j = report.json();
+        assert_eq!(j["skipped_over_limit"], 7);
+        assert_eq!(j["skips"][0]["stage"], "csv_check.problems");
+    }
 }

@@ -90,6 +90,55 @@ floor on a throughput — because the machine's own variance between two quiet r
 most code changes. `bench/gate/README.md` records which of the 51 rules can fire and which cannot
 yet.
 
+### Repair-engine crate split (30 December 2026)
+
+The repair engine moved from the application package into the library crate `verilume-repair` with no logic
+change (`crates/verilume-repair/BOUNDARY.md`, `tests/repair-parity/README.md`). Both sides were judged
+through the `bench-evidence-loop` runner against the same core baseline and budgets:
+
+```
+sh bench/run.sh --suite cli --runs 3 --force --bin-dir target/release \
+  --out data/tmp/repair-bench-after-pass4
+```
+
+Before (`717055b50b4e`, monolith; `verilume-bench` sha256 `3a5032e3…`, run directory
+`data/tmp/repair-bench-before-run`): Apple M5, 10 cores, 16 GB, Darwin 27.2.0,
+`testdata/random-lines-1g.txt`, 1-minute load 8.56 → 7.77, `forced: true`, 3 runs, median judged,
+**within budget (exit 0)**.
+
+After (`verilume-bench` sha256 `33c84a21…`): the shared machine was busy with other sessions' CPU and
+swap work (load 19–27) for every attempt that day; the runner refuses that state without `--force`.
+The recorded after run (directory `data/tmp/repair-bench-after-pass4`, load 22.97 → 22.21,
+`forced: true`, 3 runs, median judged, exit 1) breached 15 keys. A rerun of the pre-split monolith
+binary immediately afterward (directory `data/tmp/repair-bench-before-pass4`, load 25.36 → 26.32,
+`forced: true`, 3 runs) breached the same 15 keys. The split build and the monolith control show
+the same 15 breaches with mixed directions between them: the split build was slower on open, first
+screen and replace, and faster on indexing, search, regex and go-to-line.
+
+| Key | Budget baseline | Before (clean) | After (load 22.97→22.21) | Monolith control (load 25.36→26.32) |
+|---|---:|---:|---:|---:|
+| `open_ms` | 0.816 ms | 0.769 ms | 2.825 ms | 1.921 ms |
+| `first_screen_ms` | 0.126 ms | 0.168 ms | 0.715 ms | 0.312 ms |
+| `open_to_first_screen_ms` | 0.941 ms | 0.947 ms | 3.213 ms | 2.130 ms |
+| `index_s` / `index_mb_s` | 0.021 s / 48,964 MB/s | 0.021 s / 49,112 MB/s | 0.263 s / 3,895 MB/s | 0.300 s / 3,409 MB/s |
+| `goto_before_avg_ms` / `goto_before_max_ms` | 0.117 / 0.249 ms | 0.142 / 0.302 ms | 0.764 / 10.30 ms | 1.217 / 14.48 ms |
+| `goto_after_avg_ms` / `goto_after_max_ms` | 0.118 / 0.421 ms | 0.122 / 0.376 ms | 0.457 / 13.08 ms | 0.680 / 113.4 ms |
+| `literal1_mb_s` | 18,684 MB/s | 17,676 MB/s | 8,105 MB/s | 8,053 MB/s |
+| `literal1_icase_mb_s` | 13,376 MB/s | 10,938 MB/s | 4,101 MB/s | 3,452 MB/s |
+| `regex1_mb_s` / `regex2_mb_s` | 18,931 / 18,090 MB/s | 16,986 / 15,958 MB/s | 8,681 / 6,590 MB/s | 8,841 / 5,280 MB/s |
+| `replace_s` / `replace_mb_s` | 0.481 s / 2,131 MB/s | 0.466 s / 2,199 MB/s | 2.837 s / 361 MB/s | 1.276 s / 802 MB/s |
+
+The remaining nine judged keys stayed within budget in both loaded runs: `idle_bytes`,
+`index_lines`, `index_memory_bytes`, `index_pct_of_file`, `memory_indexed_bytes`,
+`memory_open_bytes`, `replace_bytes_out`, `replace_memory_before_bytes`, `replace_peak_bytes`.
+
+The split introduces no code path change, and the extracted workspace member compiles at
+`opt-level = 3` like the application — `[profile.release.package."*"]` does not apply to workspace
+members. The after breach is therefore recorded as an accepted measurement under the loaded machine
+with the figures above, not left implicit; no regression attributable to the split was found to
+fix. A fresh within-budget run on a quiet machine remains the follow-up check when the shared host
+is idle.
+
 ## Summary of the 2026-11-24 Windows run
 
 Each figure is the range over 3 runs (lowest to highest), unless a row says otherwise.

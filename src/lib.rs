@@ -7,56 +7,56 @@
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
 pub mod ai;
-pub mod ansi;
-pub mod attribution;
+pub use verilume_repair::ansi;
+pub use verilume_repair::attribution;
 pub mod bench_report;
 pub mod bindiff;
 pub mod brackets;
 pub mod case;
 pub mod chat_check;
-pub mod codec;
-pub mod column_edit;
+pub use verilume_repair::codec;
+pub use verilume_repair::column_edit;
 pub mod columnar;
 pub mod correlate;
-pub mod csv;
+pub use verilume_repair::csv;
 pub mod csv_chart;
-pub mod csv_check;
+pub use verilume_repair::csv_check;
 pub mod csv_diff;
-pub mod csv_expr;
-pub mod csv_fix;
+pub use verilume_repair::csv_expr;
+pub use verilume_repair::csv_fix;
 pub mod csv_join;
 pub mod csv_pivot;
 pub mod csv_rows;
-pub mod decompress;
+pub use verilume_repair::decompress;
 pub mod diff;
 pub mod duplicates;
-pub mod encoding;
+pub use verilume_repair::encoding;
 pub mod extract;
-pub mod extsort;
+pub use verilume_repair::extsort;
 pub mod fields;
-pub mod file;
-pub mod filter;
-pub mod find_files;
-pub mod fix_journal;
+pub use verilume_repair::file;
+pub use verilume_repair::filter;
+pub use verilume_repair::find_files;
+pub use verilume_repair::fix_journal;
 pub mod folder_diff;
-pub mod fsops;
+pub use verilume_repair::fsops;
 pub mod gaps;
 pub mod headless;
 pub mod histogram;
-pub mod index;
-pub mod index_cache;
+pub use verilume_repair::index;
+pub use verilume_repair::index_cache;
 pub mod jobs;
-pub mod json;
-pub mod json_check;
+pub use verilume_repair::json;
+pub use verilume_repair::json_check;
 pub mod json_diff;
-pub mod json_fields;
+pub use verilume_repair::json_fields;
 pub mod json_findings;
-pub mod json_fix;
+pub use verilume_repair::json_fix;
 pub mod jsonq;
 pub mod keydiff;
 pub mod large_alloc;
-pub mod limits;
-pub mod lines;
+pub use verilume_repair::limits;
+pub use verilume_repair::lines;
 pub mod log_compare;
 pub mod logformat;
 pub mod loglevel;
@@ -72,41 +72,41 @@ pub mod pdf;
 pub mod pipe;
 pub mod print;
 pub mod proposal;
-pub mod readback;
+pub use verilume_repair::readback;
 pub mod redact;
 pub mod remote;
-pub mod rename;
+pub use verilume_repair::rename;
 pub mod repair;
-pub mod repair_workshop;
-pub mod replace;
-pub mod replace_files;
+pub use verilume_repair::repair_workshop;
+pub use verilume_repair::replace;
+pub use verilume_repair::replace_files;
 pub mod report;
 #[cfg(test)]
 mod robustness;
 pub mod s3;
-pub mod save;
-pub mod search;
+pub use verilume_repair::save;
+pub use verilume_repair::search;
 pub mod setdiff;
 pub mod settings_file;
-pub mod similarity;
+pub use verilume_repair::similarity;
 pub mod smart_alerts;
-mod spill;
+pub(crate) use verilume_repair::spill;
 pub mod split;
 pub mod sqldump;
 pub mod sqlite;
 pub mod startup;
 pub mod stats;
-pub mod sysinfo;
+pub use verilume_repair::sysinfo;
 pub mod table_export;
 pub mod template;
-pub mod text;
-pub mod textops;
-pub mod timestamp;
+pub use verilume_repair::text;
+pub use verilume_repair::textops;
+pub use verilume_repair::timestamp;
 pub mod trace;
 pub mod unified;
 pub mod update;
 pub mod watch;
-pub mod witness;
+pub use verilume_repair::witness;
 pub mod workspace;
 pub mod xml;
 
@@ -149,6 +149,12 @@ pub(crate) mod test_space {
         r.unwrap_or_else(|p| std::panic::resume_unwind(p))
     }
 }
+
+#[cfg(test)]
+mod layering;
+
+#[cfg(test)]
+mod limits_tests;
 
 #[cfg(test)]
 mod packaging_tests {

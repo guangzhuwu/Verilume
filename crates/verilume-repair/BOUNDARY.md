@@ -4,6 +4,23 @@ Computed by `scripts/repair_closure.py` from the five repair seeds (`json_fix`, 
 
 Summary: **40 modules, 63536 lines** in the production closure; 62 library modules excluded.
 
+## Final moved composition
+
+The moved engine crate contains the 40 modules in the final closure, plus the private `env`
+helper and the public `api` facade. The two non-mechanical edges were resolved as planned in
+[`INVERSION.md`](INVERSION.md):
+
+- `jobs` is replaced by `progress` (the `Cancel`/`Progress` contracts, `CancelFlag`, `Counter`
+  and `NoopProgress`) and `worker` (wake/panic containment and byte formatting); no repaint
+  dependency enters the crate.
+- `repair` stays in the application. Only `fsops::same_file` was contributed to the engine;
+  the keyed record-repair engine, its ledger undo/replay and the repair window remain in
+  `verilume`.
+- `env_var`/`env_string` move into the private `env` module; the application keeps its own
+  wrappers for application modules.
+- All module declarations are `pub(crate)` by default and `pub` only under the `internal`
+  feature, which the application enables for its own use. Library callers use the root facade.
+
 ## Included modules
 
 | Module | Lines | Pulled in by | Edge |

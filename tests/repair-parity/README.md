@@ -24,3 +24,21 @@ Wall-clock `at` timestamps in journal entries are normalized before the byte com
 replace top-level epoch-millisecond values (`"at":<12+ digits>`) with `"at":0`; edit byte
 offsets and problem offsets use short numbers and stay untouched. Everything else must be
 identical.
+
+## Test counts
+
+Baseline at the 1.3 capture (commit `561f3d07c953625702847f6202e92630823969e8`, before the
+engine move; the then gate ran the root package's `cargo test --lib` and `cargo test --bins`):
+1,541 library tests and 391 binary tests passed, with 8 ignored — 1,932 passed in all.
+
+After the move, `cargo test --workspace` (exit 0) reports:
+
+| Package | Passed | Ignored | Where |
+|---|---:|---:|---|
+| `verilume` | 1,312 | 5 | 888 lib + 391 bins + 33 integration |
+| `verilume-repair` | 666 | 4 | 660 lib + 1 integration + 5 doctests |
+| **Workspace** | **1,978** | **9** | |
+
+The seven-test increase over the pre-split workspace count is the two layering tests in the
+application plus the five facade doctests in `verilume-repair`; no engine unit test was left
+behind or dropped.
