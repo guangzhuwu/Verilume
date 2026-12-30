@@ -316,8 +316,10 @@ impl VerilumeApp {
             s.selected = 0;
             s.focus = true;
             s.open = true;
+            self.folder.key_focus = false;
             return;
         }
+        self.folder.key_focus = false;
         let (snap, len) = (d.buf.snapshot(), d.buf.len());
         let unit = d.view.indent_unit.map_or(4, |u| u.1);
         let (tx, rx) = mpsc::channel();

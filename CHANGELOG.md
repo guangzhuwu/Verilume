@@ -2311,6 +2311,12 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **The side bar keeps the keys and the clipboard**: clicking a Finder row that opens a file no
+  longer moves keyboard focus into the editor on the right, so copy, cut, paste, select all and
+  undo there act on the chosen files; editor-only chords are ignored while the side bar owns the
+  keyboard, the Edit menu and tool bar show the side bar's state, and clicking the menu bar, tool
+  bar, status bar or side bar seam keeps that ownership. Hiding the side bar returns focus to the
+  editor.
 - **A remote file's first screen no longer reads its first block twice**: opening a web, S3 or SSH
   file in place could read its first megabyte for the encoding and line lengths, bypass the block
   cache, and then load block 0 again for the first screen, so the open counted up to 256 KiB more

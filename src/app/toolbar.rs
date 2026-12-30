@@ -132,7 +132,10 @@ impl VerilumeApp {
                         let on = self.is_on(cmd);
                         let b =
                             egui::Button::new(format!("{glyph}  {}", tr(cmd.label()))).selected(on);
-                        if ui.add_enabled(self.button_enabled(cmd), b).clicked() {
+                        if ui
+                            .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
+                            .clicked()
+                        {
                             run = Some(cmd);
                             ui.close();
                         }
@@ -144,10 +147,10 @@ impl VerilumeApp {
     }
 
     /// Save waits for an edit, as in other editors' toolbars; the rest follow the menu.
-    fn button_enabled(&self, cmd: Cmd) -> bool {
+    fn button_enabled(&self, ctx: &egui::Context, cmd: Cmd) -> bool {
         match cmd {
             Cmd::Save => self.docs.get(self.active).is_some_and(|d| d.is_modified()),
-            _ => self.enabled(cmd),
+            _ => self.enabled(ctx, cmd),
         }
     }
 
@@ -404,7 +407,12 @@ impl VerilumeApp {
             }
             Csv::Cmd(cmd, glyph) => {
                 let text = format!("{glyph}  {}", tr(cmd.label()));
-                if item(ui, self.button_enabled(cmd), self.is_on(cmd), text) {
+                if item(
+                    ui,
+                    self.button_enabled(ui.ctx(), cmd),
+                    self.is_on(cmd),
+                    text,
+                ) {
                     out.run = Some(cmd);
                 }
             }
@@ -452,7 +460,7 @@ impl VerilumeApp {
             ui,
             glyph,
             &self.tip(cmd),
-            self.button_enabled(cmd),
+            self.button_enabled(ui.ctx(), cmd),
             self.is_on(cmd),
         )
     }

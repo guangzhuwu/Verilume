@@ -80,7 +80,7 @@ impl Items<'_> {
     }
 
     fn cmd(&mut self, ui: &mut Ui, c: Cmd, enabled: bool) {
-        let enabled = enabled && self.app.enabled(c);
+        let enabled = enabled && self.app.enabled(ui.ctx(), c);
         self.add(ui, c.label(), Some(c), enabled, Act::Run(c));
     }
 

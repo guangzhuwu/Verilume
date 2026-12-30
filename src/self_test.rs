@@ -19176,6 +19176,248 @@ r-2
             }),
         );
         s(
+            "side bar Finder: copy and paste stay with the side bar after an editor had focus",
+            Box::new(|app, c| {
+                let root = c.file("focustree");
+                let py = root.join("script.py");
+                let other = root.join("z.py");
+                let copy = root.join("script 2.py");
+                let late = c.waited() > Duration::from_secs(12);
+                let rect = |app: &VerilumeApp, p: &Path| {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&root)
+                            .and_then(|_| std::fs::write(&py, "original\n"))
+                            .and_then(|_| std::fs::write(&other, "second\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        app.open_path(py.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if !wait_ready(app) || !doc(app).view.text_focused {
+                            return if late {
+                                Step::Fail("the editor did not take focus".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        doc(app).set_caret(4, false);
+                        let Some(rp) = rect(app, &py) else {
+                            return if late {
+                                Step::Fail("the side bar row did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(rp.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.folder.selected != vec![py.clone()] || !app.folder.key_focus {
+                            return if late {
+                                Step::Fail(format!(
+                                    "choice {:?}, focus {}",
+                                    app.folder.selected, app.folder.key_focus
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let d = doc(app);
+                        if d.view.text_focused || d.view.caret != 4 || d.has_selection() {
+                            return if late {
+                                Step::Fail(format!(
+                                    "clicking the side bar moved focus/caret: {}, {}, {}",
+                                    d.view.text_focused,
+                                    d.view.caret,
+                                    d.has_selection()
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let Some(ctx) = app.ctx_clone() else {
+                            return Step::Fail("no egui context".into());
+                        };
+                        app.file_ops.clip = None;
+                        app.run(&ctx, crate::app::commands::Cmd::Copy);
+                        let held = app
+                            .file_ops
+                            .clip
+                            .as_ref()
+                            .is_some_and(|cl| !cl.cut && cl.paths == [py.clone()]);
+                        if !held {
+                            return Step::Fail("Edit Copy did not copy the chosen row".into());
+                        }
+                        app.file_ops.clip = None;
+                        let Some(edit) = bar_buttons(&ctx, "menu").get(1).copied() else {
+                            return Step::Fail("no Edit in the menu bar".into());
+                        };
+                        c.click(edit.center(), NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let key = app.folder.key_focus;
+                        let d = doc(app);
+                        if !key || d.view.text_focused || d.view.caret != 4 || d.has_selection() {
+                            return if late {
+                                Step::Fail(
+                                    "opening the Edit menu took focus from the side bar".into(),
+                                )
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        let Some(ctx) = app.ctx_clone() else {
+                            return Step::Fail("no egui context".into());
+                        };
+                        if !menu_rows(&ctx).is_empty() {
+                            return if late {
+                                Step::Fail("the Edit menu did not close".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::D, CTRL_SHIFT);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        let d = doc(app);
+                        if d.view.caret != 4 || d.has_selection() || text(app) != "original\n" {
+                            return if late {
+                                Step::Fail("an editor shortcut changed the hidden file".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::C, CTRL);
+                        c.mark = 6;
+                        Step::Wait
+                    }
+                    6 => {
+                        let held = app
+                            .file_ops
+                            .clip
+                            .as_ref()
+                            .is_some_and(|cl| !cl.cut && cl.paths == [py.clone()]);
+                        if !held {
+                            return if late {
+                                Step::Fail("Ctrl+C did not copy the chosen row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::V, CTRL);
+                        c.mark = 7;
+                        Step::Wait
+                    }
+                    7 => {
+                        if app.test_has_conflict() {
+                            return Step::Fail(
+                                "same-folder paste asked to replace the source".into(),
+                            );
+                        }
+                        if !copy.is_file() || app.file_ops.busy.is_some() {
+                            return if late {
+                                Step::Fail("Ctrl+V did not paste into the file's folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if text(app) != "original\n" {
+                            return Step::Fail("Ctrl+V pasted text into the editor".into());
+                        }
+                        if std::fs::read_to_string(&copy).ok().as_deref() != Some("original\n") {
+                            return Step::Fail("the copy has the wrong bytes".into());
+                        }
+                        c.key(Key::ArrowDown, NONE);
+                        c.mark = 8;
+                        Step::Wait
+                    }
+                    8 => {
+                        if app.folder.selected == vec![other.clone()] {
+                            c.key(Key::F4, NONE);
+                            c.mark = 9;
+                            Step::Wait
+                        } else if late {
+                            Step::Fail(format!(
+                                "Down never reached z.py: {:?}",
+                                app.folder.selected
+                            ))
+                        } else {
+                            c.key(Key::ArrowDown, NONE);
+                            Step::Wait
+                        }
+                    }
+                    9 => {
+                        let ready = app.active_doc().is_some_and(|d| {
+                            d.path.as_deref() == Some(other.as_path()) && d.is_ready()
+                        });
+                        if !ready || !app.folder.key_focus || doc(app).view.text_focused {
+                            return if late {
+                                Step::Fail(
+                                    "F4 did not open on the right while keeping the side bar"
+                                        .into(),
+                                )
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        app.toggle_sidebar();
+                        c.mark = 10;
+                        Step::Wait
+                    }
+                    10 => {
+                        let ok = !app.folder.visible
+                            && !app.folder.key_focus
+                            && doc(app).view.text_focused;
+                        if !ok {
+                            return if late {
+                                Step::Fail(
+                                    "hiding the side bar did not return focus to the editor".into(),
+                                )
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let kept = text(app) == "second\n"
+                            && std::fs::read_to_string(&py).ok().as_deref() == Some("original\n");
+                        let ids: Vec<u64> = app.docs.iter().map(|d| d.id).collect();
+                        for id in ids {
+                            app.close_tab(id, true);
+                        }
+                        app.close_folder();
+                        let _ = std::fs::remove_dir_all(&root);
+                        if kept {
+                            Step::Next
+                        } else {
+                            Step::Fail("a file changed while focus moved".into())
+                        }
+                    }
+                    _ => Step::Next,
+                }
+            }),
+        );
+        s(
             "side bar Finder: IDEA keys walk the tree, rename, duplicate, open, delete and move",
             Box::new(|app, c| {
                 use crate::app::file_ops::NameKind;

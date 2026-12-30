@@ -3666,7 +3666,7 @@ impl eframe::App for VerilumeApp {
         self.run_pending_filters();
         self.announce_results();
         self.json_crumb_tick(&ctx);
-        self.folder_tick(&ctx);
+        self.folder_tick(&ctx, modal_open);
         self.remote_tick();
         self.alerts_tick(&ctx);
         self.records_tick();
@@ -3910,6 +3910,7 @@ impl eframe::App for VerilumeApp {
         );
         let menu_shown = !self.context_entries.is_empty();
         let mut hex_notice = None;
+        let pane_focus = !modal_open && !self.folder.key_focus;
         egui::CentralPanel::no_frame().show(ui, |ui| {
             // Two linked logs side by side; the right one follows and takes no keys.
             if let Some(pi) = link_partner {
@@ -3923,7 +3924,7 @@ impl eframe::App for VerilumeApp {
                     full.y_range(),
                     ui.visuals().widgets.noninteractive.bg_stroke,
                 );
-                for (d, rect, focus) in [(a, left, !modal_open), (b, right, false)] {
+                for (d, rect, focus) in [(a, left, pane_focus), (b, right, false)] {
                     let lang = if syntax {
                         d.effective_lang()
                     } else {
@@ -3971,11 +3972,11 @@ impl eframe::App for VerilumeApp {
                             names: [&a_name, b_name.as_deref().unwrap_or("")],
                         })
                     });
-                    hex_notice = hex_view::show(ui, d, *font_size, !modal_open, against);
+                    hex_notice = hex_view::show(ui, d, *font_size, pane_focus, against);
                 } else if d.table && d.is_ready() {
                     let mut env = table_view::TableEnv {
                         font_size,
-                        focus: !modal_open,
+                        focus: pane_focus,
                         show_gutter,
                         actions: &mut table_actions,
                     };
@@ -4011,7 +4012,7 @@ impl eframe::App for VerilumeApp {
                                 font_size,
                                 highlight: &hl,
                                 actions: &mut actions,
-                                focus: !modal_open,
+                                focus: pane_focus,
                                 keys: true,
                                 menu: !modal_open,
                                 lang,
@@ -4049,7 +4050,7 @@ impl eframe::App for VerilumeApp {
                                 font_size,
                                 highlight: &hl,
                                 actions: &mut actions,
-                                focus: !modal_open,
+                                focus: pane_focus,
                                 keys: true,
                                 menu: !modal_open,
                                 lang,
@@ -4069,7 +4070,7 @@ impl eframe::App for VerilumeApp {
                                 font_size,
                                 highlight: &hl,
                                 actions: &mut actions,
-                                focus: !modal_open,
+                                focus: pane_focus,
                                 keys: true,
                                 menu: !modal_open,
                                 lang,
@@ -4106,7 +4107,7 @@ impl eframe::App for VerilumeApp {
                                     font_size: &mut *font_size,
                                     highlight: &hl,
                                     actions: &mut actions,
-                                    focus: !modal_open,
+                                    focus: pane_focus,
                                     keys: true,
                                     menu: !modal_open,
                                     lang,
@@ -4127,7 +4128,7 @@ impl eframe::App for VerilumeApp {
                                     font_size: &mut *font_size,
                                     highlight: &hl,
                                     actions: &mut actions,
-                                    focus: !modal_open,
+                                    focus: pane_focus,
                                     keys: true,
                                     menu: !modal_open,
                                     lang,

@@ -1135,6 +1135,55 @@ impl Cmd {
                 | Cmd::DeleteLine
         )
     }
+
+    /// Commands whose key belongs to the open document's text, caret, marks or folds. While the
+    /// side bar holds the keyboard, the same chord must not reach the file behind it.
+    pub fn document_key(self) -> bool {
+        matches!(
+            self,
+            Cmd::AddNextOccurrence
+                | Cmd::SelectAllOccurrences
+                | Cmd::AddCursorAbove
+                | Cmd::AddCursorBelow
+                | Cmd::SplitIntoLines
+                | Cmd::DuplicateLine
+                | Cmd::MoveLineUp
+                | Cmd::MoveLineDown
+                | Cmd::InsertLineAbove
+                | Cmd::InsertLineBelow
+                | Cmd::ToggleComment
+                | Cmd::Complete
+                | Cmd::InsertTime
+                | Cmd::HashSelection
+                | Cmd::CopyFileLine
+                | Cmd::ToggleBookmark
+                | Cmd::NextBookmark
+                | Cmd::PrevBookmark
+                | Cmd::NoteOnLine
+                | Cmd::AddToCase
+                | Cmd::Case
+                | Cmd::CopyBookmarkLines
+                | Cmd::ExtractBookmarkLines
+                | Cmd::DeleteBookmarkLines
+                | Cmd::DeleteUnbookmarkedLines
+                | Cmd::FindNext
+                | Cmd::FindPrev
+                | Cmd::NextLevel
+                | Cmd::PrevLevel
+                | Cmd::NextDiff
+                | Cmd::PrevDiff
+                | Cmd::NextResult
+                | Cmd::PrevResult
+                | Cmd::FollowId
+                | Cmd::Fold
+                | Cmd::Unfold
+                | Cmd::FoldAll1
+                | Cmd::FoldAll2
+                | Cmd::UnfoldAll
+                | Cmd::MatchBracket
+                | Cmd::PasteHistory
+        )
+    }
 }
 
 /// Key bindings: the defaults with the user's changes on top.
@@ -1453,7 +1502,33 @@ pub(crate) fn palette_matches(query: &str, cmd: Cmd) -> bool {
     )
 }
 
+fn text_field_focused(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused())
+        .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
+}
+
 impl VerilumeApp {
+    /// Whether the side bar is the view the keyboard acts on now.
+    fn sidebar_owns_keyboard(&self, ctx: &egui::Context) -> bool {
+        self.folder.key_focus
+            && self.folder.visible
+            && self.folder.root.is_some()
+            && !text_field_focused(ctx)
+    }
+
+    /// What a side bar command acts on: the chosen rows other than the root itself.
+    fn sidebar_chosen(&self) -> Vec<std::path::PathBuf> {
+        let root = self.folder.root.clone();
+        let chosen: Vec<std::path::PathBuf> = self
+            .folder
+            .selected
+            .iter()
+            .filter(|p| root.as_deref().is_none_or(|r| !super::same_path(p, r)))
+            .cloned()
+            .collect();
+        chosen
+    }
+
     pub(crate) fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
         fn doc(app: &mut VerilumeApp) -> Option<&mut super::document::Document> {
             let i = app.active;
@@ -1471,6 +1546,34 @@ impl VerilumeApp {
                 .to_string(),
                 None,
             );
+        }
+        // Edit-menu clipboard and selection commands follow the view that holds the keyboard;
+        // the editor behind a focused side bar must not take them.
+        if self.sidebar_owns_keyboard(ctx) {
+            let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
+            match cmd {
+                Cmd::Cut | Cmd::Copy => {
+                    let chosen = self.sidebar_chosen();
+                    if !busy && !chosen.is_empty() {
+                        self.set_clip(chosen, cmd == Cmd::Cut);
+                    }
+                    return;
+                }
+                Cmd::Paste => {
+                    if !busy {
+                        if let Some(dir) = self.sidebar_dir() {
+                            self.paste_files(dir);
+                        }
+                    }
+                    return;
+                }
+                Cmd::SelectAll => {
+                    self.folder.select_all();
+                    return;
+                }
+                Cmd::Undo | Cmd::Redo => return,
+                _ => {}
+            }
         }
         let active = self.active;
         match cmd {
@@ -1665,9 +1768,18 @@ impl VerilumeApp {
             Cmd::IdPatterns => self.open_id_patterns(),
             Cmd::GotoFile => self.open_quick_open(),
             Cmd::GotoSymbol => self.open_symbols(),
-            Cmd::GotoLine => self.goto = GotoDialog::new(GotoMode::Line),
-            Cmd::GotoOffset => self.goto = GotoDialog::new(GotoMode::Offset),
-            Cmd::GotoTime => self.goto = GotoDialog::new(GotoMode::Time),
+            Cmd::GotoLine => {
+                self.folder.key_focus = false;
+                self.goto = GotoDialog::new(GotoMode::Line);
+            }
+            Cmd::GotoOffset => {
+                self.folder.key_focus = false;
+                self.goto = GotoDialog::new(GotoMode::Offset);
+            }
+            Cmd::GotoTime => {
+                self.folder.key_focus = false;
+                self.goto = GotoDialog::new(GotoMode::Time);
+            }
             Cmd::TimeAllTabs => self.time_all_tabs(),
             Cmd::Fold => self.fold_at_caret(),
             Cmd::Unfold => self.unfold_at_caret(),
@@ -1838,6 +1950,7 @@ impl VerilumeApp {
             Cmd::PerfOverlay => self.settings.show_perf = !self.settings.show_perf,
             Cmd::Font => self.fonts.open = true,
             Cmd::Palette => {
+                self.folder.key_focus = false;
                 self.palette = Some(Palette {
                     focus: true,
                     ..Default::default()
@@ -2018,10 +2131,11 @@ impl VerilumeApp {
         )
     }
 
-    pub(super) fn enabled(&self, cmd: Cmd) -> bool {
+    pub(super) fn enabled(&self, ctx: &egui::Context, cmd: Cmd) -> bool {
         let d = self.docs.get(self.active);
+        let side = self.sidebar_owns_keyboard(ctx);
         match cmd {
-            Cmd::Undo => d.is_some_and(|d| !d.undo.is_empty()),
+            Cmd::Undo => !side && d.is_some_and(|d| !d.undo.is_empty()),
             Cmd::CloseFolder => self.folder.root.is_some(),
             // The batch a run wrote can be put back until it is put back, whenever the person
             // notices.
@@ -2071,7 +2185,7 @@ impl VerilumeApp {
                         || d.md_mode != super::md_panel::MdMode::Off)
             }),
             Cmd::NavForward => !self.nav.forward.is_empty(),
-            Cmd::Redo => d.is_some_and(|d| !d.redo.is_empty()),
+            Cmd::Redo => !side && d.is_some_and(|d| !d.redo.is_empty()),
             Cmd::ClearBookmarks
             | Cmd::ExportBookmarks
             | Cmd::CopyBookmarkLines
@@ -2123,19 +2237,54 @@ impl VerilumeApp {
                     && !self.macro_ui.draft.is_empty()
                     && self.docs.iter().filter(|d| d.editable()).count() > 1
             }
+            // The side bar's clipboard commands follow its chosen files, not the editor.
+            Cmd::Cut | Cmd::Copy if side => {
+                !self.sidebar_chosen().is_empty()
+                    && self.file_ops.busy.is_none()
+                    && self.file_ops.trashing == 0
+            }
+            Cmd::Paste if side => {
+                self.file_ops.clip.is_some()
+                    && self.file_ops.busy.is_none()
+                    && self.file_ops.trashing == 0
+            }
             _ => true,
         }
     }
 
-    /// Where a keyboard paste or new folder goes: the chosen folder when one folder row is chosen,
-    /// otherwise the open root folder.
+    /// Where a keyboard paste or new folder goes: the chosen folder, the folder holding one chosen
+    /// file, the shared parent of a multi-file choice, or the open root folder otherwise.
     fn sidebar_dir(&self) -> Option<std::path::PathBuf> {
         let root = self.folder.root.clone()?;
-        if self.folder.selected.len() == 1 && self.folder.selected[0].is_dir() {
-            Some(self.folder.selected[0].clone())
-        } else {
-            Some(root)
+        let chosen: Vec<&std::path::PathBuf> = self
+            .folder
+            .selected
+            .iter()
+            .filter(|p| !super::same_path(p.as_path(), root.as_path()))
+            .collect();
+        if chosen.is_empty() {
+            return Some(root);
         }
+        if chosen.len() == 1 {
+            let p = chosen[0];
+            return if p.is_dir() {
+                Some(p.clone())
+            } else {
+                Some(p.parent().map_or(root, |par| par.to_path_buf()))
+            };
+        }
+        let mut parents = chosen.iter().filter_map(|p| p.parent());
+        let first = parents.next();
+        if let Some(par) = first {
+            if chosen
+                .iter()
+                .filter_map(|p| p.parent())
+                .all(|q| super::same_path(q, par))
+            {
+                return Some(par.to_path_buf());
+            }
+        }
+        Some(root)
     }
 
     /// Keys that act on the side bar's selection while the side bar has focus (no text field).
@@ -2145,14 +2294,7 @@ impl VerilumeApp {
             return;
         };
         let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
-        let root = self.folder.root.clone();
-        let chosen: Vec<std::path::PathBuf> = self
-            .folder
-            .selected
-            .iter()
-            .filter(|p| root.as_deref().is_none_or(|r| !super::same_path(p, r)))
-            .cloned()
-            .collect();
+        let chosen = self.sidebar_chosen();
         use super::side_keys::SideAct;
         match act {
             SideAct::Open => {
@@ -2265,24 +2407,18 @@ impl VerilumeApp {
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
         // The side bar comes first: its keys act on the files chosen there, and a text field that
         // holds the keyboard keeps every key for itself.
-        let text_focused = ctx
-            .memory(|m| m.focused())
-            .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
-        if self.folder.key_focus
-            && self.folder.visible
-            && self.folder.root.is_some()
-            && !text_focused
-            && !ctx.any_popup_open()
-        {
+        let text_focused = text_field_focused(ctx);
+        let sidebar_keys = self.sidebar_owns_keyboard(ctx) && !ctx.any_popup_open();
+        if sidebar_keys {
             self.sidebar_shortcuts(ctx);
         }
         for (cmd, k) in self.keymap.bound() {
+            // The side bar's keys belong to its files, not to the document behind it.
+            if sidebar_keys && cmd.document_key() {
+                continue;
+            }
             // Alt+arrows move by words in a text field.
-            if matches!(cmd, Cmd::NavBack | Cmd::NavForward)
-                && ctx
-                    .memory(|m| m.focused())
-                    .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
-            {
+            if matches!(cmd, Cmd::NavBack | Cmd::NavForward) && text_focused {
                 continue;
             }
             // Shift+Alt+arrows grow a column block (egui would match them to Alt+arrows).
@@ -2327,7 +2463,7 @@ impl VerilumeApp {
     /// A menu entry for `cmd` with its shortcut; returns the command when clicked.
     fn item(&self, ui: &mut egui::Ui, cmd: Cmd) -> Option<Cmd> {
         let label = tr(cmd.label());
-        let enabled = self.enabled(cmd);
+        let enabled = self.enabled(ui.ctx(), cmd);
         let clicked = if VerilumeApp::is_toggle(cmd) {
             let mut on = self.is_on(cmd);
             let text = match self.keymap.get(cmd) {
@@ -2895,7 +3031,7 @@ impl VerilumeApp {
         }
         let mut chosen = enter.then(|| found.get(p.selected).copied()).flatten();
         let keymap = &self.keymap;
-        let enabled: Vec<bool> = found.iter().map(|&c| self.enabled(c)).collect();
+        let enabled: Vec<bool> = found.iter().map(|&c| self.enabled(ctx, c)).collect();
         let p = self.palette.as_mut().unwrap();
         let close = esc;
         egui::Window::new("palette")
@@ -2943,7 +3079,7 @@ impl VerilumeApp {
                         }
                     });
             });
-        if let Some(c) = chosen.filter(|&c| self.enabled(c)) {
+        if let Some(c) = chosen.filter(|&c| self.enabled(ctx, c)) {
             self.palette = None;
             self.run(ctx, c);
         } else if close {

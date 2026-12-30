@@ -672,6 +672,7 @@ impl VerilumeApp {
         let f = &mut self.folder;
         f.root = None;
         f.visible = false;
+        f.key_focus = false;
         f.listings.clear();
         f.expanded.clear();
         f.filter.clear();
@@ -842,6 +843,9 @@ impl VerilumeApp {
             return;
         }
         self.folder.visible = !self.folder.visible;
+        if !self.folder.visible {
+            self.folder.key_focus = false;
+        }
         self.persist_state();
     }
 
@@ -857,18 +861,37 @@ impl VerilumeApp {
     }
 
     /// Takes finished listings; reads the folders again when the window comes back to the front.
-    pub(super) fn folder_tick(&mut self, ctx: &egui::Context) {
+    pub(super) fn folder_tick(&mut self, ctx: &egui::Context, modal_open: bool) {
         self.folder.poll(&self.waker);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         if focused && !self.folder.was_focused && self.folder.root.is_some() {
             self.refresh_folder();
         }
         self.folder.was_focused = focused;
-        if ctx.input(|i| i.pointer.any_pressed()) {
-            let inside = ctx
-                .input(|i| i.pointer.interact_pos())
-                .is_some_and(|p| self.folder.panel_rect.contains(p));
-            self.folder.key_focus = inside && self.folder.visible && self.folder.root.is_some();
+        if !self.folder.visible || self.folder.root.is_none() {
+            self.folder.key_focus = false;
+        }
+        if !modal_open && ctx.input(|i| i.pointer.any_pressed()) {
+            let pos = ctx.input(|i| i.pointer.interact_pos());
+            let inside = pos.is_some_and(|p| {
+                self.folder.panel_rect.contains(p)
+                    || egui::PanelState::load(ctx, egui::Id::new("folder"))
+                        .is_some_and(|s| s.outer_rect.contains(p))
+            });
+            // A click on a menu or popup that was opened from the side bar is not a click on
+            // another view, so it keeps the side bar's place as the keyboard target. The menu and
+            // tool bar are chrome as well: using them must not hand the keyboard to the editor.
+            let chrome = pos.is_some_and(|p| on_chrome_bar(ctx, p));
+            if !ctx.any_popup_open() && !chrome {
+                self.folder.key_focus = inside && self.folder.visible && self.folder.root.is_some();
+            }
+            // Clicking the side bar takes the keyboard from a text view; otherwise a stale text
+            // focus would keep copy/paste going to the editor behind it.
+            if self.folder.key_focus && inside {
+                if let Some(id) = ctx.memory(|m| m.focused()) {
+                    ctx.memory_mut(|m| m.surrender_focus(id));
+                }
+            }
         }
     }
 
@@ -1260,6 +1283,7 @@ impl VerilumeApp {
             }
             Some(Act::Hide) => {
                 self.folder.visible = false;
+                self.folder.key_focus = false;
                 self.persist_state();
             }
             Some(Act::Close) => self.close_folder(),
@@ -1281,6 +1305,14 @@ impl VerilumeApp {
             None => {}
         }
     }
+}
+
+/// Whether `pos` lies on a bar of the window's chrome (menu, tool bar or status line) rather
+/// than on a view that would take the keyboard from the side bar.
+fn on_chrome_bar(ctx: &egui::Context, pos: egui::Pos2) -> bool {
+    ["menu", "toolbar", "status"].iter().any(|name| {
+        egui::PanelState::load(ctx, egui::Id::new(name)).is_some_and(|p| p.outer_rect.contains(pos))
+    })
 }
 
 /// A menu button that also shows the side bar's chord for `act`, when this platform has one.

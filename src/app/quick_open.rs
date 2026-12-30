@@ -293,6 +293,7 @@ pub fn best(query: &str, candidates: &[String], n: usize) -> Vec<(usize, Vec<usi
 impl VerilumeApp {
     /// Search → Go to file.
     pub(crate) fn open_quick_open(&mut self) {
+        self.folder.key_focus = false;
         if let Some(root) = self.folder.root.clone() {
             self.file_index.refresh(&root, self.waker.clone(), false);
         }

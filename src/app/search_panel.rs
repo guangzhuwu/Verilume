@@ -167,6 +167,7 @@ impl SearchUi {
 
 impl VerilumeApp {
     pub(crate) fn open_search(&mut self, replace: bool) {
+        self.folder.key_focus = false;
         self.search.open = true;
         // The window shows the replace field for Ctrl+H only; the compact bar keeps it once open.
         self.search.replace_open = replace || self.settings.find_bar && self.search.replace_open;
