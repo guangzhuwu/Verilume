@@ -26,8 +26,10 @@ use regex_automata::util::syntax;
 use regex_automata::Input;
 
 use crate::encoding::{Codec, Encoding, NlByte};
-use crate::jobs::{CancelToken, Progress};
 use crate::text::TextBuf;
+use verilume_repair::progress::{Cancel, Progress};
+#[cfg(test)]
+use verilume_repair::progress::{CancelFlag, Counter};
 
 pub const WINDOW: u64 = 16 * 1024 * 1024;
 /// Regex window overlap: matches up to this length never straddle a window edge unseen.
@@ -470,8 +472,8 @@ pub fn search_forward(
     buf: &TextBuf,
     m: &Matcher,
     range: Range<u64>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_match: impl FnMut(u64, u64) -> bool,
 ) -> SearchEnd {
     search_forward_ctx(buf, m, range, cancel, progress, |s, e, _, _| on_match(s, e))
@@ -484,8 +486,8 @@ pub fn search_forward_ctx(
     buf: &TextBuf,
     m: &Matcher,
     range: Range<u64>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_match: impl FnMut(u64, u64, &[u8], u64) -> bool,
 ) -> SearchEnd {
     Scan::new(buf, m, GEOM, range, cancel, progress).run_seq(&mut on_match)
@@ -499,8 +501,8 @@ pub fn search_forward_par(
     buf: &TextBuf,
     m: &Matcher,
     range: Range<u64>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_match: impl FnMut(u64, u64) -> bool,
 ) -> SearchEnd {
     search_forward_par_ctx(buf, m, range, cancel, progress, |s, e, _, _| on_match(s, e))
@@ -512,8 +514,8 @@ pub fn search_forward_par_ctx(
     buf: &TextBuf,
     m: &Matcher,
     range: Range<u64>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_match: impl FnMut(u64, u64, &[u8], u64) -> bool,
 ) -> SearchEnd {
     let threads = search_threads(buf, &range);
@@ -624,8 +626,8 @@ struct Scan<'a> {
     len: u64,
     unit: u64,
     overlap: u64,
-    cancel: &'a CancelToken,
-    progress: Option<&'a Progress>,
+    cancel: &'a dyn Cancel,
+    progress: Option<&'a dyn Progress>,
 }
 
 impl<'a> Scan<'a> {
@@ -634,8 +636,8 @@ impl<'a> Scan<'a> {
         m: &'a Matcher,
         g: Geom,
         range: Range<u64>,
-        cancel: &'a CancelToken,
-        progress: Option<&'a Progress>,
+        cancel: &'a dyn Cancel,
+        progress: Option<&'a dyn Progress>,
     ) -> Scan<'a> {
         let len = buf.len();
         let unit = buf.codec.unit() as u64;
@@ -1380,7 +1382,7 @@ fn extend_match(
     g: Geom,
     s: u64,
     end: u64,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Option<(u64, u64)> {
     let len = buf.len();
     let unit = buf.codec.unit() as u64;
@@ -1433,7 +1435,7 @@ pub fn search_backward(
     m: &Matcher,
     floor: u64,
     before: u64,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Option<(u64, u64)> {
     let unit = buf.codec.unit() as u64;
     let mut hi = before.min(buf.len());
@@ -1637,7 +1639,7 @@ mod tests {
 
     fn all(buf: &TextBuf, m: &Matcher) -> Vec<(u64, u64)> {
         let mut v = Vec::new();
-        let r = search_forward(buf, m, 0..buf.len(), &CancelToken::new(), None, |s, e| {
+        let r = search_forward(buf, m, 0..buf.len(), &CancelFlag::new(), None, |s, e| {
             v.push((s, e));
             true
         });
@@ -1812,7 +1814,7 @@ mod tests {
             &big,
             &m,
             (start - 8)..end,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, e| {
                 got.push((s, e));
@@ -1865,7 +1867,7 @@ mod tests {
             let unit = codec.unit() as u64;
             let s = bom + 2 * unit;
             assert_eq!(
-                extend_match(&t, &m, GEOM, s, t.len(), &CancelToken::new()),
+                extend_match(&t, &m, GEOM, s, t.len(), &CancelFlag::new()),
                 Some((s, s + 300 * unit)),
                 "{:?}",
                 codec.enc
@@ -1901,10 +1903,10 @@ mod tests {
         let (_f, t) = buf_with(b"x1 x2 x3 x4", Codec::utf8());
         let m = Matcher::new(&q("x"), Codec::utf8()).unwrap();
         assert_eq!(
-            search_backward(&t, &m, 0, 7, &CancelToken::new()),
+            search_backward(&t, &m, 0, 7, &CancelFlag::new()),
             Some((6, 7))
         );
-        assert_eq!(search_backward(&t, &m, 0, 0, &CancelToken::new()), None);
+        assert_eq!(search_backward(&t, &m, 0, 0, &CancelFlag::new()), None);
         assert_eq!(matches_in_view(&t, &m, 3..8, 100).len(), 2);
     }
 
@@ -1957,9 +1959,9 @@ mod tests {
         g: Geom,
         range: Range<u64>,
         par: Option<ParCfg>,
-        progress: Option<&Progress>,
+        progress: Option<&dyn Progress>,
     ) -> (Vec<(u64, u64)>, SearchEnd) {
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         let scan = Scan::new(buf, m, g, range, &cancel, progress);
         let mut v = Vec::new();
         let mut done = 0;
@@ -1990,7 +1992,7 @@ mod tests {
     /// of the previous one ended and spans `window` bytes from there (with the byte order mark
     /// and text-end rules of that loop).
     fn legacy(buf: &TextBuf, m: &Matcher, g: Geom, range: Range<u64>) -> Vec<(u64, u64)> {
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         let mut out = Vec::new();
         let len = buf.len();
         let unit = buf.codec.unit() as u64;
@@ -2209,7 +2211,7 @@ mod tests {
                 };
                 let g = random_geom(&mut rng);
                 let cfg = random_cfg(&mut rng);
-                let progress = Progress::default();
+                let progress = Counter::default();
                 let (seq, r1) = run_with(&t, &m, g, range.clone(), None, None);
                 let (par, r2) = run_with(&t, &m, g, range.clone(), Some(cfg), Some(&progress));
                 assert_eq!(r1, SearchEnd::Completed);
@@ -2308,7 +2310,7 @@ mod tests {
             let m = Matcher::new(&rq(pat), Codec::utf8()).unwrap();
             let (seq, _) = run_with(&t, &m, SMALL, 0..t.len(), None, None);
             for stop_at in [1, 2, 7, 100, 1000, seq.len() / 2, seq.len() - 1] {
-                let cancel = CancelToken::new();
+                let cancel = CancelFlag::new();
                 let scan = Scan::new(&t, &m, SMALL, 0..t.len(), &cancel, None);
                 let mut got = Vec::new();
                 let r = scan.run_par(cfg, &mut |s, e, _, _| {
@@ -2329,7 +2331,7 @@ mod tests {
         let m = Matcher::new(&rq(r"\w+"), Codec::utf8()).unwrap();
         let (seq, _) = run_with(&t, &m, SMALL, 0..t.len(), None, None);
         // Cancelled before it starts: nothing is reported.
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         cancel.cancel();
         let scan = Scan::new(&t, &m, SMALL, 0..t.len(), &cancel, None);
         let mut n = 0;
@@ -2341,7 +2343,7 @@ mod tests {
         assert_eq!(n, 0);
         // Cancelled from the callback: what was reported is the start of the full list.
         for at in [1, 50, 3000] {
-            let cancel = CancelToken::new();
+            let cancel = CancelFlag::new();
             let scan = Scan::new(&t, &m, SMALL, 0..t.len(), &cancel, None);
             let mut got = Vec::new();
             let r = scan.run_par(cfg, &mut |s, e, _, _| {
@@ -2356,7 +2358,7 @@ mod tests {
             assert_eq!(got, seq[..got.len()]);
         }
         // Cancelled from another thread while the workers wait for a slow merger.
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         let scan = Scan::new(&t, &m, SMALL, 0..t.len(), &cancel, None);
         let started = std::time::Instant::now();
         let r = std::thread::scope(|s| {
@@ -2396,7 +2398,7 @@ mod tests {
             let m = Matcher::new(&query, Codec::utf8()).unwrap();
             let seq = all(&t, &m);
             let mut par = Vec::new();
-            let r = search_forward_par(&t, &m, 0..t.len(), &CancelToken::new(), None, |s, e| {
+            let r = search_forward_par(&t, &m, 0..t.len(), &CancelFlag::new(), None, |s, e| {
                 par.push((s, e));
                 true
             });
@@ -2514,7 +2516,7 @@ mod tests {
             let (_f, t) = dense_doc();
             let m = Matcher::new(&rq(r"\w+"), Codec::utf8()).unwrap();
             let (seq, _) = run_with(&t, &m, SMALL, 0..t.len(), None, None);
-            let cancel = CancelToken::new();
+            let cancel = CancelFlag::new();
             let scan = Scan::new(&t, &m, SMALL, 0..t.len(), &cancel, None);
             let cfg = ParCfg {
                 queued: 16,
@@ -2635,7 +2637,7 @@ mod tests {
             &t,
             &m,
             start + 1..t.len(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, e| {
                 got.push((s, e));

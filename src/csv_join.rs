@@ -116,6 +116,7 @@ pub fn join_to<W: Write>(
     // Pass 2: the left table, streamed.
     let mut left_head = spec.header;
     let mut err: Option<io::Error> = None;
+    let progress = progress.map(|p| p as &dyn verilume_repair::progress::Progress);
     let end = csv::for_each_record(left, ld, cancel, progress, |r| {
         let res = (|| -> io::Result<()> {
             let v = values(left, ld, r).ok_or_else(read_err)?;

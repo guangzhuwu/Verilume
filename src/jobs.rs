@@ -1,30 +1,71 @@
 //! Background-job plumbing: cancellation tokens, progress counters and UI wakers.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub use verilume_repair::worker::{
+    catch, human_bytes, noop_waker, spawn, take_worker_panic, worker_panic, worker_panics,
+    Throttle, Waker,
+};
 
 /// Cooperative cancellation flag shared between the UI and a worker.
 #[derive(Clone, Default, Debug)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken(verilume_repair::progress::CancelFlag);
 
 impl CancelToken {
     pub fn new() -> Self {
         Self::default()
     }
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.0.cancel();
     }
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.0.is_cancelled()
     }
 }
 
-/// Progress counter (`done` out of `total` units, usually bytes).
-#[derive(Clone, Default, Debug)]
+impl verilume_repair::progress::Cancel for CancelToken {
+    fn is_cancelled(&self) -> bool {
+        CancelToken::is_cancelled(self)
+    }
+}
+
+struct Wake {
+    waker: Waker,
+    throttle: Mutex<Throttle>,
+    started: AtomicBool,
+}
+
+impl Wake {
+    fn ping(&self) {
+        let first = !self.started.swap(true, Ordering::Relaxed);
+        let ready = self
+            .throttle
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .ready();
+        if first || ready {
+            (self.waker)();
+        }
+    }
+}
+
+/// Progress counter (`done` out of `total` units, usually bytes), optionally waking the UI.
+#[derive(Clone, Default)]
 pub struct Progress {
-    done: Arc<AtomicU64>,
-    total: Arc<AtomicU64>,
+    inner: verilume_repair::progress::Counter,
+    wake: Option<Arc<Wake>>,
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Progress")
+            .field("done", &self.done())
+            .field("total", &self.total())
+            .field("waker", &self.wake.is_some())
+            .finish()
+    }
 }
 
 impl Progress {
@@ -33,218 +74,100 @@ impl Progress {
         p.set_total(total);
         p
     }
+    pub fn with_waker(mut self, waker: Waker) -> Self {
+        self.wake = Some(Arc::new(Wake {
+            waker,
+            throttle: Mutex::new(Throttle::new(Duration::from_millis(50))),
+            started: AtomicBool::new(false),
+        }));
+        self
+    }
+    fn ping(&self) {
+        if let Some(wake) = &self.wake {
+            wake.ping();
+        }
+    }
     pub fn set_total(&self, total: u64) {
-        self.total.store(total, Ordering::Relaxed);
+        self.inner.set_total(total);
+        self.ping();
     }
     pub fn set_done(&self, done: u64) {
-        self.done.store(done, Ordering::Relaxed);
+        self.inner.set_done(done);
+        self.ping();
     }
     pub fn add(&self, n: u64) {
-        self.done.fetch_add(n, Ordering::Relaxed);
+        self.inner.add(n);
+        self.ping();
     }
     pub fn done(&self) -> u64 {
-        self.done.load(Ordering::Relaxed)
+        self.inner.done()
     }
     pub fn total(&self) -> u64 {
-        self.total.load(Ordering::Relaxed)
+        self.inner.total()
     }
     pub fn fraction(&self) -> f32 {
-        let t = self.total();
-        if t == 0 {
-            0.0
-        } else {
-            (self.done() as f64 / t as f64).clamp(0.0, 1.0) as f32
-        }
+        self.inner.fraction()
     }
 }
 
-/// Wakes the UI (normally `egui::Context::request_repaint`).
-pub type Waker = Arc<dyn Fn() + Send + Sync>;
-
-pub fn noop_waker() -> Waker {
-    Arc::new(|| {})
-}
-
-/// Rate limiter for wakeups/progress messages from tight worker loops.
-pub struct Throttle {
-    last: Instant,
-    interval: Duration,
-}
-
-impl Throttle {
-    pub fn new(interval: Duration) -> Self {
-        Self {
-            last: Instant::now(),
-            interval,
-        }
+impl verilume_repair::progress::Progress for Progress {
+    fn set_total(&self, total: u64) {
+        Progress::set_total(self, total);
     }
-    /// Returns true at most once per interval.
-    pub fn ready(&mut self) -> bool {
-        if self.last.elapsed() >= self.interval {
-            self.last = Instant::now();
-            true
-        } else {
-            false
-        }
+    fn set_done(&self, done: u64) {
+        Progress::set_done(self, done);
     }
-}
-
-/// Spawns a named worker thread.
-///
-/// A job that panics is contained here and recorded (see [`worker_panic`]). Left alone it would stop
-/// the work in silence: the thread is gone, the answer nobody is waiting for never arrives, and the
-/// panel keeps showing a spinner for a job that no longer exists — which reads as a slow machine
-/// rather than as a bug. The thread's name is what makes the difference reportable.
-pub fn spawn<F: FnOnce() + Send + 'static>(name: &str, f: F) -> std::thread::JoinHandle<()> {
-    let named = name.to_string();
-    std::thread::Builder::new()
-        .name(named.clone())
-        .spawn(move || {
-            let _ = catch(&named, f);
-        })
-        .expect("failed to spawn worker thread")
-}
-
-/// Runs `f`, turning a panic into the message a caller can show, and records it under `name`.
-///
-/// A worker that dies on the way never sends the answer its caller waits on. Code that already handles
-/// a failure — the status bar dropping its task, the window re-enabling its buttons — never learns the
-/// job ended, so the wait goes on forever. Handing back an error the same way `?` would is what lets
-/// that existing cleanup run.
-pub fn catch<F: FnOnce() -> R, R>(name: &str, f: F) -> Result<R, String> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(value) => Ok(value),
-        Err(p) => {
-            // `&*p` and not `&p`: the box is itself `Any + Send`, so a reference to it makes the trait
-            // object describe a `Box<dyn Any>` rather than the message inside, which reads back as
-            // "carried no message" and loses the only useful part of the panic.
-            let msg = panic_text(&*p);
-            note_panic(name, &msg);
-            Err(msg)
-        }
+    fn add(&self, n: u64) {
+        Progress::add(self, n);
     }
-}
-
-/// The message a panic carried, or the fact that it carried none.
-fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
-        .unwrap_or_else(|| "the job failed without a message".into())
-}
-
-/// What the last worker that died with a panic was doing, as `job: message`. Only the last is kept,
-/// because one is enough to find the bug, and a run that dies in a worker is a run whose later jobs
-/// may fail for the same reason.
-static WORKER_PANIC: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// How many worker threads have died with a panic since the process started, which is what the checks
-/// count: a run that finishes with a dead worker proved less than it looks.
-static WORKER_PANICS: AtomicU64 = AtomicU64::new(0);
-
-/// The last worker that died with a panic, as `job: message`.
-pub fn worker_panic() -> Option<String> {
-    WORKER_PANIC
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
-}
-
-/// The last worker that died with a panic, and forget it.
-///
-/// Something that provoked a panic on purpose uses this to say so: the record is what the checks read,
-/// and a run that killed a worker to prove the kill is reported should not be blamed for it.
-pub fn take_worker_panic() -> Option<String> {
-    WORKER_PANIC
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .take()
-}
-
-/// How many worker threads have died with a panic since the process started.
-pub fn worker_panics() -> u64 {
-    WORKER_PANICS.load(Ordering::Relaxed)
-}
-
-fn note_panic(name: &str, msg: &str) {
-    // The default hook has already written the file and line to stderr by now; this is the part that
-    // says which job it was, which is what a person can act on.
-    eprintln!("verilume: the {name} job stopped with an error: {msg}");
-    WORKER_PANICS.fetch_add(1, Ordering::Relaxed);
-    *WORKER_PANIC.lock().unwrap_or_else(|p| p.into_inner()) = Some(format!("{name}: {msg}"));
-}
-
-/// Formats a byte count for humans ("1.23 GB").
-pub fn human_bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut v = n as f64;
-    let mut u = 0;
-    while v >= 1024.0 && u + 1 < UNITS.len() {
-        v /= 1024.0;
-        u += 1;
+    fn done(&self) -> u64 {
+        Progress::done(self)
     }
-    if u == 0 {
-        format!("{n} B")
-    } else {
-        format!("{v:.2} {}", UNITS[u])
+    fn total(&self) -> u64 {
+        Progress::total(self)
+    }
+    fn fraction(&self) -> f32 {
+        Progress::fraction(self)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
-    /// The two probes below read the one record that the whole process shares, so they take turns
-    /// instead of racing each other for what the last panic said.
-    static PROBE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// A job that panics is the failure a program is not meant to notice, and a worker that stops
-    /// without answering is what a permanent spinner is made of. Both halves matter: the caller survives
-    /// with its join succeeding, and the run records which job died.
     #[test]
-    fn a_panicking_job_is_contained_and_named() {
-        let guard = PROBE.lock().unwrap_or_else(|p| p.into_inner());
-        let before = worker_panics();
-        let h = spawn("panic-probe", || panic!("the probe"));
-        assert!(h.join().is_ok(), "the panic stayed in its own thread");
-        let h = spawn("panic-probe-owned", || {
-            panic!("{}", "a message built at run time".to_string())
-        });
-        assert!(h.join().is_ok());
-        assert!(
-            worker_panics() >= before + 2,
-            "neither panic was counted: {} then, {} now",
-            before,
-            worker_panics()
-        );
-        let last = worker_panic().unwrap_or_default();
-        assert!(last.contains("panic-probe"), "and the job is named: {last}");
-        drop(guard);
-    }
-
-    /// A job that answers with an error is a job whose caller can run the cleanup it already has for a
-    /// failure: the value comes back when there is one, the message when there is not, and the message
-    /// is the one the panic carried rather than a line number.
-    #[test]
-    fn a_caught_job_returns_its_value_or_the_message_of_its_panic() {
-        let guard = PROBE.lock().unwrap_or_else(|p| p.into_inner());
-        assert_eq!(catch("calm-probe", || 6 * 7), Ok(42));
-        let before = worker_panics();
-        let msg = catch("catch-probe", || panic!("{}", "the reason".to_string())).unwrap_err();
-        assert_eq!(msg, "the reason");
+    fn waker_progress_repaints_and_delegates_to_engine_trait() {
+        let woken = Arc::new(AtomicUsize::new(0));
+        let count = woken.clone();
+        let p = Progress::default().with_waker(Arc::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        }));
+        let trait_ref: &dyn verilume_repair::progress::Progress = &p;
+        trait_ref.set_total(100);
         assert_eq!(
-            worker_panics(),
-            before + 1,
-            "a job that answered counted its panic once"
+            woken.load(Ordering::Relaxed),
+            1,
+            "the first update wakes at once"
         );
-        assert_eq!(worker_panic().as_deref(), Some("catch-probe: the reason"));
+        trait_ref.set_done(25);
         assert_eq!(
-            take_worker_panic().as_deref(),
-            Some("catch-probe: the reason"),
-            "and reading it acknowledges it"
+            woken.load(Ordering::Relaxed),
+            1,
+            "a second update is throttled"
         );
-        assert_eq!(worker_panic(), None);
-        drop(guard);
+        assert_eq!(trait_ref.total(), 100);
+        assert_eq!(trait_ref.done(), 25);
+        assert!((trait_ref.fraction() - 0.25).abs() < f32::EPSILON);
+        let clone = p.clone();
+        clone.add(25);
+        assert_eq!(p.done(), 50);
+        assert_eq!(Progress::new(10).total(), 10);
+        assert_eq!(Progress::default().fraction(), 0.0);
+        let cancel = CancelToken::new();
+        let engine_cancel: &dyn verilume_repair::progress::Cancel = &cancel;
+        assert!(!engine_cancel.is_cancelled());
+        cancel.cancel();
+        assert!(engine_cancel.is_cancelled());
     }
 }

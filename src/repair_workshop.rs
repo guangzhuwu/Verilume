@@ -17,13 +17,16 @@ use crate::encoding::{self, Detected};
 use crate::file::{display_path, OpenMode, Source};
 use crate::fix_journal::{self, Counts, Digest, Edit, FixEntry, Format, Quarantine};
 use crate::index::LineIndex;
-use crate::jobs::{human_bytes, CancelToken, Progress};
 use crate::json_fix::FixOptions;
 use crate::limits::Skips;
 use crate::readback::{ProofCheck, ProofStatus};
 use crate::save;
 use crate::text::TextBuf;
 use crate::witness::{Stale, Witness};
+#[cfg(test)]
+use verilume_repair::progress::NoopProgress;
+use verilume_repair::progress::{Cancel, CancelFlag, Counter, Progress};
+use verilume_repair::worker::human_bytes;
 
 /// The data format a file name asks to be repaired as, or `None` for anything else.
 pub fn format_of(path: &Path) -> Option<Format> {
@@ -90,7 +93,7 @@ pub fn expand_inputs(
     max: usize,
     err: &mut dyn Write,
 ) -> Result<Vec<String>, String> {
-    let cancel = CancelToken::new();
+    let cancel = CancelFlag::new();
     let mut out = Vec::new();
     for p in positionals {
         let path = Path::new(p);
@@ -143,7 +146,7 @@ pub fn expand_inputs(
 /// The files a name pattern reaches, folder by folder: `*` and `?` match within one name the way
 /// the side bar's filter does, and `**` stands for any number of folders, hidden ones excepted as
 /// a folder listing excepts them.
-pub fn expand_pattern(path: &Path, cancel: &CancelToken, max: usize) -> io::Result<Vec<PathBuf>> {
+pub fn expand_pattern(path: &Path, cancel: &dyn Cancel, max: usize) -> io::Result<Vec<PathBuf>> {
     let parts: Vec<String> = path
         .iter()
         .map(|c| c.to_string_lossy().into_owned())
@@ -185,7 +188,7 @@ pub fn expand_pattern(path: &Path, cancel: &CancelToken, max: usize) -> io::Resu
 /// The files under `dir` the remaining parts of a pattern name, with `**` taken as this folder
 /// and every folder below it that is not hidden. `max` is how many names the whole walk may carry,
 /// which is what its caller has to know in order to say when the answer came back short.
-fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelToken, max: usize) {
+fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &dyn Cancel, max: usize) {
     if cancel.is_cancelled() || out.len() >= max {
         return;
     }
@@ -510,7 +513,7 @@ fn open_preview(path: &Path, batch: bool) -> Result<(TextBuf, Option<PathBuf>), 
     }
     let unpacked = match decompress::detect(path) {
         Some(kind) => Some(
-            decompress::unpack(path, kind, &CancelToken::new(), &Progress::default())
+            decompress::unpack(path, kind, &CancelFlag::new(), &Counter::default())
                 .map_err(|e| format!("{}: {e}", display_path(path)))?
                 .ok_or_else(|| "cancelled".to_string())?,
         ),
@@ -636,8 +639,8 @@ pub fn jsonl_in_place(
     quarantine: Option<&Path>,
     journal: Option<&Path>,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<JsonlOutcome, String> {
     if decompress::detect(path).is_some() {
         return Err(format!(
@@ -823,8 +826,8 @@ pub fn jsonl_preview(
     path: &Path,
     batch: bool,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<crate::json_fix::FixReport, String> {
     let (buf, temp) = open_preview(path, batch)?;
     let result = (|| -> Result<crate::json_fix::FixReport, String> {
@@ -872,8 +875,8 @@ pub fn csv_in_place(
     force: bool,
     quarantine: Option<&Path>,
     journal: Option<&Path>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<CsvOutcome, String> {
     if decompress::detect(path).is_some() {
         return Err(format!(
@@ -1052,8 +1055,8 @@ pub fn csv_preview(
     path: &Path,
     overrides: &CsvOverrides,
     batch: bool,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<crate::csv_fix::FixReport, String> {
     let (buf, temp) = open_preview(path, batch)?;
     let result = (|| -> Result<crate::csv_fix::FixReport, String> {
@@ -1558,8 +1561,8 @@ fn preview_target(
     target: &Target,
     options: &WorkshopOptions,
     sidecar: Option<&Path>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Row {
     let path = &target.path;
     let (buf, temp) = match open_preview(path, true) {
@@ -1705,8 +1708,8 @@ fn preview_target(
 pub fn preview_workshop(
     discovery: &Discovery,
     options: &WorkshopOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<WorkshopReport, String> {
     let sidecars = check_journal_plan(&discovery.targets, options)?;
     let mut rows = Vec::with_capacity(discovery.targets.len());
@@ -1863,8 +1866,8 @@ fn apply_target(
     options: &WorkshopOptions,
     sidecar: Option<&Path>,
     paths: &JournalPaths<'_>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     hook: &mut dyn FnMut(&Path),
 ) -> TargetOutcome {
     let path = &target.path;
@@ -2222,8 +2225,8 @@ fn applied_skips(report: &AppliedReport) -> Skips {
 pub fn apply_workshop(
     discovery: &Discovery,
     options: &WorkshopOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<WorkshopReport, String> {
     apply_workshop_with(discovery, options, cancel, progress, &mut |_| {})
 }
@@ -2231,8 +2234,8 @@ pub fn apply_workshop(
 fn apply_workshop_with(
     discovery: &Discovery,
     options: &WorkshopOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     hook: &mut dyn FnMut(&Path),
 ) -> Result<WorkshopReport, String> {
     let sidecars = check_journal_plan(&discovery.targets, options)?;
@@ -2539,7 +2542,7 @@ mod tests {
             ..WorkshopOptions::default()
         };
         let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
-        let report = apply_workshop(&found, &options, &CancelToken::new(), None).unwrap();
+        let report = apply_workshop(&found, &options, &CancelFlag::new(), None).unwrap();
         assert_eq!(report.rows.len(), 1);
         assert_eq!(report.rows[0].status, RowStatus::Clean);
         assert_eq!(std::fs::read(&file).unwrap(), original);
@@ -2563,7 +2566,7 @@ mod tests {
             ..WorkshopOptions::default()
         };
         let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
-        let report = apply_workshop(&found, &options, &CancelToken::new(), None).unwrap();
+        let report = apply_workshop(&found, &options, &CancelFlag::new(), None).unwrap();
         assert_eq!(
             report.rows.iter().map(|row| row.status).collect::<Vec<_>>(),
             vec![RowStatus::Changed, RowStatus::Changed]
@@ -2627,7 +2630,7 @@ mod tests {
             ..ScanOptions::default()
         };
         let found = discover(std::slice::from_ref(&data), &scan).unwrap();
-        let report = apply_workshop(&found, &options, &CancelToken::new(), None).unwrap();
+        let report = apply_workshop(&found, &options, &CancelFlag::new(), None).unwrap();
         assert_eq!(report.rows[0].status, RowStatus::Changed);
         assert_eq!(std::fs::read(&target).unwrap(), b"{\"ok\":1}\n");
         let sidecar = qdir.join("nested/part.jsonl");
@@ -2680,7 +2683,7 @@ mod tests {
             },
         )
         .unwrap();
-        let report2 = apply_workshop(&found2, &opts2, &CancelToken::new(), None).unwrap();
+        let report2 = apply_workshop(&found2, &opts2, &CancelFlag::new(), None).unwrap();
         assert_eq!(report2.rows[0].status, RowStatus::Refused);
         assert_eq!(std::fs::read(&target2).unwrap(), original2);
         assert_eq!(std::fs::read(&sidecar2).unwrap(), b"keep sidecar\n");
@@ -2721,7 +2724,7 @@ mod tests {
             ..WorkshopOptions::default()
         };
         let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
-        let report = apply_workshop(&found, &options, &CancelToken::new(), None).unwrap();
+        let report = apply_workshop(&found, &options, &CancelFlag::new(), None).unwrap();
         assert_eq!(report.rows[0].status, RowStatus::Refused);
         assert_eq!(std::fs::read(&target).unwrap(), original);
         assert!(!qdir.join("part.jsonl").exists());
@@ -2753,7 +2756,7 @@ mod tests {
             }
         };
         let report =
-            apply_workshop_with(&found, &options, &CancelToken::new(), None, &mut hook).unwrap();
+            apply_workshop_with(&found, &options, &CancelFlag::new(), None, &mut hook).unwrap();
         assert_eq!(report.rows[0].status, RowStatus::Refused);
         assert_eq!(report.rows[0].confirmation, ProofStatus::Drifted);
         let reason = &report.rows[0].reason;
@@ -2785,7 +2788,7 @@ mod tests {
             ..WorkshopOptions::default()
         };
         let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         let token = cancel.clone();
         let second = data.join("b.jsonl");
         let mut hook = move |path: &Path| {
@@ -2840,7 +2843,7 @@ mod tests {
             journal: Some(journal.clone()),
             ..WorkshopOptions::default()
         };
-        let report = preview_workshop(&found, &options, &CancelToken::new(), None).unwrap();
+        let report = preview_workshop(&found, &options, &CancelFlag::new(), None).unwrap();
         assert_eq!(
             report.rows.iter().map(|row| row.status).collect::<Vec<_>>(),
             vec![
@@ -2870,7 +2873,7 @@ mod tests {
         assert!(!qdir.exists());
         assert!(!journal.exists());
         assert_no_temp(&data);
-        let cancelled = CancelToken::new();
+        let cancelled = CancelFlag::new();
         cancelled.cancel();
         let report = preview_workshop(&found, &options, &cancelled, None).unwrap();
         assert!(report
@@ -2880,6 +2883,147 @@ mod tests {
         assert_eq!(report.totals().cancelled, 3);
         assert!(!journal.exists());
         assert!(!qdir.exists());
+    }
+
+    struct RecordingMeter {
+        inner: Counter,
+        totals: std::sync::Mutex<Vec<u64>>,
+        done: std::sync::Mutex<Vec<u64>>,
+    }
+
+    impl RecordingMeter {
+        fn new() -> Self {
+            Self {
+                inner: Counter::default(),
+                totals: std::sync::Mutex::new(Vec::new()),
+                done: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Progress for RecordingMeter {
+        fn set_total(&self, total: u64) {
+            self.totals.lock().unwrap().push(total);
+            self.inner.set_total(total);
+        }
+        fn set_done(&self, done: u64) {
+            self.done.lock().unwrap().push(done);
+            self.inner.set_done(done);
+        }
+        fn add(&self, n: u64) {
+            self.inner.add(n);
+        }
+        fn done(&self) -> u64 {
+            self.inner.done()
+        }
+        fn total(&self) -> u64 {
+            self.inner.total()
+        }
+    }
+
+    struct CancelOnSecondFile {
+        inner: Counter,
+        cancel: CancelFlag,
+        totals: std::sync::Mutex<usize>,
+    }
+
+    impl Progress for CancelOnSecondFile {
+        fn set_total(&self, total: u64) {
+            self.inner.set_total(total);
+            let mut seen = self.totals.lock().unwrap();
+            *seen += 1;
+            if *seen == 2 {
+                self.cancel.cancel();
+            }
+        }
+        fn set_done(&self, done: u64) {
+            self.inner.set_done(done);
+        }
+        fn add(&self, n: u64) {
+            self.inner.add(n);
+        }
+        fn done(&self) -> u64 {
+            self.inner.done()
+        }
+        fn total(&self) -> u64 {
+            self.inner.total()
+        }
+    }
+
+    #[test]
+    fn preview_reports_per_file_progress_and_matches_silent_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        put(&data.join("a.jsonl"), b"{\"a\":1,}\n");
+        put(&data.join("b.jsonl"), b"{\"ok\":1}\n{\"b\":2,}\n");
+        let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
+        assert_eq!(found.targets.len(), 2);
+        let options = WorkshopOptions::default();
+        let silent = preview_workshop(&found, &options, &CancelFlag::new(), None).unwrap();
+        let noop =
+            preview_workshop(&found, &options, &CancelFlag::new(), Some(&NoopProgress)).unwrap();
+        let recording = RecordingMeter::new();
+        let reported =
+            preview_workshop(&found, &options, &CancelFlag::new(), Some(&recording)).unwrap();
+        assert_eq!(silent, noop);
+        assert_eq!(silent, reported);
+        let sizes: Vec<u64> = found
+            .targets
+            .iter()
+            .map(|target| std::fs::metadata(&target.path).unwrap().len())
+            .collect();
+        assert_eq!(*recording.totals.lock().unwrap(), sizes);
+        let done = recording.done.lock().unwrap();
+        for size in &sizes {
+            assert!(
+                done.contains(size),
+                "the final progress for {size} bytes was not reported: {done:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn apply_honours_progress_cancellation_between_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        put(&data.join("a.jsonl"), b"{\"a\":1,}\n");
+        put(&data.join("b.jsonl"), b"{\"b\":2,}\n");
+        put(&data.join("c.jsonl"), b"{\"c\":3,}\n");
+        let journal = dir.path().join("ledger.jsonl");
+        let options = WorkshopOptions {
+            journal: Some(journal.clone()),
+            ..WorkshopOptions::default()
+        };
+        let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
+        let cancel = CancelFlag::new();
+        let progress = CancelOnSecondFile {
+            inner: Counter::default(),
+            cancel: cancel.clone(),
+            totals: std::sync::Mutex::new(0),
+        };
+        let report = apply_workshop(&found, &options, &cancel, Some(&progress)).unwrap();
+        assert_eq!(
+            report.rows.iter().map(|row| row.status).collect::<Vec<_>>(),
+            vec![
+                RowStatus::Changed,
+                RowStatus::Cancelled,
+                RowStatus::Cancelled
+            ]
+        );
+        assert_eq!(std::fs::read(data.join("a.jsonl")).unwrap(), b"{\"a\":1}\n");
+        assert_eq!(
+            std::fs::read(data.join("b.jsonl")).unwrap(),
+            b"{\"b\":2,}\n"
+        );
+        assert_eq!(
+            std::fs::read(data.join("c.jsonl")).unwrap(),
+            b"{\"c\":3,}\n"
+        );
+        assert_no_temp(&data);
+        let loaded = fix_journal::load(&journal).unwrap();
+        assert_eq!(loaded.fix_count(), 1);
+        assert_eq!(report.totals().changed, 1);
+        assert_eq!(report.totals().cancelled, 2);
     }
 
     #[test]

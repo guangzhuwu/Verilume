@@ -7,11 +7,13 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::encoding::Codec;
-use crate::jobs::{CancelToken, Progress};
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
 use regex_automata::util::captures::Captures;
 use regex_automata::Input;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Replacement text with escape sequences resolved.
 #[derive(Clone, Debug)]
@@ -785,8 +787,8 @@ pub fn collect(
     tpl: &Template,
     range: Range<u64>,
     threshold: usize,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Collected {
     let mut edits = Vec::new();
     let mut too_many = false;
@@ -815,7 +817,7 @@ pub fn preview(
     tpl: &Template,
     range: Range<u64>,
     n: usize,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Vec<(u64, String, String)> {
     let codec = buf.codec;
     let mut out = Vec::new();
@@ -940,8 +942,8 @@ pub fn replace_all_to<W: Write>(
     tpl: &Template,
     range: Range<u64>,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<ReplaceStats>> {
     let mut stats = ReplaceStats {
         bytes_in: buf.len(),
@@ -1044,7 +1046,7 @@ mod tests {
         };
         let m = Matcher::new(&q, t.codec).unwrap();
         let mut out = Vec::new();
-        replace_all_to(t, &m, tpl, r, &mut out, &CancelToken::new(), None)
+        replace_all_to(t, &m, tpl, r, &mut out, &CancelFlag::new(), None)
             .unwrap()
             .unwrap();
         out
@@ -1095,7 +1097,7 @@ mod tests {
             ..Default::default()
         };
         let m = Matcher::new(&q, codec).unwrap();
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         let watchdog = cancel.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(10));
@@ -1130,17 +1132,9 @@ mod tests {
         let m = Matcher::new(&q, Codec::utf8()).unwrap();
         let tpl = Template::new(rep, regex);
         let mut out = Vec::new();
-        replace_all_to(
-            &t,
-            &m,
-            &tpl,
-            0..t.len(),
-            &mut out,
-            &CancelToken::new(),
-            None,
-        )
-        .unwrap()
-        .unwrap();
+        replace_all_to(&t, &m, &tpl, 0..t.len(), &mut out, &CancelFlag::new(), None)
+            .unwrap()
+            .unwrap();
         // The batch path must agree with the streaming path.
         if let Collected::Edits(edits) = collect(
             &t,
@@ -1148,7 +1142,7 @@ mod tests {
             &tpl,
             0..t.len(),
             1_000_000,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         ) {
             let batch = t.build_batch(&edits);
@@ -1218,7 +1212,7 @@ mod tests {
                 let tpl = Template::new(rep, true);
                 let mut exp = Expander::new(&tpl, &m);
                 let mut n = 0;
-                search::search_forward(&t, &m, 0..t.len(), &CancelToken::new(), None, |s, e| {
+                search::search_forward(&t, &m, 0..t.len(), &CancelFlag::new(), None, |s, e| {
                     let mut out = Vec::new();
                     exp.expand_into(&t, s, e, &mut out);
                     assert_eq!(out, tpl.expand(&t, &m, s, e), "{enc:?} {rep}");
@@ -1229,17 +1223,9 @@ mod tests {
             }
             let mut out = Vec::new();
             let tpl = Template::new("[$3|$2|$1]", true);
-            replace_all_to(
-                &t,
-                &m,
-                &tpl,
-                0..t.len(),
-                &mut out,
-                &CancelToken::new(),
-                None,
-            )
-            .unwrap()
-            .unwrap();
+            replace_all_to(&t, &m, &tpl, 0..t.len(), &mut out, &CancelFlag::new(), None)
+                .unwrap()
+                .unwrap();
             let expected: String = (0..300)
                 .map(|i| format!("[{}|{}|k{i}]\n", i * 7, "v".repeat(i % 17)))
                 .collect();
@@ -1275,7 +1261,7 @@ mod tests {
         let m = Matcher::new(&q, Codec::utf8()).unwrap();
         let tpl = Template::new("b", false);
         assert!(matches!(
-            collect(&t, &m, &tpl, 0..t.len(), 10, &CancelToken::new(), None),
+            collect(&t, &m, &tpl, 0..t.len(), 10, &CancelFlag::new(), None),
             Collected::TooMany
         ));
     }
@@ -1289,7 +1275,7 @@ mod tests {
             ..Default::default()
         };
         let m = Matcher::new(&q, Codec::utf8()).unwrap();
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         c.cancel();
         let mut out = Vec::new();
         assert!(
@@ -1725,7 +1711,7 @@ mod tests {
                 &tpl,
                 0..buf.len(),
                 &mut out,
-                &CancelToken::new(),
+                &CancelFlag::new(),
                 None,
             )
             .unwrap()
@@ -1890,24 +1876,16 @@ mod tests {
             let m = Matcher::new(&q, t.codec).unwrap();
             let tpl = Template::new(rep, false).keeping_case(true);
             let mut out = Vec::new();
-            replace_all_to(
-                &t,
-                &m,
-                &tpl,
-                0..t.len(),
-                &mut out,
-                &CancelToken::new(),
-                None,
-            )
-            .unwrap()
-            .unwrap();
+            replace_all_to(&t, &m, &tpl, 0..t.len(), &mut out, &CancelFlag::new(), None)
+                .unwrap()
+                .unwrap();
             if let Collected::Edits(edits) = collect(
                 &t,
                 &m,
                 &tpl,
                 0..t.len(),
                 1_000_000,
-                &CancelToken::new(),
+                &CancelFlag::new(),
                 None,
             ) {
                 let mut t2 = t.clone();

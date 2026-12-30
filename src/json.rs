@@ -8,9 +8,11 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
-use crate::jobs::{CancelToken, Progress};
 use crate::lines::LineReader;
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Bytes read at a time.
 const CHUNK: u64 = 1 << 20;
@@ -75,11 +77,11 @@ struct Reader<'a> {
     data: Vec<u8>,
     start: u64,
     i: usize,
-    cancel: &'a CancelToken,
+    cancel: &'a dyn Cancel,
 }
 
 impl<'a> Reader<'a> {
-    fn new(buf: &'a TextBuf, at: u64, cancel: &'a CancelToken) -> Reader<'a> {
+    fn new(buf: &'a TextBuf, at: u64, cancel: &'a dyn Cancel) -> Reader<'a> {
         Reader {
             buf,
             data: Vec::new(),
@@ -386,8 +388,8 @@ pub fn array_to_lines<W: std::io::Write>(
     buf: &TextBuf,
     at: u64,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<Option<u64>, String> {
     if buf.codec.unit() != 1 {
         return Err("JSON must be UTF-8".into());
@@ -421,7 +423,7 @@ pub fn array_to_lines<W: std::io::Write>(
 }
 
 /// The offset of the top-level value when it is an array.
-pub fn top_array(buf: &TextBuf, cancel: &CancelToken) -> Option<u64> {
+pub fn top_array(buf: &TextBuf, cancel: &dyn Cancel) -> Option<u64> {
     let at = root(buf, cancel).ok()?;
     buf.read(at..at + 1)
         .is_some_and(|b| b.first() == Some(&b'['))
@@ -430,7 +432,7 @@ pub fn top_array(buf: &TextBuf, cancel: &CancelToken) -> Option<u64> {
 
 /// The array to turn into lines: the top-level value when it is an array, otherwise the first
 /// array under a key of the top-level object (`{"events": [...]}`), with its path.
-pub fn find_array(buf: &TextBuf, cancel: &CancelToken) -> Result<(u64, String), String> {
+pub fn find_array(buf: &TextBuf, cancel: &dyn Cancel) -> Result<(u64, String), String> {
     let at = root(buf, cancel)?;
     let mut r = Reader::new(buf, at, cancel);
     match r.peek()? {
@@ -453,8 +455,8 @@ pub fn find_array(buf: &TextBuf, cancel: &CancelToken) -> Result<(u64, String), 
 pub fn lines_to_array<W: std::io::Write>(
     buf: &TextBuf,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> std::io::Result<Option<u64>> {
     if let Some(p) = progress {
         p.set_total(buf.len());
@@ -539,7 +541,7 @@ pub fn unescape_with(raw: &[u8], codec: &crate::encoding::Codec) -> String {
 }
 
 /// Offset of the top-level value (after a byte order mark and white space).
-pub fn root(buf: &TextBuf, cancel: &CancelToken) -> Result<u64, String> {
+pub fn root(buf: &TextBuf, cancel: &dyn Cancel) -> Result<u64, String> {
     let mut r = Reader::new(buf, buf.codec.bom_len as u64, cancel);
     r.skip_ws()?;
     match r.peek()? {
@@ -554,7 +556,7 @@ pub fn children(
     at: u64,
     resume: Option<Resume>,
     max: usize,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Result<Page, String> {
     let mut page = Page::default();
     let (mut r, object, mut index) = match resume {
@@ -678,7 +680,7 @@ pub fn format_path(steps: &[Step]) -> String {
 }
 
 /// The byte range of the value at `path`.
-pub fn resolve(buf: &TextBuf, path: &[Step], cancel: &CancelToken) -> Result<(u64, u64), String> {
+pub fn resolve(buf: &TextBuf, path: &[Step], cancel: &dyn Cancel) -> Result<(u64, u64), String> {
     let mut at = root(buf, cancel)?;
     for (n, step) in path.iter().enumerate() {
         let mut r = Reader::new(buf, at, cancel);
@@ -735,7 +737,7 @@ pub fn resolve(buf: &TextBuf, path: &[Step], cancel: &CancelToken) -> Result<(u6
 }
 
 /// The path of the value at `off` (reading the text up to it once).
-pub fn path_at(buf: &TextBuf, off: u64, cancel: &CancelToken) -> Result<Vec<Step>, String> {
+pub fn path_at(buf: &TextBuf, off: u64, cancel: &dyn Cancel) -> Result<Vec<Step>, String> {
     let start = Checkpoint {
         pos: buf.codec.bom_len as u64,
         stack: Vec::new(),
@@ -850,7 +852,7 @@ pub fn path_at_from(
     buf: &TextBuf,
     from: &Checkpoint,
     off: u64,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Result<Vec<(Step, u64)>, String> {
     let mut stack = from.stack.clone();
     let mut r = Reader::new(buf, from.pos, cancel);
@@ -872,8 +874,8 @@ pub fn path_at_from(
 pub fn checkpoints(
     buf: &TextBuf,
     every: u64,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<Vec<Checkpoint>, String> {
     let start = buf.codec.bom_len as u64;
     let mut out = vec![Checkpoint {
@@ -1058,7 +1060,7 @@ struct Items<'a> {
 }
 
 impl<'a> Items<'a> {
-    fn new(buf: &'a TextBuf, at: u64, cancel: &'a CancelToken, max: usize) -> Items<'a> {
+    fn new(buf: &'a TextBuf, at: u64, cancel: &'a dyn Cancel, max: usize) -> Items<'a> {
         Items {
             r: Reader::new(buf, at, cancel),
             item: Vec::new(),
@@ -1116,8 +1118,8 @@ impl Write for Cut<'_> {
 pub fn jsonl_to_csv<W: Write>(
     buf: &TextBuf,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<JsonlStats>> {
     if buf.codec.unit() != 1 {
         return Err(io::Error::other("JSON Lines must be UTF-8"));
@@ -1133,8 +1135,8 @@ pub fn array_to_csv<W: Write>(
     buf: &TextBuf,
     at: u64,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<JsonlStats>> {
     if buf.codec.unit() != 1 {
         return Err(io::Error::other("JSON must be UTF-8"));
@@ -1150,8 +1152,8 @@ fn records_to_csv<W: Write>(
     buf: &TextBuf,
     mut records: impl Records,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<JsonlStats>> {
     if let Some(p) = progress {
         p.set_total(buf.len());
@@ -1256,7 +1258,7 @@ mod convert_tests {
     fn array_and_lines() {
         let (_f, t) =
             buf(b"[\n  {\"a\": 1, \"s\": \"x y\\\" ]\"},\n  [1, 2],\n  \"text\", 42, null\n]\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let at = root(&t, &c).unwrap();
         let mut out = Vec::new();
         assert_eq!(array_to_lines(&t, at, &mut out, &c, None).unwrap(), Some(5));
@@ -1306,7 +1308,7 @@ mod tests {
     #[test]
     fn children_and_pages() {
         let (_d, b) = buf(DOC);
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let root = root(&b, &c).unwrap();
         let p = children(&b, root, None, 10, &c).unwrap();
         let keys: Vec<Option<String>> = p.items.iter().map(|x| x.key.clone()).collect();
@@ -1338,7 +1340,7 @@ mod tests {
     #[test]
     fn paths() {
         let (_d, b) = buf(DOC);
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let steps = parse_path("$.items[2].s").unwrap();
         assert_eq!(
             steps,
@@ -1395,7 +1397,7 @@ mod tests {
         }
         text.push_str("], \"end\": true}");
         let (_d, b) = buf(&text);
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let points = checkpoints(&b, 64, &c, None).unwrap();
         assert!(points.len() > 20, "{} checkpoints", points.len());
         for off in (0..text.len() as u64).step_by(7) {
@@ -1436,7 +1438,7 @@ mod tests {
         let text = "{\"id\": 1, \"msg\": \"hi, \\\"you\\\"\"}\nnot json\n{\"msg\": \"x\", \"id\": 2, \"extra\": {\"a\": [1]}}\n\n";
         let (_d, b) = buf(text);
         let mut out = Vec::new();
-        let st = jsonl_to_csv(&b, &mut out, &CancelToken::new(), None)
+        let st = jsonl_to_csv(&b, &mut out, &CancelFlag::new(), None)
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -1456,7 +1458,7 @@ mod tests {
 
     #[test]
     fn array_items_to_csv() {
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         // One line, an item over several lines, and an item that is not an object.
         let (_d, b) = buf("[{\"id\":1,\"s\":\"a,] b\"},{\n  \"id\": 2,\n  \"x\": [1, 2]\n}, 7]");
         let at = top_array(&b, &c).unwrap();
@@ -1505,7 +1507,7 @@ mod tests {
         }
         text.push(']');
         let (_d, b) = buf(&text);
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let p = children(&b, 0, None, 100, &c).unwrap();
         assert_eq!(p.items.len(), 100);
         assert!(p.resume.is_some());
@@ -1545,7 +1547,7 @@ mod tests {
         bytes.extend(b"\":2}\n");
         let (_d, b) = gbk_buf(&bytes);
         let mut out = Vec::new();
-        jsonl_to_csv(&b, &mut out, &CancelToken::new(), None)
+        jsonl_to_csv(&b, &mut out, &CancelFlag::new(), None)
             .unwrap()
             .unwrap();
         let text = String::from_utf8(out).unwrap();

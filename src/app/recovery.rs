@@ -1473,7 +1473,7 @@ mod tests {
         .unwrap();
         let undo = vec![vec![buf.replace(0..ADD_MAX, b"")]];
         let history = verilume::text::History { undo, redo: vec![] };
-        let rebased = buf.rebase_history(&history, ADD_MAX, &Default::default());
+        let rebased = buf.rebase_history(&history, ADD_MAX, &jobs::CancelToken::new());
         assert!(!rebased.limited);
         let mut app = crate::app::test_app();
         app.start_recovery(Some(tmp.path().to_path_buf()));

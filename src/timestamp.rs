@@ -3,8 +3,10 @@
 //! a jump in a 50 GB log reads only a few hundred kilobytes.
 
 use crate::filter::{line_end_at, line_start_at};
-use crate::jobs::CancelToken;
 use crate::text::TextBuf;
+use verilume_repair::progress::Cancel;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
 
 /// A point in time from a log line: milliseconds since 0000-03-01 when the line has a date,
 /// otherwise milliseconds since midnight. The time is the one written in the line; `tz` is the
@@ -707,7 +709,7 @@ fn stamped_line(
     buf: &TextBuf,
     from: u64,
     limit: u64,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Option<(u64, u64, Stamp)> {
     let mut ls = from;
     for _ in 0..SKIP_LINES {
@@ -752,7 +754,7 @@ pub fn time_range(
     buf: &TextBuf,
     from: Option<Stamp>,
     to: Option<Stamp>,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Result<(u64, u64), TimeError> {
     let start = match from {
         Some(st) => find_time(buf, st, cancel)?,
@@ -775,7 +777,7 @@ pub fn time_range(
 /// Start of the first line whose timestamp is at or after `target` (the end of the document
 /// when every line is earlier). A target without a date uses the date of the first line (the
 /// next day if that time is earlier than the first line's).
-pub fn find_time(buf: &TextBuf, target: Stamp, cancel: &CancelToken) -> Result<u64, TimeError> {
+pub fn find_time(buf: &TextBuf, target: Stamp, cancel: &dyn Cancel) -> Result<u64, TimeError> {
     let len = buf.len();
     let Some((_, _, first)) = stamped_line(buf, 0, len, cancel) else {
         return Err(if cancel.is_cancelled() {
@@ -826,7 +828,7 @@ pub fn find_time(buf: &TextBuf, target: Stamp, cancel: &CancelToken) -> Result<u
 
 /// [`find_time`] for a time taken from another file: when both give their UTC offset, `target` is
 /// moved into this file's offset first.
-pub fn find_time_utc(buf: &TextBuf, target: Stamp, cancel: &CancelToken) -> Result<u64, TimeError> {
+pub fn find_time_utc(buf: &TextBuf, target: Stamp, cancel: &dyn Cancel) -> Result<u64, TimeError> {
     let here = stamped_line(buf, 0, buf.len(), cancel).and_then(|x| x.2.tz);
     let target = match (target.tz, here) {
         (Some(_), Some(tz)) => Stamp {
@@ -1183,7 +1185,7 @@ mod tests {
     #[test]
     fn binary_search() {
         let (_f, t, offs) = log_buf(100_000);
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         // 00:30:00.000 is line 3600.
         let target = parse("2024-05-01 00:30:00").unwrap();
         assert_eq!(find_time(&t, target, &c), Ok(offs[3600]));
@@ -1216,7 +1218,7 @@ mod tests {
         let mut t = TextBuf::new(src, idx, Codec::utf8());
         t.blocking = true;
         assert_eq!(
-            find_time(&t, parse("10:00:00").unwrap(), &CancelToken::new()),
+            find_time(&t, parse("10:00:00").unwrap(), &CancelFlag::new()),
             Err(TimeError::NoTimestamps)
         );
     }
@@ -1232,7 +1234,7 @@ mod tests {
         let idx = index::build_blocking(&src, codec);
         let mut buf = TextBuf::new(src, idx, codec);
         buf.blocking = true;
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         // 05:30 UTC is 10:30 in this file.
         let utc = parse("2024-05-01T05:30:00Z x").unwrap();
         assert_eq!(find_time_utc(&buf, utc, &cancel), Ok(28));

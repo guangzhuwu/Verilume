@@ -8,8 +8,10 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
+use verilume_repair::progress::{Cancel, Progress};
+#[cfg(test)]
+use verilume_repair::progress::{CancelFlag, Counter};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -213,8 +215,8 @@ fn zip_time(t: zip::DateTime) -> Option<SystemTime> {
 fn tar_input<'a>(
     path: &Path,
     kind: Option<Kind>,
-    cancel: &'a CancelToken,
-    progress: &'a Progress,
+    cancel: &'a dyn Cancel,
+    progress: &'a dyn Progress,
 ) -> io::Result<Box<dyn Read + 'a>> {
     let file = File::open(path)?;
     progress.set_total(file.metadata()?.len());
@@ -345,8 +347,8 @@ fn member_skips(skipped: u64) -> Skips {
 pub fn list_members_report(
     path: &Path,
     archive: Archive,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
 ) -> io::Result<Option<MemberList>> {
     let mut out = Vec::new();
     let mut skipped = 0u64;
@@ -419,8 +421,8 @@ pub fn list_members_report(
 pub fn list_members(
     path: &Path,
     archive: Archive,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
 ) -> io::Result<Option<Vec<Member>>> {
     Ok(list_members_report(path, archive, cancel, progress)?.map(|l| l.members))
 }
@@ -454,8 +456,8 @@ pub fn unpack_member(
     path: &Path,
     archive: Archive,
     member: &str,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
 ) -> io::Result<Option<PathBuf>> {
     let target = temp_file(&member_file_name(member));
     if let Some(dir) = target.parent() {
@@ -800,8 +802,8 @@ impl<W: Write + Seek> Seek for Packer<W> {
 /// Counts the compressed bytes read, for the progress bar, and stops reading when cancelled.
 struct Counting<'a, R> {
     inner: R,
-    progress: &'a Progress,
-    cancel: &'a CancelToken,
+    progress: &'a dyn Progress,
+    cancel: &'a dyn Cancel,
 }
 
 impl<R: Read> Read for Counting<'_, R> {
@@ -911,8 +913,8 @@ fn room(dir: &Path, written: u64, floor: u64) -> io::Result<()> {
                     said: format!(
                         "only {} free after {} was written. Free some space, or choose a folder on \
                          a volume with more of it.",
-                        crate::jobs::human_bytes(free),
-                        crate::jobs::human_bytes(written)
+                        verilume_repair::worker::human_bytes(free),
+                        verilume_repair::worker::human_bytes(written)
                     ),
                 },
             ));
@@ -1013,8 +1015,8 @@ pub fn unpack_to<W: Write>(
     src: &Path,
     kind: Kind,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
 ) -> io::Result<Option<u64>> {
     let file = File::open(src)?;
     progress.set_total(file.metadata()?.len());
@@ -1048,8 +1050,8 @@ pub fn unpack_to<W: Write>(
 pub fn unpack(
     src: &Path,
     kind: Kind,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
 ) -> io::Result<Option<PathBuf>> {
     let target = temp_path_for(src);
     if let Some(dir) = target.parent() {
@@ -1084,8 +1086,8 @@ pub fn unpack_live(
     src: &Path,
     kind: Kind,
     target: &Path,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
     ready: impl FnOnce(),
 ) -> io::Result<Option<u64>> {
     write_live(target, ready, |mut w| {
@@ -1192,8 +1194,8 @@ mod tests {
             &src,
             Kind::Gzip,
             &target,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
             || seen = Some(fs::metadata(&target).unwrap().len()),
         )
         .unwrap();
@@ -1211,8 +1213,8 @@ mod tests {
             &small,
             Kind::Gzip,
             &dir.path().join("b"),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
             || called = true,
         )
         .unwrap();
@@ -1310,8 +1312,8 @@ mod tests {
                 &src,
                 Kind::Gzip,
                 &mut g,
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
         })
         .unwrap_err();
@@ -1328,8 +1330,8 @@ mod tests {
             &src,
             Kind::Gzip,
             &mut g,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap()
         .unwrap();
@@ -1344,8 +1346,8 @@ mod tests {
                 &src,
                 Kind::Gzip,
                 &mut g,
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
         };
         with_free(4 << 20, unpack).unwrap().unwrap();
@@ -1369,7 +1371,7 @@ mod tests {
         let data = b"over and over the same log line\n".repeat(400_000); // 12 MB unpacked
         fs::write(&src, gz(&data)).unwrap();
         let r = with_free(1, || {
-            unpack(&src, Kind::Gzip, &CancelToken::new(), &Progress::default())
+            unpack(&src, Kind::Gzip, &CancelFlag::new(), &Counter::default())
         });
         match r {
             Ok(temp) => {
@@ -1389,7 +1391,7 @@ mod tests {
         // refusal to unpack. (Asked under the same fake volume, so that no other test's answer
         // can be read here: the variable is one for the process.)
         let p = with_free(1 << 40, || {
-            unpack(&src, Kind::Gzip, &CancelToken::new(), &Progress::default())
+            unpack(&src, Kind::Gzip, &CancelFlag::new(), &Counter::default())
         })
         .unwrap()
         .unwrap();
@@ -1411,8 +1413,8 @@ mod tests {
                 &src,
                 Kind::Gzip,
                 &target,
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
                 || {},
             )
         })
@@ -1443,8 +1445,8 @@ mod tests {
                 &p,
                 Archive::Zip,
                 &member,
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
         })
         .expect_err("the member was written to a volume with 1 byte free");
@@ -1556,15 +1558,9 @@ mod tests {
         fs::write(&p, packed).unwrap();
         let kind = detect(&p).expect("detected");
         let mut out = Vec::new();
-        unpack_to(
-            &p,
-            kind,
-            &mut out,
-            &CancelToken::new(),
-            &Progress::default(),
-        )
-        .unwrap()
-        .unwrap();
+        unpack_to(&p, kind, &mut out, &CancelFlag::new(), &Counter::default())
+            .unwrap()
+            .unwrap();
         out
     }
 
@@ -1650,8 +1646,8 @@ mod tests {
                 &p,
                 kind.unwrap(),
                 &mut out,
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
             .unwrap()
             .unwrap();
@@ -1713,8 +1709,8 @@ mod tests {
             &p,
             Kind::Xz,
             &mut Vec::new(),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap_err();
         assert!(err.to_string().contains("xz"), "{err}");
@@ -1824,7 +1820,7 @@ mod tests {
                 .collect();
             let p = dir.path().join(zip_name);
             fs::write(&p, zip_with_raw_names(&raw)).unwrap();
-            let listed = list_members(&p, Archive::Zip, &CancelToken::new(), &Progress::default())
+            let listed = list_members(&p, Archive::Zip, &CancelFlag::new(), &Counter::default())
                 .unwrap()
                 .unwrap();
             let names: Vec<&str> = listed.iter().map(|m| m.name.as_str()).collect();
@@ -1835,8 +1831,8 @@ mod tests {
                     &p,
                     Archive::Zip,
                     name,
-                    &CancelToken::new(),
-                    &Progress::default(),
+                    &CancelFlag::new(),
+                    &Counter::default(),
                 )
                 .unwrap()
                 .unwrap();
@@ -1855,8 +1851,8 @@ mod tests {
             &p,
             Archive::Zip,
             old,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap()
         .unwrap();
@@ -1922,7 +1918,7 @@ mod tests {
             let p = dir.path().join(name);
             fs::write(&p, &bytes).unwrap();
             assert_eq!(detect_archive(&p), Some(kind), "{name}");
-            let m = list_members(&p, kind, &CancelToken::new(), &Progress::default())
+            let m = list_members(&p, kind, &CancelFlag::new(), &Counter::default())
                 .unwrap()
                 .unwrap();
             let names: Vec<&str> = m.iter().map(|m| m.name.as_str()).collect();
@@ -1932,8 +1928,8 @@ mod tests {
                 &p,
                 kind,
                 "logs/app.log",
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
             .unwrap()
             .unwrap();
@@ -1950,8 +1946,8 @@ mod tests {
                 &p,
                 kind,
                 "logs/old/app.log.gz",
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
             .unwrap()
             .unwrap();
@@ -1961,16 +1957,16 @@ mod tests {
                 &p,
                 kind,
                 "nope.txt",
-                &CancelToken::new(),
-                &Progress::default()
+                &CancelFlag::new(),
+                &Counter::default()
             )
             .is_err());
         }
         let t = list_members(
             &dir.path().join("bundle.tar"),
             Archive::Tar(None),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap()
         .unwrap();
@@ -1996,16 +1992,16 @@ mod tests {
             &p,
             Kind::Gzip,
             &mut Vec::new(),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap_err();
         assert!(err.to_string().contains("gzip"), "{err}");
         fs::write(&p, &packed).unwrap();
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         c.cancel();
         assert_eq!(
-            unpack(&p, Kind::Gzip, &c, &Progress::default()).unwrap(),
+            unpack(&p, Kind::Gzip, &c, &Counter::default()).unwrap(),
             None
         );
     }

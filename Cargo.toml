@@ -56,6 +56,7 @@ name = "verilume-cli"
 path = "src/bin/cli.rs"
 
 [dependencies]
+verilume-repair = { path = "crates/verilume-repair" }
 # Hashing for the distinct values of CSV column statistics (already used by egui's hashbrown).
 foldhash = "0.2"
 memmap2 = "0.9"

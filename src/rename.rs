@@ -756,7 +756,7 @@ impl Carried {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jobs::{CancelToken, Progress};
+    use verilume_repair::progress::{CancelFlag, Counter};
 
     fn spec(find: &str, with: &str) -> Spec {
         Spec {
@@ -1611,8 +1611,7 @@ mod tests {
             }
             let t = Instant::now();
             let moved =
-                crate::fsops::rename_all(&staged, &Progress::default(), &CancelToken::new())
-                    .unwrap();
+                crate::fsops::rename_all(&staged, &Counter::default(), &CancelFlag::new()).unwrap();
             let worker = ms(t);
             assert_eq!(moved.pairs.len(), n, "the worker wrote every name");
             assert_eq!(

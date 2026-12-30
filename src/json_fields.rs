@@ -7,11 +7,13 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::encoding::Codec;
-use crate::jobs::{CancelToken, Progress};
 use crate::json;
 use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Levels of nesting looked into.
 const DEPTH: usize = 3;
@@ -281,8 +283,8 @@ impl Collector {
 /// at the top. Returns `None` when cancelled.
 pub fn field_stats(
     buf: &TextBuf,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<Option<Fields>, String> {
     if buf.codec.unit() != 1 {
         return Err("JSON must be UTF-8".into());
@@ -338,7 +340,7 @@ pub fn field_stats(
 struct RecordSink<'a> {
     items: &'a mut Vec<u8>,
     c: &'a mut Collector,
-    cancel: &'a CancelToken,
+    cancel: &'a dyn Cancel,
 }
 
 impl Write for RecordSink<'_> {
@@ -696,7 +698,7 @@ mod tests {
         let idx = crate::index::build_blocking(&src, Codec::utf8());
         let mut t = TextBuf::new(src, idx, Codec::utf8());
         t.blocking = true;
-        field_stats(&t, &CancelToken::new(), None).unwrap().unwrap()
+        field_stats(&t, &CancelFlag::new(), None).unwrap().unwrap()
     }
 
     const LINES: &str = "{\"id\": 1, \"user\": {\"name\": \"Ann\", \"age\": 30}, \"tags\": [\"a\", \"b\"]}\n{\"id\": 2, \"user\": {\"name\": \"Bob\", \"age\": null}, \"tags\": []}\nnot json\n{\"id\": 3.5, \"extra\": true}\n";

@@ -12,10 +12,12 @@ use std::ops::Range;
 
 use crate::encoding::{Codec, Encoding, NlByte};
 use crate::file::Bytes;
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::replace::{replace_bytes, ReplaceStats, Template};
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// The delimiters [`detect`] chooses from.
 pub const DELIMITERS: [u8; 4] = *b",;\t|";
@@ -593,8 +595,8 @@ pub fn scan_removals(
     buf: &TextBuf,
     d: Dialect,
     cols: &[usize],
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     out: &mut Sink,
 ) -> (u64, ScanEnd) {
     let codec = buf.codec;
@@ -729,8 +731,8 @@ pub fn delete_columns_to<W: Write>(
     d: Dialect,
     cols: &[usize],
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<ReplaceStats>> {
     let mut stats = ReplaceStats {
         bytes_in: buf.len(),
@@ -814,8 +816,8 @@ impl Record<'_> {
 pub fn for_each_record(
     buf: &TextBuf,
     d: Dialect,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     f: impl FnMut(&Record) -> bool,
 ) -> ScanEnd {
     for_each_record_in(buf, d, 0..buf.len(), cancel, progress, f)
@@ -827,8 +829,8 @@ pub fn for_each_record_in(
     buf: &TextBuf,
     d: Dialect,
     range: Range<u64>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut f: impl FnMut(&Record) -> bool,
 ) -> ScanEnd {
     let codec = buf.codec;
@@ -1008,8 +1010,8 @@ pub fn column_stats(
     d: Dialect,
     col: usize,
     header: bool,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<ColumnStats, ScanEnd> {
     let codec = buf.codec;
     let mut s = ColumnStats {
@@ -1147,8 +1149,8 @@ pub fn group_by(
     key: usize,
     value: Option<usize>,
     header: bool,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Result<Groups, ScanEnd> {
     let codec = buf.codec;
     let mut g = Groups::default();
@@ -1365,8 +1367,8 @@ pub fn filter_rows_to<W: Write>(
     conds: &[Cond],
     header: bool,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<(u64, u64)>> {
     let codec = buf.codec;
     let read_err = || io::Error::other("could not read the document");
@@ -1488,8 +1490,8 @@ pub fn rewrite_to<W: Write>(
     d: Dialect,
     rw: &Rewrite,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<ReplaceStats>> {
     let codec = buf.codec;
     let read_err = || io::Error::other("could not read the document");
@@ -1807,7 +1809,7 @@ mod tests {
                     let codec = Codec::new(enc, nl, 0);
                     let (_f, t) = buf_with(&codec.encode(&text), codec);
                     let mut out = Vec::new();
-                    for_each_record(&t, d, &CancelToken::new(), None, |r| {
+                    for_each_record(&t, d, &CancelFlag::new(), None, |r| {
                         let mut row = Vec::new();
                         for f in r.fields {
                             let read = t.read(f.clone()).unwrap();
@@ -1842,7 +1844,7 @@ mod tests {
         t.blocking = true;
         let d = Dialect::new(b',');
         let mb = t.len() as f64 / 1048576.0;
-        let cancel = CancelToken::new();
+        let cancel = CancelFlag::new();
         let at = Instant::now();
         let mut n = 0u64;
         for_each_record(&t, d, &cancel, None, |_| {
@@ -1885,7 +1887,7 @@ mod tests {
             Dialect::new(delim),
             cols,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -2051,7 +2053,7 @@ mod tests {
     #[test]
     fn cancel_leaves_no_result() {
         let (_f, t) = buf_with(b"a,b\n", Codec::utf8());
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         c.cancel();
         let mut out = Vec::new();
         assert!(
@@ -2180,13 +2182,13 @@ mod tests {
                 header: true,
             },
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
         assert_eq!(out, b"sep=,\nk,v\na,1\nb,2\n");
         let mut n = 0;
-        for_each_record(&t, d, &CancelToken::new(), None, |_| {
+        for_each_record(&t, d, &CancelFlag::new(), None, |_| {
             n += 1;
             true
         });
@@ -2239,7 +2241,7 @@ mod group_tests {
             0,
             Some(1),
             true,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -2276,7 +2278,7 @@ mod group_tests {
             2,
             None,
             true,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -2308,7 +2310,7 @@ mod group_tests {
             &conds,
             true,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -2373,7 +2375,7 @@ mod rewrite_tests {
             Dialect::new(b','),
             &rw,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -2407,7 +2409,7 @@ mod rewrite_tests {
     fn records_span_quoted_line_breaks() {
         let (_f, t) = buf_with(DATA.as_bytes());
         let mut n = Vec::new();
-        for_each_record(&t, Dialect::new(b','), &CancelToken::new(), None, |r| {
+        for_each_record(&t, Dialect::new(b','), &CancelFlag::new(), None, |r| {
             n.push(r.fields.len());
             true
         });
@@ -2548,7 +2550,7 @@ mod rewrite_tests {
             Dialect::new(b','),
             &in_column(0, q("Rome", false), "Roma", true),
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -2561,13 +2563,13 @@ mod rewrite_tests {
     fn stats() {
         let (_f, t) =
             buf_with(b"id,amount,city\n1,10.5,Paris\n2,\"3,5\",Rome\n3,,Paris\n4,x,Oslo\n");
-        let s = column_stats(&t, Dialect::new(b','), 1, true, &CancelToken::new(), None).unwrap();
+        let s = column_stats(&t, Dialect::new(b','), 1, true, &CancelFlag::new(), None).unwrap();
         assert_eq!(
             (s.name.as_str(), s.rows, s.empty, s.numeric),
             ("amount", 4, 1, 2)
         );
         assert_eq!((s.min, s.max, s.mean()), (Some(3.5), Some(10.5), Some(7.0)));
-        let c = column_stats(&t, Dialect::new(b','), 2, true, &CancelToken::new(), None).unwrap();
+        let c = column_stats(&t, Dialect::new(b','), 2, true, &CancelFlag::new(), None).unwrap();
         assert_eq!(
             (c.distinct, c.top[0].clone()),
             (3, ("Paris".to_string(), 2))
@@ -2583,7 +2585,7 @@ mod rewrite_tests {
     fn an_open_quote_marks_the_record_it_ends() {
         let (_f, t) = buf_with(b"a,b\nc,\"d");
         let mut flags = Vec::new();
-        for_each_record(&t, Dialect::new(b','), &CancelToken::new(), None, |r| {
+        for_each_record(&t, Dialect::new(b','), &CancelFlag::new(), None, |r| {
             flags.push(r.unclosed);
             true
         });
@@ -2602,7 +2604,7 @@ mod rewrite_tests {
         ] {
             let (_f, t) = buf_with(text);
             let mut flags = Vec::new();
-            for_each_record(&t, Dialect::new(b','), &CancelToken::new(), None, |r| {
+            for_each_record(&t, Dialect::new(b','), &CancelFlag::new(), None, |r| {
                 flags.push(r.unclosed);
                 true
             });
@@ -2616,7 +2618,7 @@ mod rewrite_tests {
     #[test]
     fn summaries_say_when_a_quote_was_left_open() {
         let (_f, t) = buf_with(b"city,qty\nTashkent,3\nBukhara,\"5\nTashkent,7\n");
-        let s = column_stats(&t, Dialect::new(b','), 0, true, &CancelToken::new(), None).unwrap();
+        let s = column_stats(&t, Dialect::new(b','), 0, true, &CancelFlag::new(), None).unwrap();
         assert_eq!((s.rows, s.unclosed), (2, true));
         let g = group_by(
             &t,
@@ -2624,7 +2626,7 @@ mod rewrite_tests {
             0,
             Some(1),
             true,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -2636,7 +2638,7 @@ mod rewrite_tests {
     #[test]
     fn a_well_closed_table_says_nothing_about_quotes() {
         let (_f, t) = buf_with(b"city,qty\nTashkent,3\nBukhara,\"5 \"\"x\"\"\"\n");
-        let s = column_stats(&t, Dialect::new(b','), 0, true, &CancelToken::new(), None).unwrap();
+        let s = column_stats(&t, Dialect::new(b','), 0, true, &CancelFlag::new(), None).unwrap();
         assert_eq!((s.rows, s.unclosed), (2, false));
         let g = group_by(
             &t,
@@ -2644,7 +2646,7 @@ mod rewrite_tests {
             0,
             Some(1),
             true,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();

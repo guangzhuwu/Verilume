@@ -3,10 +3,10 @@
 //! the value. A whole document stops at its first problem; JSON Lines are checked line by line,
 //! and every bad line is listed.
 
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::text::TextBuf;
+use verilume_repair::progress::{Cancel, CancelFlag, Progress};
 
 /// Bytes read at a time.
 const CHUNK: u64 = 1 << 20;
@@ -55,7 +55,7 @@ struct Src<'a> {
     start: u64,
     i: usize,
     end: u64,
-    cancel: &'a CancelToken,
+    cancel: &'a dyn Cancel,
 }
 
 type Res<T> = Result<T, (u64, String)>;
@@ -356,7 +356,7 @@ impl<'a> Src<'a> {
 
 /// Checks one JSON Lines line (without its line break) as a single strict JSON value.
 pub fn check_line_bytes(line: &[u8]) -> Result<(), String> {
-    let cancel = CancelToken::new();
+    let cancel = CancelFlag::new();
     let mut src = Src {
         buf: None,
         data: line.to_vec(),
@@ -379,8 +379,8 @@ pub fn check_line_bytes(line: &[u8]) -> Result<(), String> {
 /// Checks the document as one JSON value. Returns `None` when cancelled.
 pub fn check_document(
     buf: &TextBuf,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Option<JsonChecked> {
     if let Some(p) = progress {
         p.set_total(buf.len());
@@ -420,8 +420,8 @@ pub fn check_document(
 /// Checks each line as a JSON value (blank lines are fine). Returns `None` when cancelled.
 pub fn check_lines(
     buf: &TextBuf,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_problem: impl FnMut(&JsonProblem),
 ) -> std::io::Result<Option<JsonChecked>> {
     if let Some(p) = progress {
@@ -501,7 +501,7 @@ mod tests {
 
     fn doc(s: &str) -> Option<(u64, String)> {
         let (_f, t) = buf(s.as_bytes());
-        let c = check_document(&t, &CancelToken::new(), None).unwrap();
+        let c = check_document(&t, &CancelFlag::new(), None).unwrap();
         c.problems.first().map(|p| (p.at, p.message.clone()))
     }
 
@@ -518,9 +518,7 @@ mod tests {
         }
         let (_f, t) = buf(br#"{"a": [1, 2], "b": {"c": "d"}}"#);
         assert_eq!(
-            check_document(&t, &CancelToken::new(), None)
-                .unwrap()
-                .values,
+            check_document(&t, &CancelFlag::new(), None).unwrap().values,
             6
         );
     }
@@ -548,7 +546,7 @@ mod tests {
             assert!(got.0 == at && got.1.contains(msg), "{src}: {got:?}");
         }
         let (_f, t) = buf(&[b'"', 0xFF, b'"']);
-        assert!(check_document(&t, &CancelToken::new(), None)
+        assert!(check_document(&t, &CancelFlag::new(), None)
             .unwrap()
             .problems[0]
             .message
@@ -572,7 +570,7 @@ mod tests {
     #[test]
     fn lines_one_by_one_and_large_values() {
         let (_f, t) = buf(b"{\"a\":1}\n\n{\"a\":}\nnot json\n[1,2]\n");
-        let c = check_lines(&t, &CancelToken::new(), None, |_| {})
+        let c = check_lines(&t, &CancelFlag::new(), None, |_| {})
             .unwrap()
             .unwrap();
         assert_eq!(c.lines, 4);
@@ -585,7 +583,7 @@ mod tests {
         big.extend(std::iter::repeat_n(b'x', CHUNK as usize + 10));
         big.extend_from_slice(b"\", 1]");
         let (_g, t) = buf(&big);
-        assert!(check_document(&t, &CancelToken::new(), None)
+        assert!(check_document(&t, &CancelFlag::new(), None)
             .unwrap()
             .problems
             .is_empty());

@@ -4,10 +4,12 @@
 
 use std::io::{self, Write};
 
-use crate::jobs::{CancelToken, Progress};
 use crate::lines::LineReader;
 use crate::text::rows::for_each_cell;
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// What goes into the column, row by row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,8 +82,8 @@ pub fn column_edit_to(
     cells: (u32, u32),
     gen: &ColumnGen,
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<u64>> {
     let codec = buf.codec;
     let len = buf.len();
@@ -186,7 +188,7 @@ mod tests {
             hex: false,
         };
         // From the second line, cells 2..4 (the tab ends at cell 4).
-        let n = column_edit_to(&buf, 6, (2, 4), &gen, &mut out, &CancelToken::new(), None)
+        let n = column_edit_to(&buf, 6, (2, 4), &gen, &mut out, &CancelFlag::new(), None)
             .unwrap()
             .unwrap();
         assert_eq!(n, 4);
@@ -208,7 +210,7 @@ mod tests {
             (0, 0),
             &ColumnGen::Text("|".into()),
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()

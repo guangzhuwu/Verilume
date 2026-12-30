@@ -11,10 +11,12 @@ use crate::encoding;
 use crate::file::{OpenMode, Source};
 use crate::filter::{line_end_at, line_start_at};
 use crate::index::LineIndex;
-use crate::jobs::CancelToken;
 use crate::limits::Skips;
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
+use verilume_repair::progress::Cancel;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
 
 /// Files listed at most.
 pub const MAX_FILES: usize = 100_000;
@@ -112,7 +114,7 @@ pub fn list_files(
     patterns: &[String],
     except: &[String],
     recursive: bool,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> io::Result<Listing> {
     list_files_upto(dir, patterns, except, recursive, cancel, MAX_FILES)
 }
@@ -124,7 +126,7 @@ pub fn list_files_upto(
     patterns: &[String],
     except: &[String],
     recursive: bool,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     max: usize,
 ) -> io::Result<Listing> {
     let mut out = Vec::new();
@@ -205,7 +207,7 @@ pub fn open_text(path: &Path) -> io::Result<Option<TextBuf>> {
 pub fn search_text(
     buf: &TextBuf,
     m: &Matcher,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     mut on_hit: impl FnMut(Hit) -> ControlFlow<()>,
 ) -> SearchEnd {
     let codec = buf.codec;
@@ -292,7 +294,7 @@ mod tests {
         for n in ["a.log", "b.log", "c.log", "d.log"] {
             std::fs::write(root.join(n), "x\n").unwrap();
         }
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let cut = list_files_upto(root, &patterns("*.log"), &[], false, &c, 3).unwrap();
         assert_eq!(cut.files.len(), 3);
         assert!(cut.capped, "a name was left in the folder");
@@ -323,7 +325,7 @@ mod tests {
         std::fs::create_dir_all(root.join(".git")).unwrap();
         std::fs::write(root.join(".git").join("d.log"), "ERROR\n").unwrap();
         std::fs::write(root.join("bin.log"), b"ERROR\0\0\0\x01\x02binary").unwrap();
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let flat = list_files(root, &patterns("*.log"), &[], false, &c).unwrap();
         assert_eq!(
             flat.files
@@ -383,7 +385,7 @@ mod tests {
         std::fs::create_dir_all(root.join("build/node_modules")).unwrap();
         std::fs::write(root.join("build/node_modules").join("deep.log"), "ERROR\n").unwrap();
         std::fs::write(root.join("old.min.js"), "ERROR\n").unwrap();
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let names = |l: &Listing| -> Vec<String> {
             l.files
                 .iter()
@@ -442,7 +444,7 @@ mod tests {
         )
         .unwrap();
         let mut hits = Vec::new();
-        search_text(&buf, &m, &CancelToken::new(), |h| {
+        search_text(&buf, &m, &CancelFlag::new(), |h| {
             hits.push(h);
             ControlFlow::Break(())
         });

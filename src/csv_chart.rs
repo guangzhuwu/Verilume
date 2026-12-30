@@ -281,6 +281,7 @@ pub fn column_chart(
         }
         b
     };
+    let progress = progress.map(|p| p as &dyn verilume_repair::progress::Progress);
     let end = csv::for_each_record(buf, d, cancel, progress, |r| {
         if r.content.is_empty() && r.fields.len() == 1 {
             return true;

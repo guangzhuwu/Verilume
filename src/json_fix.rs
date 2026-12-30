@@ -143,13 +143,13 @@ use std::io;
 use std::path::Path;
 
 use crate::fix_journal::Edit;
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::lines::LineReader;
 use crate::readback::{
     check_touched, ExpectedRange, NotConfirmed, ProofCheck, TargetLabel, TouchedRange,
 };
 use crate::text::TextBuf;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Most unrepaired lines listed.
 pub const PROBLEMS_MAX: usize = 10_000;
@@ -487,8 +487,8 @@ pub fn fix_lines_with_quarantine(
     out: &mut dyn io::Write,
     quarantine: &mut dyn io::Write,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<FixReport>> {
     let mut ignore = |_: Edit| {};
     fix_lines_into(
@@ -508,8 +508,8 @@ pub fn fix_lines_observed(
     buf: &TextBuf,
     out: &mut dyn io::Write,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     fix_lines_into(buf, out, None, options, cancel, progress, observer)
@@ -520,8 +520,8 @@ pub fn fix_lines(
     buf: &TextBuf,
     out: &mut dyn io::Write,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<FixReport>> {
     let mut ignore = |_: Edit| {};
     fix_lines_into(buf, out, None, options, cancel, progress, &mut ignore)
@@ -533,8 +533,8 @@ pub fn fix_lines_with_quarantine_observed(
     out: &mut dyn io::Write,
     quarantine: &mut dyn io::Write,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     fix_lines_into(
@@ -553,8 +553,8 @@ fn fix_lines_into(
     out: &mut dyn io::Write,
     mut quarantine: Option<&mut dyn io::Write>,
     options: FixOptions,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     if let Some(p) = progress {
@@ -5680,10 +5680,10 @@ mod tests {
     use crate::encoding;
     use crate::file::{OpenMode, Source};
     use crate::index;
-    use crate::jobs::CancelToken;
     use crate::text::TextBuf;
     use std::io::Write;
     use std::sync::Arc;
+    use verilume_repair::progress::{CancelFlag, Counter, NoopProgress, Progress};
 
     fn buf(data: &[u8]) -> (tempfile::NamedTempFile, TextBuf) {
         let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -5704,10 +5704,141 @@ mod tests {
     fn run_opts(data: &[u8], options: FixOptions) -> (Vec<u8>, FixReport) {
         let (_f, t) = buf(data);
         let mut out = Vec::new();
-        let r = fix_lines(&t, &mut out, options, &CancelToken::new(), None)
+        let r = fix_lines(&t, &mut out, options, &CancelFlag::new(), None)
             .unwrap()
             .unwrap();
         (out, r)
+    }
+
+    struct RecordingMeter {
+        inner: Counter,
+        totals: std::sync::Mutex<Vec<u64>>,
+        done: std::sync::Mutex<Vec<u64>>,
+    }
+
+    impl RecordingMeter {
+        fn new() -> Self {
+            Self {
+                inner: Counter::default(),
+                totals: std::sync::Mutex::new(Vec::new()),
+                done: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Progress for RecordingMeter {
+        fn set_total(&self, total: u64) {
+            self.totals.lock().unwrap().push(total);
+            self.inner.set_total(total);
+        }
+        fn set_done(&self, done: u64) {
+            self.done.lock().unwrap().push(done);
+            self.inner.set_done(done);
+        }
+        fn add(&self, n: u64) {
+            self.inner.add(n);
+        }
+        fn done(&self) -> u64 {
+            self.inner.done()
+        }
+        fn total(&self) -> u64 {
+            self.inner.total()
+        }
+    }
+
+    struct CancelOnProgress {
+        inner: Counter,
+        cancel: CancelFlag,
+    }
+
+    impl Progress for CancelOnProgress {
+        fn set_total(&self, total: u64) {
+            self.inner.set_total(total);
+        }
+        fn set_done(&self, done: u64) {
+            self.inner.set_done(done);
+            self.cancel.cancel();
+        }
+        fn add(&self, n: u64) {
+            self.inner.add(n);
+        }
+        fn done(&self) -> u64 {
+            self.inner.done()
+        }
+        fn total(&self) -> u64 {
+            self.inner.total()
+        }
+    }
+
+    #[test]
+    fn progress_reports_bytes_and_does_not_change_the_result() {
+        let input = b"{\"a\":1,}\n{\"b\": True}\n";
+        let (_f, t) = buf(input);
+        let mut silent_out = Vec::new();
+        let silent = fix_lines(
+            &t,
+            &mut silent_out,
+            FixOptions::default(),
+            &CancelFlag::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let mut noop_out = Vec::new();
+        let noop = fix_lines(
+            &t,
+            &mut noop_out,
+            FixOptions::default(),
+            &CancelFlag::new(),
+            Some(&NoopProgress),
+        )
+        .unwrap()
+        .unwrap();
+        let recording = RecordingMeter::new();
+        let mut reported_out = Vec::new();
+        let reported = fix_lines(
+            &t,
+            &mut reported_out,
+            FixOptions::default(),
+            &CancelFlag::new(),
+            Some(&recording),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(silent_out, noop_out);
+        assert_eq!(silent_out, reported_out);
+        assert_eq!(silent_out, b"{\"a\":1}\n{\"b\": true}\n");
+        assert_eq!(format!("{silent:?}"), format!("{noop:?}"));
+        assert_eq!(format!("{silent:?}"), format!("{reported:?}"));
+        assert_eq!(*recording.totals.lock().unwrap(), vec![input.len() as u64]);
+        let done = recording.done.lock().unwrap();
+        assert_eq!(done.last().copied(), Some(input.len() as u64));
+        assert_eq!(recording.total(), input.len() as u64);
+        assert_eq!(recording.done(), input.len() as u64);
+    }
+
+    #[test]
+    fn cancellation_between_records_stops_the_fix_without_a_report() {
+        let input = b"{\"ok\":1}\n".repeat(8200);
+        let (_f, t) = buf(&input);
+        let cancel = CancelFlag::new();
+        let progress = CancelOnProgress {
+            inner: Counter::default(),
+            cancel: cancel.clone(),
+        };
+        let mut out = Vec::new();
+        let fixed = fix_lines(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &cancel,
+            Some(&progress),
+        )
+        .unwrap();
+        assert!(fixed.is_none(), "a cancelled run returns no report");
+        assert!(cancel.is_cancelled());
+        assert!(!out.is_empty(), "lines before the stop were emitted");
+        assert!(out.len() < input.len());
     }
 
     #[test]
@@ -5720,7 +5851,7 @@ mod tests {
             &mut out,
             &mut bad,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -5757,7 +5888,7 @@ mod tests {
             &mut out,
             &mut bad,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -11238,7 +11369,7 @@ mod tests {
             &t,
             &mut out,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -11278,7 +11409,7 @@ mod tests {
             &t,
             &mut out,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -11299,7 +11430,7 @@ mod tests {
             &t,
             &mut out,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -11329,7 +11460,7 @@ mod tests {
             &mut out,
             &mut bad,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -11358,7 +11489,7 @@ mod tests {
             &t,
             &mut out,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -11385,7 +11516,7 @@ mod tests {
             &t,
             &mut out,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -11419,7 +11550,7 @@ mod tests {
             &t,
             &mut out,
             FixOptions::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()

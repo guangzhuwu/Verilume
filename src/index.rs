@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use crate::encoding::Codec;
 use crate::file::Source;
-use crate::jobs::{self, CancelToken, Throttle, Waker};
 use crate::witness::Witness;
+use verilume_repair::progress::{Cancel, CancelFlag};
+use verilume_repair::worker::{self, Throttle, Waker};
 
 pub const BLOCK: u64 = 64 * 1024;
 /// Bytes read per indexer step.
@@ -263,14 +264,14 @@ impl LineIndex {
 /// network and removable drives, rotating disks and remote files keep one sequential reader,
 /// where parallel reads would only compete for the same slow device or server.
 /// `VERILUME_INDEX_THREADS` sets the number of threads (1: one reader for every file).
-pub fn spawn_indexer(
+pub fn spawn_indexer<C: Cancel + Send + 'static>(
     src: Arc<Source>,
     codec: Codec,
     index: Arc<LineIndex>,
-    cancel: CancelToken,
+    cancel: C,
     waker: Waker,
 ) -> std::thread::JoinHandle<()> {
-    jobs::spawn("indexer", move || {
+    worker::spawn("indexer", move || {
         let remaining = index.len - index.indexed_bytes();
         let threads = indexer_threads(&src, remaining, max_index_threads());
         run_indexer(&src, codec, &index, &cancel, &waker, threads, BATCH);
@@ -320,7 +321,7 @@ fn run_indexer(
     src: &Source,
     codec: Codec,
     index: &LineIndex,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     waker: &Waker,
     threads: usize,
     batch: u64,
@@ -369,7 +370,7 @@ fn index_serial(
     src: &Source,
     codec: Codec,
     index: &LineIndex,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     waker: &Waker,
     batch: u64,
 ) -> std::io::Result<bool> {
@@ -450,7 +451,7 @@ fn index_parallel(
     src: &Source,
     codec: Codec,
     index: &LineIndex,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     waker: &Waker,
     threads: usize,
     batch: u64,
@@ -621,8 +622,8 @@ pub fn build_blocking(src: &Arc<Source>, codec: Codec) -> Arc<LineIndex> {
         src.clone(),
         codec,
         index.clone(),
-        CancelToken::new(),
-        jobs::noop_waker(),
+        CancelFlag::new(),
+        worker::noop_waker(),
     );
     let _ = h.join();
     index
@@ -783,8 +784,8 @@ mod tests {
             src,
             codec,
             idx,
-            &CancelToken::new(),
-            &jobs::noop_waker(),
+            &CancelFlag::new(),
+            &worker::noop_waker(),
             threads,
             batch,
         );
@@ -865,8 +866,8 @@ mod tests {
             src.clone(),
             codec,
             idx.clone(),
-            CancelToken::new(),
-            jobs::noop_waker(),
+            CancelFlag::new(),
+            worker::noop_waker(),
         )
         .join()
         .unwrap();
@@ -995,12 +996,12 @@ mod tests {
     struct Slow {
         data: Vec<u8>,
         fail_from: u64,
-        cancel_after: Option<(CancelToken, usize)>,
+        cancel_after: Option<(CancelFlag, usize)>,
         reads: AtomicUsize,
     }
 
     impl Slow {
-        fn new(data: Vec<u8>, fail_from: u64, cancel_after: Option<(CancelToken, usize)>) -> Slow {
+        fn new(data: Vec<u8>, fail_from: u64, cancel_after: Option<(CancelFlag, usize)>) -> Slow {
             Slow {
                 data,
                 fail_from,
@@ -1035,7 +1036,7 @@ mod tests {
         let len = data.len() as u64;
         for threads in [1, 4] {
             // Before the start: nothing is read.
-            let cancel = CancelToken::new();
+            let cancel = CancelFlag::new();
             cancel.cancel();
             let src = Source::remote(Box::new(Slow::new(data.clone(), u64::MAX, None)), len, None);
             let idx = LineIndex::new(src.len());
@@ -1044,14 +1045,14 @@ mod tests {
                 codec,
                 &idx,
                 &cancel,
-                &jobs::noop_waker(),
+                &worker::noop_waker(),
                 threads,
                 BLOCK,
             );
             assert_eq!(checkpoints(&idx), vec![0]);
             assert!(!idx.is_done() && !idx.failed() && idx.finished_after().is_none());
             // Part way: stops soon after, with a correct prefix.
-            let cancel = CancelToken::new();
+            let cancel = CancelFlag::new();
             let slow = Slow::new(data.clone(), u64::MAX, Some((cancel.clone(), 10)));
             let src = Source::remote(Box::new(slow), len, None);
             let idx = LineIndex::new(src.len());
@@ -1061,7 +1062,7 @@ mod tests {
                 codec,
                 &idx,
                 &cancel,
-                &jobs::noop_waker(),
+                &worker::noop_waker(),
                 threads,
                 BLOCK,
             );

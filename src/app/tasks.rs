@@ -171,7 +171,8 @@ impl VerilumeApp {
     ) -> u64 {
         self.next_task += 1;
         let id = self.next_task;
-        let progress = Progress::default();
+        let waker = self.waker.clone();
+        let progress = Progress::default().with_waker(waker.clone());
         let cancel = CancelToken::new();
         let named = label.clone();
         self.tasks.push(Task {
@@ -181,7 +182,6 @@ impl VerilumeApp {
             cancel: cancel.clone(),
         });
         let tx = self.tx.clone();
-        let waker = self.waker.clone();
         jobs::spawn("task", move || {
             // A job that dies with a panic still has to answer. The status bar keeps its row until the
             // task reports, and the window that disabled its buttons waits on a thread that no longer

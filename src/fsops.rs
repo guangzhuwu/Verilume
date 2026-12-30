@@ -11,7 +11,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::file::display_path;
-use crate::jobs::{CancelToken, Progress};
+use verilume_repair::progress::{Cancel, Progress};
+#[cfg(test)]
+use verilume_repair::progress::{CancelFlag, Counter};
 
 /// What the side bar does with the paths it holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -226,7 +228,7 @@ pub fn plan_dupes(paths: &[PathBuf]) -> Result<Vec<(PathBuf, PathBuf)>, Refused>
 }
 
 /// Copies one file, counting its bytes.
-fn copy_file(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
+fn copy_file(from: &Path, to: &Path, progress: &dyn Progress) -> io::Result<()> {
     let n = std::fs::copy(from, to)?;
     progress.add(n);
     Ok(())
@@ -235,7 +237,12 @@ fn copy_file(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
 /// Copies the tree at `from` into `to`, which it creates. A cancelled run leaves the part it
 /// copied: taking it away again would delete files the user can see, and the message counts what
 /// was copied rather than what was planned.
-fn copy_tree(from: &Path, to: &Path, progress: &Progress, cancel: &CancelToken) -> io::Result<()> {
+fn copy_tree(
+    from: &Path,
+    to: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> io::Result<()> {
     std::fs::create_dir_all(to)?;
     let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
     while let Some((src, dst)) = stack.pop() {
@@ -264,7 +271,12 @@ fn copy_tree(from: &Path, to: &Path, progress: &Progress, cancel: &CancelToken) 
     Ok(())
 }
 
-fn copy_one(from: &Path, to: &Path, progress: &Progress, cancel: &CancelToken) -> io::Result<()> {
+fn copy_one(
+    from: &Path,
+    to: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> io::Result<()> {
     if std::fs::metadata(from).is_ok_and(|m| m.is_dir()) {
         copy_tree(from, to, progress, cancel)
     } else {
@@ -286,7 +298,12 @@ fn is_across_volumes(e: &io::Error) -> bool {
     e.raw_os_error() == ACROSS_VOLUMES
 }
 
-fn move_one(from: &Path, to: &Path, progress: &Progress, cancel: &CancelToken) -> io::Result<()> {
+fn move_one(
+    from: &Path,
+    to: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> io::Result<()> {
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
         Err(e) if is_across_volumes(&e) => {
@@ -315,8 +332,8 @@ fn remove_tree(from: &Path) -> io::Result<()> {
 pub fn run(
     action: Action,
     pairs: &[(PathBuf, PathBuf)],
-    progress: &Progress,
-    cancel: &CancelToken,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
 ) -> Result<Done, Failed> {
     progress.set_total(0);
     let mut done = Done::default();
@@ -365,8 +382,8 @@ pub fn run(
 /// question a person answers — see the rename window's undo.
 pub fn rename_all(
     pairs: &[(PathBuf, PathBuf)],
-    progress: &Progress,
-    cancel: &CancelToken,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
 ) -> Result<Done, Failed> {
     progress.set_total(pairs.len() as u64);
     progress.set_done(0);
@@ -508,7 +525,7 @@ mod tests {
         fs::create_dir(&into).unwrap();
         write(&src.join("a.txt"), "aaa");
         write(&src.join("deep").join("b.bin"), "bb");
-        let (pr, pc) = (Progress::default(), CancelToken::new());
+        let (pr, pc) = (Counter::default(), CancelFlag::new());
         let pairs = plan(&[src.join("a.txt"), src.join("deep")], &into, Action::Copy).unwrap();
         let done = run(Action::Copy, &pairs, &pr, &pc).unwrap();
         assert_eq!(done.files, 2);
@@ -522,8 +539,8 @@ mod tests {
         let done = run(
             Action::Move,
             &pairs,
-            &Progress::default(),
-            &CancelToken::new(),
+            &Counter::default(),
+            &CancelFlag::new(),
         )
         .unwrap();
         assert_eq!(done.pairs.len(), 1);
@@ -543,7 +560,7 @@ mod tests {
         for n in 0..6 {
             write(&src.join(format!("f{n}.txt")), "x");
         }
-        let (pr, cancel) = (Progress::default(), CancelToken::new());
+        let (pr, cancel) = (Counter::default(), CancelFlag::new());
         // Stopped after the first file, by a token its own worker would have cleared.
         let pairs = plan(
             &[src.join("f0.txt"), src.join("f1.txt"), src.join("f2.txt")],
@@ -558,7 +575,7 @@ mod tests {
         assert!(src.join("f0.txt").exists(), "nothing moved after the stop");
         // A folder copy already under way stops at its next file and leaves what it wrote: taking
         // it back would delete files the user can see, and the message counts what was copied.
-        let (pr, cancel) = (Progress::default(), CancelToken::new());
+        let (pr, cancel) = (Counter::default(), CancelFlag::new());
         copy_tree(&src, &into.join("copy"), &pr, &cancel).unwrap();
         assert_eq!(
             (pr.done(), fs::read_dir(into.join("copy")).unwrap().count()),
@@ -580,7 +597,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
         write(&p.join("a.txt"), "first");
-        let (pr, cancel) = (Progress::new(2), CancelToken::new());
+        let (pr, cancel) = (Counter::new(2), CancelFlag::new());
         // The shape a counter rule makes: one name moves out of the way so the next can take it.
         let pairs = vec![
             (p.join("a.txt"), p.join("tmp.txt")),
@@ -606,7 +623,7 @@ mod tests {
         write(&p.join("a.txt"), "x");
         write(&p.join("c.txt"), "x");
         let gone = p.join("nowhere").join("b.txt");
-        let (pr, cancel) = (Progress::default(), CancelToken::new());
+        let (pr, cancel) = (Counter::default(), CancelFlag::new());
         let pairs = vec![
             (p.join("a.txt"), p.join("z.txt")),
             (gone.clone(), p.join("y.txt")),
@@ -633,7 +650,7 @@ mod tests {
         let p = dir.path();
         write(&p.join("a.txt"), "x");
         let pairs = vec![(p.join("a.txt"), p.join("z.txt"))];
-        let (pr, cancel) = (Progress::default(), CancelToken::new());
+        let (pr, cancel) = (Counter::default(), CancelFlag::new());
         // A token cleared before the loop is what Cancel between two names leaves behind: the run
         // stops on a whole name, so nothing is half written.
         cancel.cancel();
@@ -642,7 +659,7 @@ mod tests {
         assert!(done.pairs.is_empty());
         assert!(p.join("a.txt").exists());
         assert_eq!(pr.done(), 0);
-        let (pr, cancel) = (Progress::default(), CancelToken::new());
+        let (pr, cancel) = (Counter::default(), CancelFlag::new());
         assert_eq!(rename_all(&pairs, &pr, &cancel).unwrap().pairs, pairs);
     }
 
@@ -664,8 +681,8 @@ mod tests {
         let done = run(
             Action::Copy,
             &pairs,
-            &Progress::default(),
-            &CancelToken::new(),
+            &Counter::default(),
+            &CancelFlag::new(),
         )
         .unwrap();
         assert_eq!((done.files, done.bytes), (2, 3));
@@ -702,8 +719,8 @@ mod tests {
         let done = run(
             Action::Copy,
             &plan(std::slice::from_ref(&src), &into, Action::Copy).unwrap(),
-            &Progress::default(),
-            &CancelToken::new(),
+            &Counter::default(),
+            &CancelFlag::new(),
         )
         .unwrap();
         assert_eq!((done.files, done.bytes), (1, 4));

@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use super::addbuf::AddBuf;
 use super::buffer::{Buf, Piece, Swap, SwapKind, TextBuf};
-use crate::jobs::CancelToken;
+use verilume_repair::progress::Cancel;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
 
 /// Most pieces the rewritten history may hold (40 bytes each).
 const PIECES_MAX: usize = 2_000_000;
@@ -235,7 +237,7 @@ impl Rebase<'_> {
         &mut self,
         steps: &[Vec<Swap>],
         forward: bool,
-        cancel: &CancelToken,
+        cancel: &dyn Cancel,
     ) -> (Vec<Vec<Swap>>, bool) {
         let mut doc = self.old.clone();
         let mut out = Vec::with_capacity(steps.len());
@@ -308,7 +310,7 @@ impl TextBuf {
         &self,
         history: &History,
         max_bytes: u64,
-        cancel: &CancelToken,
+        cancel: &dyn Cancel,
     ) -> Rebased {
         let mut r = Rebase {
             old: self,
@@ -417,7 +419,7 @@ mod tests {
         fn save(&mut self, max: u64) -> bool {
             let r = self
                 .buf
-                .rebase_history(&self.history, max, &CancelToken::new());
+                .rebase_history(&self.history, max, &CancelFlag::new());
             assert!(r.add.len() <= max);
             let (file, buf) = open(&bytes(&self.buf), self.buf.codec);
             self._file = file;
@@ -460,7 +462,7 @@ mod tests {
         let text = "0123456789\n".repeat(1000);
         let mut d = Doc::new(text.as_bytes());
         d.edit(5000..5007, b"typed\n");
-        let r = d.buf.rebase_history(&d.history, MAX, &CancelToken::new());
+        let r = d.buf.rebase_history(&d.history, MAX, &CancelFlag::new());
         assert_eq!(r.add.len(), 7);
     }
 

@@ -6,7 +6,6 @@
 use crate::csv::{self, Dialect, ScanEnd};
 use crate::encoding::Codec;
 use crate::fix_journal::Edit;
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::readback::{
     check_touched, ExpectedRange, NotConfirmed, ProofCheck, TargetLabel, TouchedRange,
@@ -14,6 +13,9 @@ use crate::readback::{
 use crate::text::TextBuf;
 use std::io::{self, Write};
 use std::path::Path;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Most wrong-field-count records listed.
 pub const PROBLEMS_MAX: usize = 10_000;
@@ -211,8 +213,8 @@ pub fn fix_to<W: Write>(
     d: Dialect,
     header: bool,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<FixReport>> {
     let mut ignore = |_: Edit| {};
     fix_to_into(buf, d, header, out, None, cancel, progress, &mut ignore)
@@ -225,8 +227,8 @@ pub fn fix_to_observed<W: Write>(
     d: Dialect,
     header: bool,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     fix_to_into(buf, d, header, out, None, cancel, progress, observer)
@@ -244,8 +246,8 @@ pub fn fix_to_with_quarantine<W: Write>(
     header: bool,
     out: &mut W,
     quarantine: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<FixReport>> {
     let mut ignore = |_: Edit| {};
     fix_to_into(
@@ -268,8 +270,8 @@ pub fn fix_to_with_quarantine_observed<W: Write>(
     header: bool,
     out: &mut W,
     quarantine: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     fix_to_into(
@@ -291,8 +293,8 @@ fn fix_to_into<W: Write>(
     header: bool,
     out: &mut W,
     mut quarantine: Option<&mut dyn Write>,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     observer: &mut dyn FnMut(Edit),
 ) -> io::Result<Option<FixReport>> {
     let codec = buf.codec;
@@ -452,7 +454,7 @@ mod tests {
     fn fixed(data: &[u8], codec: Codec, d: Dialect, header: bool) -> (Vec<u8>, FixReport) {
         let t = buf_with(data, codec);
         let mut out = Vec::new();
-        let r = fix_to(&t, d, header, &mut out, &CancelToken::new(), None)
+        let r = fix_to(&t, d, header, &mut out, &CancelFlag::new(), None)
             .unwrap()
             .unwrap();
         (out, r)
@@ -523,7 +525,7 @@ mod tests {
             true,
             &mut out,
             &mut bad,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -568,7 +570,7 @@ mod tests {
             true,
             &mut out,
             &mut bad,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -598,7 +600,7 @@ mod tests {
             Dialect::new(b','),
             true,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -628,7 +630,7 @@ mod tests {
             Dialect::new(b','),
             true,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -659,7 +661,7 @@ mod tests {
             true,
             &mut out,
             &mut bad,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )
@@ -690,7 +692,7 @@ mod tests {
             Dialect::new(b','),
             true,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             &mut |edit| edits.push(edit),
         )

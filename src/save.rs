@@ -14,10 +14,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::csv::{self, Dialect};
 use crate::decompress::guarded;
 use crate::encoding::{Codec, Encoding, LineEnding, NlByte, REPLACEMENT};
-use crate::jobs::{CancelToken, Progress};
 use crate::replace::{self, ReplaceStats, Template};
 use crate::search::Matcher;
 use crate::text::TextBuf;
+use verilume_repair::progress::{Cancel, Progress};
+#[cfg(test)]
+use verilume_repair::progress::{CancelFlag, Counter};
 
 const WRITE_BUF: usize = 8 * 1024 * 1024;
 
@@ -94,8 +96,8 @@ pub fn transcode_to<W: Write>(
     bom: bool,
     eol: Option<(LineEnding, bool)>,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<ReplaceStats>> {
     let target = Codec::new(enc, NlByte::Lf, 0);
     let len = buf.len();
@@ -571,8 +573,8 @@ pub fn write_temp(
     buf: &TextBuf,
     target: &Path,
     transform: Transform,
-    cancel: &CancelToken,
-    progress: &Progress,
+    cancel: &dyn Cancel,
+    progress: &dyn Progress,
 ) -> Result<(PathBuf, ReplaceStats), SaveError> {
     let temp = temp_path_for(target);
     let file = create_temp(&temp, target).map_err(|e| SaveError::Io(describe(&e, target)))?;
@@ -1072,8 +1074,8 @@ mod tests {
             &t,
             &path,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         drop(t); // release the mapping before replacing (required on Windows)
@@ -1089,10 +1091,10 @@ mod tests {
         let path = dir.path().join("b.txt");
         fs::write(&path, b"original").unwrap();
         let t = open(&path, Codec::utf8());
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         c.cancel();
         assert!(matches!(
-            write_temp(&t, &path, Transform::Identity, &c, &Progress::default()),
+            write_temp(&t, &path, Transform::Identity, &c, &Counter::default()),
             Err(SaveError::Cancelled)
         ));
         drop(t);
@@ -1148,8 +1150,8 @@ mod tests {
             t,
             path,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .map_err(|e| e.to_string())?;
         finalize(&temp, path, backup)
@@ -1399,8 +1401,8 @@ mod tests {
             &t,
             &path,
             Transform::Eol(LineEnding::Lf, false),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(fs::read(&temp).unwrap(), b"a\nb\nc\rd\n");
@@ -1408,8 +1410,8 @@ mod tests {
             &t,
             &path,
             Transform::Eol(LineEnding::CrLf, false),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(fs::read(&temp2).unwrap(), b"a\r\nb\r\nc\rd\r\n");
@@ -1418,8 +1420,8 @@ mod tests {
             &t,
             &path,
             Transform::Eol(LineEnding::CrLf, true),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(fs::read(&temp_lone).unwrap(), b"a\r\nb\r\nc\r\nd\r\n");
@@ -1431,8 +1433,8 @@ mod tests {
             &t2,
             &p2,
             Transform::Eol(LineEnding::CrLf, false),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(fs::read(&temp3).unwrap(), u16c.encode("x\r\ny\r\nz"));
@@ -1448,8 +1450,8 @@ mod tests {
                 t,
                 target,
                 Transform::Eol(style, lone),
-                &CancelToken::new(),
-                &Progress::default(),
+                &CancelFlag::new(),
+                &Counter::default(),
             )
             .unwrap();
             let out = fs::read(&temp).unwrap();
@@ -1489,8 +1491,8 @@ mod tests {
             &t,
             &path,
             Transform::Lines { keep: &keep },
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(stats.count, 3);
@@ -1523,8 +1525,8 @@ mod tests {
                 template: &tpl,
                 range: 0..t.len(),
             },
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(stats.count, 2);
@@ -1549,8 +1551,8 @@ mod tests {
                 dialect: Dialect::new(b','),
                 cols: &cols,
             },
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(stats.count, 3);
@@ -1574,7 +1576,7 @@ mod tests {
         let t = open(&path, u16);
         let run = |enc, bom, eol| {
             let mut out = Vec::new();
-            let s = transcode_to(&t, enc, bom, eol, &mut out, &CancelToken::new(), None)
+            let s = transcode_to(&t, enc, bom, eol, &mut out, &CancelFlag::new(), None)
                 .unwrap()
                 .unwrap();
             (out, s.count)
@@ -1604,8 +1606,8 @@ mod tests {
                 bom: true,
                 eol: Some((LineEnding::CrLf, false)),
             },
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         let be = Codec::new(Encoding::Utf16Be, crate::encoding::NlByte::Lf, 2);
@@ -1627,7 +1629,7 @@ mod tests {
             false,
             Some((LineEnding::Lf, false)),
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -1641,7 +1643,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let run = |t: &TextBuf, enc| {
             let mut out = Vec::new();
-            let s = transcode_to(t, enc, false, None, &mut out, &CancelToken::new(), None)
+            let s = transcode_to(t, enc, false, None, &mut out, &CancelFlag::new(), None)
                 .unwrap()
                 .unwrap();
             (out, s.count)
@@ -1704,7 +1706,7 @@ mod tests {
         let t = open(&path, Codec::utf8());
         let run = |t: &TextBuf, enc| {
             let mut out = Vec::new();
-            let s = transcode_to(t, enc, false, None, &mut out, &CancelToken::new(), None)
+            let s = transcode_to(t, enc, false, None, &mut out, &CancelFlag::new(), None)
                 .unwrap()
                 .unwrap();
             (Codec::new(enc, NlByte::Lf, 0).decode_lossy(&out), s.count)
@@ -1744,8 +1746,8 @@ mod tests {
                 bom: false,
                 eol: None,
             },
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(stats.count, 3);
@@ -1769,7 +1771,7 @@ mod tests {
                 false,
                 Some(eol),
                 &mut out,
-                &CancelToken::new(),
+                &CancelFlag::new(),
                 None,
             )
             .unwrap()
@@ -1785,8 +1787,8 @@ mod tests {
             &t,
             &path,
             Transform::Eol(LineEnding::CrLf, false),
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(fs::read(&temp).unwrap(), b"a\r\nb\r\nc\rd\r\n");
@@ -1809,7 +1811,7 @@ mod tests {
             false,
             Some((LineEnding::CrLf, false)),
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -1844,8 +1846,8 @@ mod tests {
             &t,
             &path,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(mode(&temp), 0o700);
@@ -1860,8 +1862,8 @@ mod tests {
             &t,
             &other,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(mode(&temp), 0o710);
@@ -1873,8 +1875,8 @@ mod tests {
             &t,
             &new,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         assert_eq!(mode(&temp) & 0o111, 0);
@@ -1958,7 +1960,7 @@ mod tests {
         t.replace(0..3, b"new");
         // Windows does not replace a file that is mapped.
         let copy = at("copy");
-        let (c, p) = (CancelToken::new(), Progress::default());
+        let (c, p) = (CancelFlag::new(), Counter::default());
         let (temp, _) = write_temp(&t, &copy, Transform::Identity, &c, &p).unwrap();
         finalize(&temp, &copy, false).unwrap();
         drop(t);
@@ -2011,7 +2013,7 @@ mod tests {
         }
         fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o4640)).unwrap();
         let t = open(&path, Codec::utf8());
-        let (c, p) = (CancelToken::new(), Progress::default());
+        let (c, p) = (CancelFlag::new(), Counter::default());
         let (temp, _) = write_temp(&t, &path, Transform::Identity, &c, &p).unwrap();
         finalize(&temp, &path, false).unwrap();
         let m = fs::metadata(&path).unwrap();
@@ -2042,8 +2044,8 @@ mod tests {
             &t,
             &path,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .expect("a forced save is what --force means");
         finalize(&temp, &path, false).unwrap();
@@ -2066,8 +2068,8 @@ mod tests {
             &t,
             &target,
             Transform::Identity,
-            &CancelToken::new(),
-            &Progress::default(),
+            &CancelFlag::new(),
+            &Counter::default(),
         )
         .unwrap();
         finalize(&temp, &target, false).unwrap();

@@ -4078,6 +4078,7 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "ureq",
+ "verilume-repair",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
@@ -4087,6 +4088,10 @@ dependencies = [
  "x11rb",
  "zip",
 ]
+
+[[package]]
+name = "verilume-repair"
+version = "0.27.0"
 
 [[package]]
 name = "version_check"

@@ -13,11 +13,13 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use crate::find_files::{list_files, open_text, search_text, MAX_FILES};
-use crate::jobs::{CancelToken, Progress};
 use crate::replace::Template;
 use crate::save::{self, Transform};
 use crate::search::{Matcher, Query, SearchEnd};
 use crate::witness::{Stale, Witness};
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Counter, Progress};
 
 /// What the run passed a file over with: the reason, in a type the window puts into words.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,8 +135,8 @@ pub fn scan(
     globs: &[String],
     except: &[String],
     recursive: bool,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Scan> {
     let found = list_files(dir, globs, except, recursive, cancel)?;
     // All three describe the walk, so they are read before it gives up its list, which the tally
@@ -165,8 +167,8 @@ pub fn scan(
 pub fn scan_list(
     paths: &[PathBuf],
     query: &Query,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Scan {
     let mut out = Scan::default();
     if cancel.is_cancelled() {
@@ -226,7 +228,7 @@ enum Peek {
 }
 
 /// Counting the matches of `query` in `path`, reading it the way Find in files does.
-fn count_one(path: &Path, query: &Query, cancel: &CancelToken) -> Peek {
+fn count_one(path: &Path, query: &Query, cancel: &dyn Cancel) -> Peek {
     if packed(path) {
         return Peek::Skip(Pass::Packed);
     }
@@ -278,8 +280,8 @@ pub fn replace_paths(
     tpl: &Template,
     backup: bool,
     force: bool,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> Written {
     let mut out = Written::default();
     let total = paths.len() as u64;
@@ -321,7 +323,7 @@ fn write_one(
     tpl: &Template,
     backup: bool,
     force: bool,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Result<Option<Change>, Pass> {
     if ours(path) {
         return Ok(None);
@@ -349,7 +351,7 @@ fn write_one(
             range: 0..buf.len(),
         },
         cancel,
-        &Progress::default(),
+        &Counter::default(),
     ) {
         Ok(x) => x,
         Err(save::SaveError::Cancelled) => return Err(Pass::Cancelled),
@@ -436,7 +438,7 @@ mod tests {
         put(root, "b.txt", b"ERROR not a log\n");
         put(root, "sub/c.log", b"ERROR\nquiet\nERROR again\n");
         put(root, "quiet.log", b"nothing to see\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let scan = scan(
             root,
             &query("ERROR"),
@@ -471,7 +473,7 @@ mod tests {
         put(root, "a.log", b"ERROR\n");
         put(root, "vendor/b.log", b"ERROR ERROR\n");
         put(root, "vendor/c.log", b"ERROR\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let kept = scan(
             root,
             &query("ERROR"),
@@ -520,7 +522,7 @@ mod tests {
         let q = put(outside.path(), "elsewhere.txt", b"ERROR\n");
         let quiet = put(root, "quiet.log", b"nothing\n");
         let gone = root.join("gone.log");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         // A rule that fits nothing is invisible here: nothing was filtered, so there is no mistyped
         // name to warn about, and a `capped` that never applied would read as a bigger folder.
         let scan = scan_list(&[a, vendored, q, quiet, gone], &query("ERROR"), &c, None);
@@ -563,7 +565,7 @@ mod tests {
         let root = dir.path();
         let a = put(root, "a.log", b"x ERROR y\nERROR\n");
         let q = put(root, "q.log", b"nothing\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let scan = scan(root, &query("ERROR"), &[], &[], false, &c, None).unwrap();
         let out = replace_paths(
             &paths(&scan.tallies),
@@ -591,7 +593,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let a = put(root, "a.log", b"ERROR\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let out = replace_paths(
             std::slice::from_ref(&a),
             &query("ERROR"),
@@ -620,7 +622,7 @@ mod tests {
         let a = put(root, "secret.log", b"ERROR\n");
         std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o600)).unwrap();
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let out = replace_paths(
             std::slice::from_ref(&a),
             &query("ERROR"),
@@ -646,7 +648,7 @@ mod tests {
         let root = dir.path();
         put(root, "a.log", b"ERROR\n");
         put(root, "b.log", b"ERROR\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let mut q = query("(ERROR");
         q.regex = true;
         let scan = scan(root, &q, &[], &[], false, &c, None).unwrap();
@@ -678,7 +680,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let bin = put(root, "bin.log", b"ERROR\0\0\x01\x02");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let out = replace_paths(
             std::slice::from_ref(&bin),
             &query("ERROR"),
@@ -702,7 +704,7 @@ mod tests {
         e.write_all(b"ERROR packed\n").unwrap();
         let gz = put(root, "old.log.gz", &e.finish().unwrap());
         let was = std::fs::read(&gz).unwrap();
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let scan = scan(root, &query("ERROR"), &[], &[], false, &c, None).unwrap();
         assert!(scan.tallies.is_empty());
         assert!(matches!(scan.passed.as_slice(), [(_, Pass::Packed)]));
@@ -730,7 +732,7 @@ mod tests {
         let root = dir.path();
         let locked = put(root, "locked.log", b"ERROR\n");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o444)).unwrap();
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let out = replace_paths(
             std::slice::from_ref(&locked),
             &query("ERROR"),
@@ -769,7 +771,7 @@ mod tests {
         // The way back a past run left behind. Sweeping the folder twice must not edit it: it is the
         // only file here whose text says what the folder used to hold.
         put(root, "old.txt.bak", b"ERROR\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let scan = scan(root, &query("ERROR"), &[], &[], true, &c, None).unwrap();
         assert_eq!(counted(&scan), vec![("notes.txt".to_string(), 1)]);
         assert_eq!(scan.read, 1);
@@ -833,7 +835,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let a = put(root, "a.log", b"ERROR\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         c.cancel();
         let out = replace_paths(
             std::slice::from_ref(&a),
@@ -868,7 +870,7 @@ mod tests {
         text.extend_from_slice(&[b'x'; 48 << 20]);
         let big = put(root, "big.log", &text);
         let small = put(root, "small.log", b"ERROR\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         let watcher = {
             let c = c.clone();
             let root = root.to_path_buf();

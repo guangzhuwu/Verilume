@@ -235,6 +235,7 @@ pub fn export<W: Write + Seek>(
     }
     let mut xlsx_row = 0u64;
     let mut values: Vec<String> = Vec::new();
+    let progress = progress.map(|p| p as &dyn verilume_repair::progress::Progress);
     let end = for_each_record(buf, d, cancel, progress, |r| {
         // A blank line at the very end is not a row.
         if r.content.is_empty() && r.next == r.content.end && r.fields.len() == 1 && names.is_some()

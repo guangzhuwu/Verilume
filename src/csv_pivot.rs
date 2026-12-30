@@ -175,6 +175,7 @@ pub fn pivot(
     let mut first = spec.header;
     let mut failed = false;
     let mut timed = true;
+    let progress = progress.map(|p| p as &dyn verilume_repair::progress::Progress);
     let end = csv::for_each_record(buf, d, cancel, progress, |r| {
         let mut field = |col: usize| -> String {
             match r.fields.get(col).map(|f| buf.read(f.clone())) {

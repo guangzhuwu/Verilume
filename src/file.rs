@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use crate::jobs::{self, Waker};
+use verilume_repair::worker::{self, Waker};
 
 /// Block size of the chunked-read cache.
 pub const CHUNK_BLOCK: u64 = 64 * 1024;
@@ -675,7 +675,7 @@ impl Chunked {
         });
         let (tx, rx) = mpsc::channel::<u64>();
         let worker = inner.clone();
-        jobs::spawn("chunk-loader", move || loader_loop(worker, rx));
+        worker::spawn("chunk-loader", move || loader_loop(worker, rx));
         Chunked { inner, tx }
     }
 

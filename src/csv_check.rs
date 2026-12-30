@@ -4,9 +4,11 @@
 use std::io;
 
 use crate::csv::{self, Dialect, ScanEnd};
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Records looked at to find the usual field count when the file has no header.
 const SAMPLE: usize = 1000;
@@ -90,7 +92,7 @@ pub(crate) fn expected_fields(
     buf: &TextBuf,
     d: Dialect,
     header: bool,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
 ) -> Option<usize> {
     let mut counts: Vec<usize> = Vec::new();
     let end = csv::for_each_record(buf, d, cancel, None, |r| {
@@ -120,8 +122,8 @@ pub fn check(
     d: Dialect,
     header: bool,
     numeric: &[usize],
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_problem: impl FnMut(&Problem),
 ) -> io::Result<Option<Checked>> {
     let codec = buf.codec;
@@ -237,7 +239,7 @@ mod tests {
             Dialect::new(b','),
             header,
             numeric,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |_| {},
         )

@@ -8,8 +8,10 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::encoding::Codec;
-use crate::jobs::{CancelToken, Progress};
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
@@ -889,8 +891,8 @@ pub fn text_op_to(
     op: Op,
     tab_width: usize,
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<u64>> {
     text_op_window(buf, range, op, tab_width, out, cancel, progress, WINDOW)
 }
@@ -902,8 +904,8 @@ fn text_op_window(
     op: Op,
     tab_width: usize,
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     window: u64,
 ) -> io::Result<Option<u64>> {
     if !op.streams() {
@@ -992,8 +994,8 @@ pub fn affix_to(
     range: Range<u64>,
     spec: &AffixSpec,
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<u64>> {
     affix_stream(buf, range, spec, out, cancel, progress, WINDOW)
 }
@@ -1006,8 +1008,8 @@ fn affix_stream(
     range: Range<u64>,
     spec: &AffixSpec,
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     window: u64,
 ) -> io::Result<Option<u64>> {
     let codec = buf.codec;
@@ -1156,7 +1158,7 @@ mod tests {
                 Op::MergeLines,
                 4,
                 &mut out,
-                &CancelToken::new(),
+                &CancelFlag::new(),
                 None,
                 window,
             )
@@ -1328,7 +1330,7 @@ mod tests {
                         op,
                         4,
                         &mut out,
-                        &CancelToken::new(),
+                        &CancelFlag::new(),
                         None,
                         window,
                     )
@@ -1348,7 +1350,7 @@ mod tests {
             Op::Upper,
             4,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             2,
         )
@@ -1363,7 +1365,7 @@ mod tests {
             Op::SortAsc,
             4,
             &mut Vec::new(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None
         )
         .is_err());
@@ -1383,7 +1385,7 @@ mod tests {
                 Op::FillNumbers,
                 4,
                 &mut out,
-                &CancelToken::new(),
+                &CancelFlag::new(),
                 None,
                 window,
             )
@@ -1405,7 +1407,7 @@ mod tests {
                 Op::DropBlankLines,
                 4,
                 &mut out,
-                &CancelToken::new(),
+                &CancelFlag::new(),
                 None,
                 window,
             )
@@ -1439,7 +1441,7 @@ mod tests {
                         0..b.len(),
                         &spec,
                         &mut out,
-                        &CancelToken::new(),
+                        &CancelFlag::new(),
                         None,
                         window,
                     )
@@ -1466,17 +1468,9 @@ mod tests {
         let want = "head\nalpha\n> beta <\ngamma\ntail\n";
         for window in [1, 5, 1000] {
             let mut out = Vec::new();
-            affix_stream(
-                &b,
-                5..22,
-                &spec,
-                &mut out,
-                &CancelToken::new(),
-                None,
-                window,
-            )
-            .unwrap()
-            .unwrap();
+            affix_stream(&b, 5..22, &spec, &mut out, &CancelFlag::new(), None, window)
+                .unwrap()
+                .unwrap();
             assert_eq!(String::from_utf8(out).unwrap(), want, "at {window}");
         }
     }
@@ -1496,7 +1490,7 @@ mod tests {
                     op,
                     4,
                     &mut out,
-                    &CancelToken::new(),
+                    &CancelFlag::new(),
                     None,
                     window,
                 )
@@ -1512,7 +1506,7 @@ mod tests {
             Op::JsonMinify,
             4,
             &mut Vec::new(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None
         )
         .is_err());

@@ -8,11 +8,13 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::csv::{self, Dialect};
-use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
 use crate::timestamp;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Lines are scanned in steps of this size when their ends lie outside the search window.
 const SCAN: u64 = 1 << 20;
@@ -105,7 +107,7 @@ pub fn line_end_at(buf: &TextBuf, off: u64) -> Option<u64> {
 fn each_line(
     buf: &TextBuf,
     range: Range<u64>,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     f: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Option<bool> {
     let unit = buf.codec.unit() as u64;
@@ -270,8 +272,8 @@ pub fn filter_lines(
     buf: &TextBuf,
     m: &Matcher,
     spec: FilterSpec,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> SearchEnd {
     filter_lines_with(buf, m, spec, &[], cancel, progress, on_line)
@@ -283,8 +285,8 @@ pub fn filter_lines_with(
     m: &Matcher,
     spec: FilterSpec,
     terms: &[Term],
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> SearchEnd {
     filter_lines_with_report(buf, m, spec, terms, cancel, progress, on_line).end
@@ -296,8 +298,8 @@ pub fn filter_lines_with_report(
     m: &Matcher,
     spec: FilterSpec,
     terms: &[Term],
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> FilterRun {
     let mut spec = spec;
@@ -398,8 +400,8 @@ pub fn filter_given(
     starts: &[u64],
     spec: FilterSpec,
     terms: &[Term],
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> SearchEnd {
     filter_given_report(buf, starts, spec, terms, cancel, progress, on_line).end
@@ -411,8 +413,8 @@ pub fn filter_given_report(
     starts: &[u64],
     spec: FilterSpec,
     terms: &[Term],
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> FilterRun {
     let mut spec = spec;
@@ -674,8 +676,8 @@ fn hit_lines(
     buf: &TextBuf,
     m: &Matcher,
     spec: FilterSpec,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     counts: &mut Tally,
     mut on_line: impl FnMut(u64, u64) -> bool,
 ) -> SearchEnd {
@@ -782,8 +784,8 @@ fn hit_records(
     spec: FilterSpec,
     d: Dialect,
     col: usize,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     counts: &mut Tally,
     mut on_line: impl FnMut(u64, u64) -> bool,
 ) -> SearchEnd {
@@ -884,8 +886,8 @@ pub fn write_lines_to<W: Write>(
     spec: FilterSpec,
     terms: &[Term],
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<Written>> {
     Ok(write_lines_to_report(buf, m, spec, terms, out, cancel, progress)?.map(|(w, _)| w))
 }
@@ -897,8 +899,8 @@ pub fn write_lines_to_report<W: Write>(
     spec: FilterSpec,
     terms: &[Term],
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<(Written, FilterRun)>> {
     write_kept(buf, spec, out, |on_line| {
         filter_lines_with_report(buf, m, spec, terms, cancel, progress, on_line)
@@ -911,8 +913,8 @@ pub fn write_pred_lines_to<W: Write>(
     spec: FilterSpec,
     keep: &dyn Fn(&[u8]) -> bool,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<Written>> {
     Ok(write_kept(buf, spec, out, |on_line| FilterRun {
         end: filter_predicate(buf, spec, keep, cancel, progress, on_line),
@@ -980,8 +982,8 @@ pub fn filter_predicate(
     buf: &TextBuf,
     spec: FilterSpec,
     keep: &dyn Fn(&[u8]) -> bool,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     mut on_line: impl FnMut(u64, u64, LineKind) -> bool,
 ) -> SearchEnd {
     let mut spec = spec;
@@ -1075,8 +1077,8 @@ pub fn write_range_to<W: Write>(
     buf: &TextBuf,
     range: Range<u64>,
     out: &mut W,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<u64>> {
     let mut pos = range.start;
     let mut err = None;
@@ -1135,7 +1137,7 @@ mod tests {
         };
         let m = Matcher::new(&q, buf.codec).unwrap();
         let mut v = Vec::new();
-        let end = filter_lines(buf, &m, spec, &CancelToken::new(), None, |s, e, _| {
+        let end = filter_lines(buf, &m, spec, &CancelFlag::new(), None, |s, e, _| {
             v.push(buf.codec.decode_lossy(&buf.read(s..e).unwrap()));
             true
         });
@@ -1259,7 +1261,7 @@ mod tests {
             FilterSpec::default(),
             &[],
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -1287,7 +1289,7 @@ mod tests {
             &t,
             &m,
             FilterSpec::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, e, _| {
                 got.push((s, e));
@@ -1308,7 +1310,7 @@ mod tests {
         let m = Matcher::new(&q, buf.codec).unwrap();
         let mut v = Vec::new();
         let mut prev = 0;
-        let end = filter_lines(buf, &m, spec, &CancelToken::new(), None, |s, e, k| {
+        let end = filter_lines(buf, &m, spec, &CancelFlag::new(), None, |s, e, k| {
             assert!(s >= prev, "lines out of order or repeated");
             prev = e;
             let t = buf.codec.decode_lossy(&buf.read(s..e).unwrap());
@@ -1371,7 +1373,7 @@ mod tests {
         };
         let m = Matcher::new(&q, t.codec).unwrap();
         let mut out = Vec::new();
-        write_lines_to(&t, &m, ctx(0, 0), &[], &mut out, &CancelToken::new(), None).unwrap();
+        write_lines_to(&t, &m, ctx(0, 0), &[], &mut out, &CancelFlag::new(), None).unwrap();
         assert_eq!(out, b"a\r\nd");
         out.clear();
         let w = write_lines_to(
@@ -1383,7 +1385,7 @@ mod tests {
             },
             &[],
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap()
@@ -1391,7 +1393,7 @@ mod tests {
         assert_eq!(out, b"a\r\n--\r\nd");
         assert_eq!(w.lines, 2);
         out.clear();
-        write_lines_to(&t, &m, ctx(1, 0), &[], &mut out, &CancelToken::new(), None).unwrap();
+        write_lines_to(&t, &m, ctx(1, 0), &[], &mut out, &CancelFlag::new(), None).unwrap();
         assert_eq!(out, b"a\r\n--\r\nc\r\nd");
     }
 
@@ -1470,7 +1472,7 @@ mod tests {
             },
             &[],
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -1516,7 +1518,7 @@ mod tests {
             &m,
             FilterSpec::default(),
             &terms,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, e, _| {
                 got.push(t.codec.decode_lossy(&t.read(s..e).unwrap()));
@@ -1532,7 +1534,7 @@ mod tests {
             &t,
             &m,
             FilterSpec::default(),
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, _, _| {
                 first.push(s);
@@ -1546,7 +1548,7 @@ mod tests {
             &first,
             FilterSpec::default(),
             &terms,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, e, k| {
                 within.push((t.codec.decode_lossy(&t.read(s..e).unwrap()), k));
@@ -1568,7 +1570,7 @@ mod tests {
                 ..Default::default()
             },
             &terms,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, _, k| {
                 ctx.push((s, k));
@@ -1586,7 +1588,7 @@ mod tests {
                 ..Default::default()
             },
             &terms[..1],
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, _, _| {
                 inv.push(s);
@@ -1605,7 +1607,7 @@ mod tests {
             &t,
             FilterSpec::default(),
             &keep,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |s, e, _| {
                 got.push(t.codec.decode_lossy(&t.read(s..e).unwrap()));
@@ -1623,7 +1625,7 @@ mod tests {
             },
             &keep,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -1637,7 +1639,7 @@ mod tests {
             },
             &keep,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
         )
         .unwrap();
@@ -1733,7 +1735,7 @@ mod tests {
         };
         let mut kept = 0;
         let run =
-            filter_lines_with_report(&t, &m, spec, &[], &CancelToken::new(), None, |_, _, _| {
+            filter_lines_with_report(&t, &m, spec, &[], &CancelFlag::new(), None, |_, _, _| {
                 kept += 1;
                 true
             });
@@ -1787,7 +1789,7 @@ mod tests {
             &main,
             FilterSpec::default(),
             &terms,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |_, _, _| {
                 kept += 1;
@@ -1825,7 +1827,7 @@ mod tests {
             &m,
             FilterSpec::default(),
             &[],
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             |_, _, _| true,
         );

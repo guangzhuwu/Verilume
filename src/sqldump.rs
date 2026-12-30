@@ -1008,6 +1008,7 @@ fn write_parts<W: Write + ?Sized>(
         if *last != b'\n' && first.first() != Some(&b'\n') {
             out.write_all(b"\n")?;
         }
+        let progress = progress.map(|p| p as &dyn verilume_repair::progress::Progress);
         match crate::filter::write_range_to(buf, p.range.clone(), &mut &mut *out, cancel, progress)?
         {
             Some(n) => total += n,

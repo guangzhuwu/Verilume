@@ -8,10 +8,12 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 
 use crate::encoding::Codec;
-use crate::jobs::{CancelToken, Progress};
 use crate::lines::LineReader;
 use crate::spill::{read_record, Spill, SpillWriter};
 use crate::text::TextBuf;
+#[cfg(test)]
+use verilume_repair::progress::CancelFlag;
+use verilume_repair::progress::{Cancel, Progress};
 
 /// Bytes of lines sorted in memory at a time.
 pub const RUN_BYTES: usize = 64 << 20;
@@ -285,7 +287,7 @@ fn external_sort(
     mut records: impl FnMut() -> io::Result<Option<Vec<u8>>>,
     cmp: &dyn Fn(&[u8], &[u8]) -> Ordering,
     run_bytes: usize,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<Option<()>> {
     let mut spill: Option<Spill> = None;
@@ -373,7 +375,7 @@ fn merge(
     spill: &Spill,
     runs: &[String],
     cmp: &dyn Fn(&[u8], &[u8]) -> Ordering,
-    cancel: &CancelToken,
+    cancel: &dyn Cancel,
     emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<Option<()>> {
     let mut readers: Vec<BufReader<File>> = runs
@@ -411,8 +413,8 @@ pub fn sort_to(
     spec: SortSpec,
     eol: &[u8],
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
 ) -> io::Result<Option<u64>> {
     sort_runs(buf, spec, eol, out, cancel, progress, RUN_BYTES)
 }
@@ -423,8 +425,8 @@ fn sort_runs(
     spec: SortSpec,
     eol: &[u8],
     out: &mut dyn Write,
-    cancel: &CancelToken,
-    progress: Option<&Progress>,
+    cancel: &dyn Cancel,
+    progress: Option<&dyn Progress>,
     run_bytes: usize,
 ) -> io::Result<Option<u64>> {
     let codec = buf.codec;
@@ -585,7 +587,7 @@ mod tests {
             spec,
             b"\n",
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             run_bytes,
         )
@@ -720,7 +722,7 @@ mod tests {
             SortSpec::default(),
             &eol,
             &mut out,
-            &CancelToken::new(),
+            &CancelFlag::new(),
             None,
             1,
         )
@@ -734,7 +736,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(back, "a\r\nb\r\nä\r\n");
-        let c = CancelToken::new();
+        let c = CancelFlag::new();
         c.cancel();
         let (_g, b) = buf(text.as_bytes());
         assert_eq!(
