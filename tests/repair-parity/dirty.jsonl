@@ -1,0 +1,6 @@
+{"a":1,}
+[1, 2,]
+{"a": True, "b": False, "c": None}
+{"s": "raw\ttab \\x41 and \\'q\\'"}
+{"ok": "already fine"}
+{"bad": }
