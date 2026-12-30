@@ -90,7 +90,7 @@ pub enum Did {
     /// words the command line prints for the same refusal, because both ask the engine.
     Refused(String),
     /// The file's own counts, from the write that landed.
-    Wrote(repair::Outcome),
+    Wrote(Box<repair::Outcome>),
 }
 
 /// One file a campaign run was asked about.
@@ -409,23 +409,34 @@ impl VerilumeApp {
                     let watch = repair::Watch {
                         progress: Some(progress),
                         cancel: Some(cancel),
+                        ..Default::default()
                     };
-                    repair::in_place(
-                        &at,
-                        &undo.fixes,
-                        &undo.key,
-                        repair::Rule::default(),
-                        // An undo is where the loop ends and a replay reads the very file its own
-                        // round would go into, so logging either would grow the ledger it reads.
-                        None,
-                        false,
-                        &watch,
+                    match verilume::attribution::with_attribution(
+                        verilume::attribution::Origin::Window,
+                        Some("window reconcile"),
                         || {
-                            was.as_ref()
-                                .and_then(|w| w.stale(&at))
-                                .map(|s| stale_words(s, &name))
+                            repair::in_place(
+                                &at,
+                                &undo.fixes,
+                                &undo.key,
+                                repair::Rule::default(),
+                                // An undo is where the loop ends and a replay reads the very file
+                                // its own round would go into, so logging either would grow the
+                                // ledger it reads.
+                                None,
+                                false,
+                                &watch,
+                                || {
+                                    was.as_ref()
+                                        .and_then(|w| w.stale(&at))
+                                        .map(|s| stale_words(s, &name))
+                                },
+                            )
                         },
-                    )
+                    ) {
+                        Ok(got) => got,
+                        Err(e) => Err(e),
+                    }
                 });
                 match got {
                     Ok(outcome) => {
@@ -440,7 +451,7 @@ impl VerilumeApp {
                         steps.push(Step {
                             named,
                             at: Some(at),
-                            did: Did::Wrote(outcome),
+                            did: Did::Wrote(Box::new(outcome)),
                         });
                     }
                     // Cancel is not a refusal: the file it was writing is left as it was, and the run
@@ -1328,7 +1339,7 @@ mod tests {
     use super::*;
 
     fn wrote(applied: usize, already: u64, untouched: u64) -> Did {
-        Did::Wrote(repair::Outcome {
+        Did::Wrote(Box::new(repair::Outcome {
             records: applied as u64 + untouched,
             applied: (0..applied)
                 .map(|n| repair::Applied {
@@ -1340,7 +1351,7 @@ mod tests {
             already,
             untouched,
             ..Default::default()
-        })
+        }))
     }
 
     fn step(did: Did) -> Step {
@@ -1436,7 +1447,7 @@ mod tests {
             .collect();
         let ambiguous: Vec<String> = (1..=10).map(|n| format!("{{\"a\":{n}}}")).collect();
         let got = written_report(
-            &step(Did::Wrote(repair::Outcome {
+            &step(Did::Wrote(Box::new(repair::Outcome {
                 applied: vec![repair::Applied {
                     line: 1,
                     key_json: "{\"id\":1}".into(),
@@ -1445,7 +1456,7 @@ mod tests {
                 novel,
                 ambiguous,
                 ..Default::default()
-            })),
+            }))),
             Direction::Back,
         );
         let mut ks = kinds(&got);
@@ -1499,10 +1510,10 @@ mod tests {
             })
             .collect();
         let got = written_report(
-            &step(Did::Wrote(repair::Outcome {
+            &step(Did::Wrote(Box::new(repair::Outcome {
                 missing,
                 ..Default::default()
-            })),
+            }))),
             Direction::Forward,
         );
         assert_eq!(
@@ -1583,7 +1594,7 @@ mod tests {
         let mut app = crate::app::test_app();
         app.recon.written = Some(Written {
             direction: Direction::Back,
-            result: Ok(vec![step(Did::Wrote(repair::Outcome {
+            result: Ok(vec![step(Did::Wrote(Box::new(repair::Outcome {
                 applied: vec![repair::Applied {
                     line: 1,
                     key_json: "{\"id\":1}".into(),
@@ -1597,7 +1608,7 @@ mod tests {
                     near: Some("explanation".into()),
                 }],
                 ..Default::default()
-            }))]),
+            })))]),
             counts: repair::CampaignCounts::default(),
             partial: false,
         });

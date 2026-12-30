@@ -218,6 +218,13 @@ impl Witness {
         self.id
     }
 
+    /// A short digest of this witness, for naming what a file looked like when it was last seen.
+    /// Fixed cost, like the witness itself, rather than a hash of the whole file.
+    pub fn digest(&self) -> String {
+        let bytes: [u8; 32] = Sha256::digest(self.to_bytes()).into();
+        crate::readback::hex_sha256(&bytes)
+    }
+
     /// The witness as a fixed number of bytes, for a cache that has to answer, when it is read
     /// back on the next run, whether the file it describes is still the one that was read.
     ///

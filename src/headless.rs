@@ -30,25 +30,25 @@ verilume-cli: Verilume's tools for scripts (verilume --COMMAND works too)
 COMMAND --help (or -h) prints only that command's part of this help;
 --version (or -V) prints the version.
 
-  filter [-v] [-i] [-w] [-E] [CONTEXT] PATTERN FILE [-o OUT]
+  filter [-v] [-i] [-w] [-E] [CONTEXT] PATTERN FILE [-o OUT] [--actor NAME]
         Lines with a match (-v: without one; -i: ignore case; -w: whole words;
         -E: regular expression). To OUT in the file's encoding, or to the
         console. Exit code 1 when no line matched.
         More patterns: -e PAT (each must match; with --any, one of them does),
         --not PAT (must not match); all can be repeated.
-  levels ERROR,WARN,INFO,DEBUG [CONTEXT] FILE [-o OUT]
+  levels ERROR,WARN,INFO,DEBUG [CONTEXT] FILE [-o OUT] [--actor NAME]
         Lines of these log levels.
   CONTEXT of filter and levels: -A N / -B N / -C N lines after / before /
     around each line, --entries the whole log entry (a stack trace under the
     line), -n line numbers (\"12:\" a match, \"13-\" context); \"--\" between
     groups; --from TIME / --to TIME only the lines between those times
     (\"14:30\", \"2024-05-01 14:30:00\"; --to includes its second).
-  extract [-i] [-w] [-E] [-g N] [--count] PATTERN FILE [-o OUT]
+  extract [-i] [-w] [-E] [-g N] [--count] PATTERN FILE [-o OUT] [--actor NAME]
         Only the matched texts (or capture group N), one per line; with
         --count, each different one with how often it matched, most first.
   count [-v] [-i] [-w] [-E] PATTERN FILE
         The number of lines with a match.
-  split (--size 100MB | --lines 1000000 | --time 1h) FILE [--out-dir DIR]
+  split (--size 100MB | --lines 1000000 | --time 1h) FILE [--out-dir DIR] [--actor NAME]
           [--gz|--zst|--xz|--bz2] [--csv] [--repeat-header]
         Parts name.part001.ext, … cut at line breaks (compressed: .ext.gz,
         …); prints their paths. Sizes are binary: 100MB (or 100M, 100MiB) is
@@ -63,7 +63,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         non-UTF-8 bytes, and the first and last times;
         with --fields, the key paths of JSON records (JSON Lines or an array's
         items) with their types, counts, nulls, numbers and examples, as CSV.
-  merge FILE FILE... [-o OUT]
+  merge FILE FILE... [-o OUT] [--actor NAME]
         Log lines of all files in time order, each labelled with its file.
   gaps FILE [--min 30s] [--top N] [--bursts]
         Places where the next timestamp is at least that much later (or
@@ -77,7 +77,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         it covers, how many stamped lines it holds, and the time between its
         first and last. --min does not change a burst, and --top takes the
         first N in the file's order.
-  compare-logs A [B] [--a-from T] [--a-to T] [--b-from T] [--b-to T]
+  compare-logs A [B] [--a-from T] [--a-to T] [--b-from T] [--b-to T] [--actor NAME]
           [--top N] [-o OUT]
         Before and after (a deploy): log A against log B, or two time ranges
         of one log (A alone, --a-to 14:30 --b-from 14:30: a range takes its
@@ -87,7 +87,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         4xx and 5xx rates and p50, p95 and p99 request times. N/A where a
         side has no data.
   case CASE [show | check [--relocate] | report [-o OUT | --report OUT] |
-          add FILE:LINE [--lines N] [--note TEXT] [--title TEXT]]
+          add FILE:LINE [--lines N] [--note TEXT] [--title TEXT]] [--actor NAME]
         An investigation case (.verilume-case; older .bigtext-case files still open; File -> Investigation case in
         the app): show (the default) lists its sources and evidence; check
         reads each source again (a file, a web or S3 address, SSH) and says
@@ -107,7 +107,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         that trace's waterfall: each span's start after the trace, its
         duration and its name under its parent. Exit code 1 when there are
         no spans or no such trace.
-  parquet FILE [--rows] [--jsonl] [--columns A,B] [--head N] [-o OUT]
+  parquet FILE [--rows] [--jsonl] [--columns A,B] [--head N] [-o OUT] [--actor NAME]
         A Parquet or Arrow IPC file (Feather v2, an .arrows stream): its
         columns with their types and statistics (nulls, min, max), how they
         are stored, its row groups (record batches) and metadata (--json:
@@ -115,17 +115,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         with --jsonl as JSON Lines (nesting kept), only the --columns asked
         for, in their order, and at most --head N rows. Exit code 2 when the
         file is damaged or Verilume was built without the parquet feature.
-  patterns FILE [--top N] [--rare] [-o OUT]
+  patterns FILE [--top N] [--rare] [-o OUT] [--actor NAME]
         The log's message templates (numbers, ids, IPs and paths replaced by
         <n>, <hex>, <ip>, <path>) with how many lines each has, as CSV, most
         lines first (--rare: fewest first).
-  join LEFT RIGHT (--on COL | --left-on COL --right-on COL) [--inner] [-o OUT]
+  join LEFT RIGHT (--on COL | --left-on COL --right-on COL) [--inner] [-o OUT] [--actor NAME]
         Each row of the LEFT table with the other columns of the RIGHT table's
         rows with the same key (COL: a header name or a 1-based number), as
         CSV; rows without a match get empty fields, or are left out (--inner).
-  jsonl FILE [-q QUERY] [-v] [--fields a,b.c] [--to jsonl|csv] [--count]
+  jsonl FILE [-q QUERY] [-v] [--fields a,b.c] [--to jsonl|csv] [--count] [--actor NAME]
           [-o OUT]
-  query FILE -q QUERY ... (the same)
+  query FILE -q QUERY ... (the same) [--actor NAME]
         Lines that meet a field query: JSON Lines, logfmt (key=value), or a web
         server or syslog log by its columns (.status >= 500 and .method = POST).
         ==, !=, <, >, <=, >=, in (a, b), contains, ~ regex, exists, missing,
@@ -136,14 +136,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Two JSON files compared by structure, whatever the key order and the
         formatting: path: old -> new, path: added, path: removed. Exit code 0
         when they are the same, 1 when they differ.
-  diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
+  diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT] [--actor NAME]
         A unified diff (diff -u) with N lines of context (3), of files of any
         size; -w ignores white space, -i case, -t the timestamp at the start
         of each line, --mask what RE matches (ids, durations); --words marks
         the words that moved inside a changed line instead of the whole of
         it; -q only says whether they differ. Exit code 0 when they are the
         same, 1 when they differ.
-  diff-bytes A B [-l] [--max N] [-o OUT]
+  diff-bytes A B [-l] [--max N] [-o OUT] [--actor NAME]
         Two files compared byte by byte at the same offsets, like cmp, of any
         size (archives and compressed files as they are): how many places and
         bytes differ, the first offset and the sizes. Bytes that differ fewer
@@ -152,7 +152,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         bytes of A and of B as hex (empty where that file has ended), the
         first N with --max. Exit code 0 when they are the same, 1 when they
         differ.
-  diff-dir A B [--by content|size] [--hidden] [--names '*.c;*.h']
+  diff-dir A B [--by content|size] [--hidden] [--names '*.c;*.h'] [--actor NAME]
           [--ignore-case] [-q] [--csv] [-o OUT]
         Two folders compared name by name, of any size: a row for each name one
         side holds alone (a folder one side has is one row for its whole
@@ -168,18 +168,18 @@ COMMAND --help (or -h) prints only that command's part of this help;
         code, and --csv is one row per name, where a folder leaves its size cell
         blank because the subtree columns are what count it. Exit code 0 when the
         folders agree, 1 when they do not.
-  only-in A B [-w] [-i] [-t] [--mask RE] [--count] [-o OUT]
+  only-in A B [-w] [-i] [-t] [--mask RE] [--count] [-o OUT] [--actor NAME]
         The lines of A that occur nowhere in B, whatever their order, in A's
         order (files of any size); -w, -i, -t and --mask as for diff; --count
         prints how many. Exit code 0 when there are none, 1 when there are.
-  diff-table A B (--on COL | --left-on COL --right-on COL) [--all] [-o OUT]
+  diff-table A B (--on COL | --left-on COL --right-on COL) [--all] [-o OUT] [--actor NAME]
         Two tables compared by a key column (COL: a header name or a 1-based
         number; --right-on when B's differs) whatever their row order, as CSV:
         status (changed, removed, added; same with --all), the key, the
         changed columns, and A's columns with \"old → new\" where a value
         changed. Columns pair up by header name. Exit code 0 when they are the
         same, 1 when they differ.
-  keydiff BEFORE AFTER [--key F[,F...]] [--all-findings] [--patch OUT] [-o OUT]
+  keydiff BEFORE AFTER [--key F[,F...]] [--all-findings] [--patch OUT] [-o OUT] [--actor NAME]
   keydiff --against BEFORE FILE... [-r DIR [--names PAT] [--except PAT]]
           [--key F[,F...]] [--all-findings] [--patch-dir DIR [--force]]
         Two JSON Lines files compared by the field their records are keyed on
@@ -214,7 +214,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 0 when the records agree, 1 when one differs, 2 for an error.
   csv FILE cut COLS | drop COLS | sort --by COL [--desc] | where COND... |
            stats COL | group COL [--sum COL] | replace COL PATTERN REPLACEMENT
-           [-i] [-w] [-E] [-o OUT] [--delimiter X] [--no-header]
+           [-i] [-w] [-E] [-o OUT] [--delimiter X] [--no-header] [--actor NAME]
         The table view's column tools, streamed: keep or delete columns, sort
         rows (files up to 1 GB), keep the rows where every condition holds
         (col=v, col!=v, col~v contains, col>n, col<n; or col eq|ne|has|gt|lt v,
@@ -228,6 +228,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         values than the count holds is said on stderr, since its rows per value
         are then a part of the file.
   replace [-i] [-w] [-E] [-k] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
+          [--actor NAME]
   replace [-i] [-w] [-E] [-k] PATTERN REPLACEMENT -r DIR --in-place
           [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]
   replace [-i] [-w] [-E] [-k] --pairs LIST FILE [-o OUT | --in-place [--bak] [--force]]
@@ -256,7 +257,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         refused, and a list with no pair in it is
         a mistake rather than a run that changes nothing.
         Exit code 1 when nothing matched.
-  rename [FILES...] [-r DIR] [--names '*.jpg;*.png'] [--except 'vendor; *.bak']
+  rename [FILES...] [-r DIR] [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--actor NAME]
           [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S]
           [--case lower|upper|title|keep] [--number START[,STEP[,WIDTH]]]
           [--whole] [-q] [--csv] [-o OUT] | --apply
@@ -276,7 +277,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         quietly skipped two of them would read as one that finished. --csv is one
         row per name as path,new,why, and -q writes nothing. Exit code 0 when a
         name changes, 1 when none does.
-  dupes DIR [--min SIZE] [--hidden] [--names '*.jpg;*.png'] [--top N]
+  dupes DIR [--min SIZE] [--hidden] [--names '*.jpg;*.png'] [--top N] [--actor NAME]
           [--csv] [-o OUT]
         Which files of a folder hold the same bytes, the biggest waste first: the
         walk takes their sizes, reads the front page of the ones whose size
@@ -290,7 +291,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         stopped at a limit, found folders deeper than it goes, or could not read
         a name says so on stderr, since what it answered is then a part of the
         folder. Exit code 1 when nothing is a copy of anything.
-  workspace index DIR --out INDEX [--names '*.jsonl;*.md']
+  workspace index DIR --out INDEX [--names '*.jsonl;*.md'] [--actor NAME]
           [--except 'vendor;node_modules'] [--hidden] [--max N] [--follow-links]
         Writes a persistent JSON Lines workspace manifest for DIR: each file's
         relative path, size and modification time. Hidden folders are left out
@@ -301,7 +302,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --follow-links; file links are listed only when they resolve inside DIR.
         --follow-links follows directory links inside DIR, skipping loops and
         refusing a link that leads outside DIR.
-  workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST]
+  workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST] [--actor NAME]
           [--hidden] [--max N] [--limit N] [--follow-links] [--json]
         Updates an index in place from the folder it names and prints the paths that
         moved: added (the folder has it, the index does not), removed (the index named
@@ -335,7 +336,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 0 when something matched, 1 when nothing did, 2 for an error.
   workspace stats INDEX [--json]
         Files, bytes and the extension breakdown of a workspace manifest.
-  workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
+  workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat] [--actor NAME]
           [--limit N] [--max N] [--jobs N] [--quiet] [--json] [--report OUT]
         Opens every file the manifest names and says what is wrong in it, one row per file:
         findings (a CSV record with the wrong field count, an unclosed quote, a JSON line that
@@ -388,17 +389,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
     file's count and a total), and --out-dir DIR for one name.filtered.ext per
     input.
 
-  head [-n N] FILE [-o OUT]
-  tail [-n N] FILE [-o OUT]
+  head [-n N] FILE [-o OUT] [--actor NAME]
+  tail [-n N] FILE [-o OUT] [--actor NAME]
         The first or last N lines (10), read from that end only.
-  slice FILE (--lines A-B | --bytes A-B | --from TIME [--to TIME])
+  slice FILE (--lines A-B | --bytes A-B | --from TIME [--to TIME]) [--actor NAME]
           [--with-header] [-o OUT]
         Lines A to B (1-based, inclusive), the lines around bytes A to B, or
         the lines from one time to another (inclusive to the second; a --to
         without a date is on --from's day), found by binary search in a time-
         ordered log; --with-header puts line 1 first. Exit code 1 when nothing
         is in the range.
-  sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE [-o OUT]
+  sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE [-o OUT] [--actor NAME]
         The lines sorted (-r reversed, -n by the number at their start, -i
         ignoring case, -u each once, --natural with digit runs read as
         numbers, so v1.2.10 follows v1.2.9, --length by the count of
@@ -409,16 +410,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         when it is not given, which stand for a run of spaces or tabs); equal
         fields fall back to the whole line and a line without that field
         comes last.
-  uniq [-c] FILE [-o OUT]
+  uniq [-c] FILE [-o OUT] [--actor NAME]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
-  words FILE [-o OUT]
+  words FILE [-o OUT] [--actor NAME]
         Each word with the number of times it occurs, count<TAB>word, most
         frequent first, of a file of any size: the words are written one to a
         line and counted by the sorting engine's own count mode. Words are
         lowercased, and each stands as it is written: don't, state-of-the-art
         and 10,000 are one word apiece. Equal counts fall to the word that
         comes first in the alphabet, the way every tie does here.
-  transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim|ansi|tabs|untabs FILE [-o OUT]
+  transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim|ansi|tabs|untabs
+          FILE [-o OUT] [--actor NAME]
         The file in UPPERCASE or lowercase, with each word capitalised, every
         letter's case flipped, its line numbers filled as a series rising
         from the first, blank lines dropped, all lines merged into one with a
@@ -431,14 +433,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         is checked with a look. The bytes are streamed and no file size
         caps it; all prints the four digests, the order the dialog lists
         them in. Exit code 0 when every file was read.
-  format FILE [--style pretty|minify] [-o OUT]
+  format FILE [--style pretty|minify] [-o OUT] [--actor NAME]
         JSON (or JSON Lines, a value per line) indented by two spaces (pretty,
         the default) or with all insignificant white space removed (minify);
         key order, numbers and escapes stay as written.
-  derive FILE --name NAME --expr EXPR [-o OUT]
+  derive FILE --name NAME --expr EXPR [-o OUT] [--actor NAME]
         The table with a new last column computed per row, like {price} * {qty},
         substr({ts}, 0, 10) or if({status} = \"ok\", 1, 0).
-  pivot FILE --rows COL --cols COL [--value COL --agg sum|mean|min|max]
+  pivot FILE --rows COL --cols COL [--value COL --agg sum|mean|min|max] [--actor NAME]
           [--by hour|day|month] [-o OUT]
         A pivot table as CSV: a row per value of --rows (or per hour, day or
         month of a time column), a column per value of --cols, row counts or
@@ -461,7 +463,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         stderr say how many files were clean, had problems, were skipped or
         failed, with the total problems listed. Exit code 2 means a file
         failed.
-  jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
+  jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json] [--actor NAME]
           [--unwrap] [--quarantine BAD | --quarantine-dir DIR] [--ledger FILE]
   jsonl-fix -r DIR [--names PAT] [--except PAT]
           [--in-place [--bak] [--force] | --dry-run] [--json] [--unwrap]
@@ -678,7 +680,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         journal, and \"jsonl-fix --revert fix.jsonl\" or
         \"csv-fix --revert fix.jsonl\" puts both files back in reverse
         order (\"--revert fix.jsonl --dry-run\" previews the restoration).
-  csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
+  csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json] [--actor NAME]
           [--quarantine BAD | --quarantine-dir DIR] [--ledger FILE]
   csv-fix -r DIR [--names PAT] [--except PAT]
           [--in-place [--bak] [--force] | --dry-run] [--json] [--quarantine-dir DIR]
@@ -719,7 +721,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         \"csv-fix data/dirty.csv --in-place --ledger fix.jsonl\" adds to
         the same journal jsonl-fix writes, and \"csv-fix --revert fix.jsonl\"
         restores both formats.
-  eval-check EVAL... [-r DIR [--names PAT] [--except PAT]]
+  eval-check EVAL... [-r DIR [--names PAT] [--except PAT]] [--actor NAME]
           [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
         Checks an evaluation set in JSON Lines for records that repeat or nearly
@@ -743,7 +745,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         counts on stderr give files and matches. --keep, --keep-train and -o
         write one file, so a batch refuses them. Exit code 1 when any pair is
         found, and 2 when no record held text or a file failed.
-  schema FILE... [-r DIR [--names PAT] [--except PAT]] [--top N] [-o OUT]
+  schema FILE... [-r DIR [--names PAT] [--except PAT]] [--top N] [-o OUT] [--actor NAME]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
         that hold more than one kind of value, and the fields of one record
@@ -757,7 +759,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         stderr give files and findings; exit code 2 means a file failed.
         `stats --fields` writes the same census as CSV, every field and its
         counts, without judging it.
-  shapediff BEFORE AFTER [--top N] [-o OUT]
+  shapediff BEFORE AFTER [--top N] [-o OUT] [--actor NAME]
   shapediff --against REF FILE... [-r DIR [--names PAT] [--except PAT]] [--top N]
         How the shape of one JSON Lines file differs from another, which is
         what a repaired file is checked against after a round: the fields the
@@ -773,14 +775,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         writes one comparison, so a batch refuses it. Exit code 0 when the
         shapes agree, 1 when they do not, and 2 for a file with no JSON
         records, fewer than two files given, or a file that failed.
-  report FILE [--urls | --minutes | --slow] [--top N] [-o OUT]
+  report FILE [--urls | --minutes | --slow] [--top N] [-o OUT] [--actor NAME]
         Reports of a web server log (nginx / Apache, AWS ALB or Classic ELB,
         IIS): requests by status, the top URLs, the minutes with the most 5xx
         errors and the slowest requests, as text (the first 10 of each, or
         N); or one of them in full as CSV: --urls (requests, 4xx, 5xx, bytes
         and times per URL), --minutes (requests, 4xx and 5xx per minute),
         --slow (the 1,000 slowest requests with their line numbers).
-  redact FILE [-o OUT] [--ips] [--pattern RE]... [--no-tokens] [--no-urls]
+  redact FILE [-o OUT] [--ips] [--pattern RE]... [--no-tokens] [--no-urls] [--actor NAME]
           [--no-keys] [--no-emails]
         The file with secrets and personal data hidden, to share it: tokens
         (also GitHub, AWS, Slack, Stripe and Google keys on their own),
@@ -791,7 +793,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         like <email-3f9a2c>, the same for the same value in one run. What was
         hidden is counted on stderr. The rules find common secrets, not every
         one: look at the result before you share it.
-  sqldump FILE [tables | extract TABLE[,TABLE...] | rows TABLE | split]
+  sqldump FILE [tables | extract TABLE[,TABLE...] | rows TABLE | split] [--actor NAME]
           [-o OUT] [--out-dir DIR] [--no-settings] [--format csv|jsonl]
           [--limit N]
         A SQL dump (mysqldump, pg_dump's plain format, SQLite's .dump), read in
@@ -807,7 +809,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         by its CREATE TABLE) as CSV with a header, NULL empty, or with
         --format jsonl as JSON Lines, NULL null; --limit N only the first N.
         Nothing is executed. Exit code 1 when the table has no rows.
-  sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl]
+  sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--actor NAME]
           [--limit N]
         A SQLite database file, read as SQLite stores it and without running any
         SQL: info tells its page size, its encoding and what its schema holds;
@@ -821,11 +823,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and not yet in the file; frames of a transaction that never finished
         are left out, and info says how many of them there were. Exit code 1
         when a table has none.
-  values FIELD FILE [-o OUT]
+  values FIELD FILE [-o OUT] [--actor NAME]
         The values of a JSON Lines or logfmt (key=value) field with how many
         lines have each and their first and last time, as CSV, most frequent
         first. Nested JSON keys: user.id.
-  convert FILE --to json|jsonl|md|xlsx|csv [--kind KIND] [--path $.a] [-o OUT]
+  convert FILE --to json|jsonl|md|xlsx|csv [--kind KIND] [--path $.a] [-o OUT] [--actor NAME]
         A CSV / TSV table as JSON, JSON Lines, Markdown or Excel (.xlsx needs
         -o); JSON Lines as CSV or one JSON array; a JSON array (or the one at
         --path, or the first under the top object) as JSON Lines; logfmt
@@ -836,7 +838,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         The header and lines before the table (sep=;, comments) are detected;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
-  print [--paper A4|A3|A5|LETTER|LEGAL|TABLOID] [--landscape] [--margins MM]
+  print [--paper A4|A3|A5|LETTER|LEGAL|TABLOID] [--landscape] [--margins MM] [--actor NAME]
         [--font-size PT] [--font PATH] [--cols N] [--rows N] [--numbers]
         [--tab N] [--header TEXT] [--footer TEXT] [--pages A[-B]] [--no-wrap]
         [--html | --pdf] [-o OUT] FILE
@@ -858,7 +860,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--strict] [--quiet] [--all-findings] [--protect F[,F...]]
           [--write-only F[,F...]] [--ledger FILE]
           [--revert LEDGER [--revert LEDGER...]]
-          [--replay LEDGER [--replay LEDGER...]] [--all-files] [--report OUT]
+          [--replay LEDGER [--replay LEDGER...]] [--all-files] [--report OUT] [--actor NAME]
         Corrects records in a JSON Lines file by key (id, or a comma list
         for a composite key): PATCH holds the records as they should be, and
         each line of the target replaces only the fields its patch names,
@@ -1012,7 +1014,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         them holds, or, under --all-files, when a file the ledgers named could not be
         put back.
 
-  ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']]
+  ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--actor NAME]
         [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings]
         [--patch-dir DIR] [--merge-patch]
         Reads what --ledger FILE recorded, without opening the records
@@ -1079,7 +1081,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         refused: a walk that writes no patch has nothing for a null to say.
 
   ledger-entries LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']]
-          [--field F] [--record R] [--limit N] [--all-findings] [--json]
+          [--field F] [--record R] [--origin O] [--file F] [--limit N]
+          [--all-findings] [--json]
         Lists the changes a campaign's ledgers recorded, one field of one record to a
         line, oldest round first: which round wrote this record over, what the field held
         before that round, and what the round left there. The rows come from the reader an
@@ -1092,8 +1095,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         match is read once; rounds written with different key fields are refused as no one
         campaign, which is the same agreement an undo asks for.
         --field F keeps the changes whose field name holds the text whatever case the round
-        spelled it in, and --record R the records whose key holds the text, so one digit finds
-        every record whose key carries it rather than the one record a whole key names.
+        spelled it in, --record R the records whose key holds the text, --file F the entries
+        whose records file name holds the text, and --origin O one entry point (window,
+        command line, protocol or unknown), so one digit finds every record whose key carries
+        it rather than the one record a whole key names. Each row says its ledger file and
+        entry line, the actor and whether the round's staged read-back confirmed it, and when
+        a later round changed the same field of the same record it names that round.
         --limit N is how many changes are listed, one hundred unless told otherwise, and 0
         lists every one the filters leave. The closing line counts the entries the ledgers
         hold against the ones the walk read, because a short list which does not say it
@@ -1104,6 +1111,19 @@ COMMAND --help (or -h) prints only that command's part of this help;
         counts, the key fields and the files the rounds named.
         Exit code 1 when the ledgers hold nothing the filters left, and 2 when a ledger
         could not be read, disagreed about its key, or held nothing to undo.
+
+  reconcile LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']]
+          [--report OUT] [--json]
+        Walks a ledger against the records files as they are now, one recorded field at a
+        time, in the order a revert walks the rounds: each field is still matching what the
+        entry left, superseded by a later round, drifted from it, or missing its target. A
+        drifted row names the record key and field with both values; a missing target is
+        reported for every entry that named it and the walk continues over the other files.
+        Reads only the ledgers and the target files; --json prints one record per row with
+        the ledger path and entry line, then a closing record with the counts and files.
+        --report OUT also saves the run as a Markdown and JSON report pair beside each
+        other, every row citing the ledger path and entry line it came from. Exit code 1
+        when any field drifted or any target is missing, 2 when a ledger could not be read.
 
   proposal list [ROOT] [--json]
         Lists the patch proposals filed under ROOT, the current folder unless named, as
@@ -1167,7 +1187,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 60] = [
+const COMMANDS: [&str; 61] = [
     "filter",
     "levels",
     "count",
@@ -1197,6 +1217,7 @@ const COMMANDS: [&str; 60] = [
     "repair",
     "ledger",
     "ledger-entries",
+    "reconcile",
     "proposal",
     "join",
     "pivot",
@@ -1611,6 +1632,27 @@ fn write_report_pair(report: &crate::report::Report, chosen: &Path) -> Res<()> {
     write_text_pair(chosen, &md_text, &json_text)
 }
 
+/// The line a round's first append landed on: one past the newlines in the bytes the ledger held
+/// before it. Only a report export asks for this, so an ordinary run never reads its ledger back.
+fn ledger_entry_line(path: &Path, before: u64) -> std::io::Result<u64> {
+    use std::io::Read;
+    if before == 0 {
+        return Ok(1);
+    }
+    let mut file = std::fs::File::open(path)?;
+    let mut reader = std::io::BufReader::new((&mut file).take(before));
+    let mut buf = [0u8; 8192];
+    let mut lines = 0u64;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        lines += buf[..n].iter().filter(|&&b| b == b'\n').count() as u64;
+    }
+    Ok(lines + 1)
+}
+
 /// Refuses a report name that would write over a file the run is reading or writing.
 fn guard_report_path(chosen: &Path, guarded: &[&Path]) -> Res<()> {
     let (md, json_path) = crate::report::pair_paths(chosen);
@@ -1722,7 +1764,12 @@ fn repair_outcome_row(
     handed: bool,
     verified: bool,
 ) -> crate::report::Row {
-    let changed = outcome.applied.len() as u64;
+    let written = outcome.applied.len() as u64;
+    let changed = if verified && !preview {
+        outcome.confirmed
+    } else {
+        written
+    };
     let refused = outcome.unwritten(handed) as u64;
     let held = outcome.kept.len() as u64;
     let not_taken = refused + held;
@@ -1744,6 +1791,12 @@ fn repair_outcome_row(
     }
     if held > 0 {
         reason.push_str(&format!("; {held} fields held back by the rule"));
+    }
+    if outcome.unconfirmed > 0 {
+        reason.push_str(&format!("; {} unconfirmed", outcome.unconfirmed));
+    }
+    if outcome.drifted > 0 {
+        reason.push_str(&format!("; {} drifted", outcome.drifted));
     }
     if outcome.untouched > 0 {
         reason.push_str(&format!("; {} lines left as they were", outcome.untouched));
@@ -6154,8 +6207,11 @@ fn repair_one(
             a.flag(&["--bak"]),
             &crate::repair::Watch::default(),
             || {
-                in_place_stale(was.as_ref(), &target, a.flag(&["--force"]))
-                    .map(|stale| in_place_words(stale, &target))
+                let stale = in_place_stale(was.as_ref(), &target, a.flag(&["--force"]))?;
+                Some(match was.as_ref() {
+                    Some(w) => crate::repair_workshop::in_place_drift_words(stale, &target, w),
+                    None => in_place_words(stale, &target),
+                })
             },
         )
         .map_err(Fail)?;
@@ -6167,9 +6223,13 @@ fn repair_one(
             Ok(())
         })?;
         if let Some(p) = &to {
-            let check = crate::repair::verify(p, &fixes, &key, rule).map_err(Fail)?;
-            if !check.wrong.is_empty() {
-                return fail(check.words());
+            if crate::decompress::target_kind(p).is_some() || crate::decompress::detect(p).is_some()
+            {
+                let check = crate::repair::verify(p, &fixes, &key, rule).map_err(Fail)?;
+                outcome.record_semantic_proof(&check);
+            } else {
+                let check = outcome.proof_on_disk(p);
+                outcome.record_proof(&check);
             }
             verified = true;
         }
@@ -6177,13 +6237,22 @@ fn repair_one(
     if !in_place {
         if let Some(l) = &ledger {
             let wrote_to = to.as_ref().unwrap_or(&target);
-            if let Err(e) = crate::repair::record(l, wrote_to, &outcome) {
-                // The records are whole where they were meant to go, so only the record of them
-                // failed. The message says which, because the silence is what a revert would read.
-                return fail(format!(
-                    "{e}: {} holds the corrections, but nothing says what stood there before, so --revert cannot undo them",
-                    display_path(wrote_to)
-                ));
+            match crate::repair::record(l, wrote_to, &outcome) {
+                Ok(before) => {
+                    outcome.ledger = Some(crate::repair::LedgerWritten {
+                        path: l.to_path_buf(),
+                        before,
+                        entries: outcome.applied.len() as u64,
+                    });
+                }
+                Err(e) => {
+                    // The records are whole where they were meant to go, so only the record of them
+                    // failed. The message says which, because the silence is what a revert would read.
+                    return fail(format!(
+                        "{e}: {} holds the corrections, but nothing says what stood there before, so --revert cannot undo them",
+                        display_path(wrote_to)
+                    ));
+                }
             }
         }
     }
@@ -6313,7 +6382,11 @@ fn repair_one(
                 },
                 "other_files": others,
                 "records": outcome.records,
-                "repaired": outcome.applied.len(),
+                "repaired": if verified { outcome.confirmed } else { outcome.applied.len() as u64 },
+                "confirmed": outcome.confirmed,
+                "unconfirmed": outcome.unconfirmed,
+                "drifted": outcome.drifted,
+                "not_confirmed": crate::json_findings::not_confirmed_json(&outcome.not_confirmed),
                 "already": outcome.already,
                 "untouched": outcome.untouched,
                 "repeated": outcome.repeated,
@@ -6429,15 +6502,39 @@ fn repair_one(
         if verified {
             tail.push_str(", verified");
         }
+        if outcome.unconfirmed > 0 {
+            let n = outcome.unconfirmed;
+            let noun = if n == 1 { "record" } else { "records" };
+            tail.push_str(&format!(", {n} {noun} unconfirmed"));
+        }
+        if outcome.drifted > 0 {
+            tail.push_str(&format!(", {} drifted", outcome.drifted));
+        }
+        let shown = if verified {
+            outcome.confirmed
+        } else {
+            outcome.applied.len() as u64
+        };
         writeln!(
             w,
             "{of_file}{did} {} {word} of {} ({} already said so, {} not found, {} of several records{tail})",
-            outcome.applied.len(),
+            shown,
             outcome.records,
             outcome.already,
             outcome.missing.len(),
             outcome.ambiguous.len(),
         )?;
+        if !outcome.not_confirmed.is_empty() {
+            named(
+                outcome
+                    .not_confirmed
+                    .iter()
+                    .map(|f| format!("unconfirmed: {} ({})", f.target, f.reason)),
+                outcome.not_confirmed.len(),
+                &at,
+                w,
+            )?;
+        }
         // A round that grew a name none of the records had is the damage no later read points out.
         // It is said before the list of records, which is where nobody looks at it in time.
         let moved = shape_moved(&grew, &shrank);
@@ -6486,7 +6583,7 @@ fn repair_one(
         (false, true, true) => "replayed",
         (false, false, _) => "repaired",
     };
-    let row = repair_outcome_row(
+    let mut row = repair_outcome_row(
         &target,
         &outcome,
         repair_inputs(&patches, &ledgers),
@@ -6495,6 +6592,13 @@ fn repair_one(
         handed,
         verified,
     );
+    if report_at.is_some() {
+        if let Some(placed) = &outcome.ledger {
+            if let Ok(line) = ledger_entry_line(&placed.path, placed.before) {
+                row = row.with_source(display_path(&placed.path), line);
+            }
+        }
+    }
     if !whole {
         if let Some(out) = report_at.as_deref() {
             let kind = if dry {
@@ -7565,6 +7669,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 "records": got.records,
                 "changes": got.changes,
                 "folded": got.folded,
+                "cross_origin": got.cross_origin,
                 "key": got.key,
                 "file": got.target.as_ref().map(|t| display_path(t)),
                 "there": got.target.as_ref().is_some_and(|t| t.exists()),
@@ -7626,6 +7731,14 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 "  folded: {} {} changed again by a later round, which the file states once",
                 got.folded,
                 word(got.folded, "record", "records")
+            )?;
+        }
+        if got.cross_origin > 0 {
+            writeln!(
+                out,
+                "  cross-origin: {} folded {} combine rounds from different entry points",
+                got.cross_origin,
+                word(got.cross_origin, "record", "records")
             )?;
         }
         // One write puts one file back, so a merged ledger that speaks for several names the command
@@ -7786,6 +7899,14 @@ struct LedgerRow {
     /// What the field held before the round and what it left: `None` is the field not being there.
     before: Option<String>,
     after: Option<String>,
+    origin: Option<String>,
+    actor: Option<String>,
+    confirmed: Option<bool>,
+    /// The ledger file and the line within it that this row was read from.
+    ledger: PathBuf,
+    entry_line: u64,
+    /// A later round that changed the same field of the same record, when one exists.
+    superseded_by: Option<crate::repair::LedgerSource>,
 }
 
 /// Lists what a campaign's ledgers recorded, one field of one record to a line, oldest round
@@ -7805,6 +7926,8 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
             "--except",
             "--field",
             "--record",
+            "--origin",
+            "--file",
             "--limit",
         ],
     )?;
@@ -7823,6 +7946,12 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
     // the name the round did not spell, and a record by the text its key carries.
     let field = a.opt(&["--field"]).unwrap_or_default().to_lowercase();
     let record = a.opt(&["--record"]).unwrap_or_default().to_string();
+    let origin = a.opt(&["--origin"]).map(|w| {
+        crate::attribution::Origin::parse(w)
+            .map(|o| o.as_str().to_string())
+            .unwrap_or_else(|| w.to_lowercase())
+    });
+    let file_filter = a.opt(&["--file"]).unwrap_or_default().to_lowercase();
     let limit = match a.opt(&["--limit"]) {
         Some(v) => v
             .parse::<usize>()
@@ -7839,6 +7968,23 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
     let got = crate::repair::for_each_entry(&files, &crate::repair::Watch::default(), |e| {
         if !record.is_empty() && !e.key.contains(&record) {
             return true;
+        }
+        if let Some(want) = &origin {
+            let have = e.origin.as_deref().unwrap_or("unknown");
+            if have.to_lowercase() != *want {
+                return true;
+            }
+        }
+        if !file_filter.is_empty() {
+            let named = e
+                .file
+                .as_ref()
+                .map(|p| display_path(p))
+                .unwrap_or_default()
+                .to_lowercase();
+            if !named.contains(&file_filter) {
+                return true;
+            }
         }
         for c in &e.changes {
             if !field.is_empty() && !c.field.to_lowercase().contains(&field) {
@@ -7859,6 +8005,12 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
                 // reads back as a value and an add with the word for nothing.
                 before: if c.added { None } else { c.before.clone() },
                 after: if c.gone { None } else { c.after.clone() },
+                origin: e.origin.clone(),
+                actor: e.actor.clone(),
+                confirmed: e.confirmed,
+                ledger: e.ledger.clone(),
+                entry_line: e.entry_line,
+                superseded_by: c.superseded_by.clone(),
             });
         }
         rows.len() < cap
@@ -7881,6 +8033,18 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
                     "field": r.field,
                     "before": r.before,
                     "after": r.after,
+                    "origin": r.origin,
+                    "actor": r.actor,
+                    "confirmed": r.confirmed,
+                    "ledger": display_path(&r.ledger),
+                    "entry_line": r.entry_line,
+                    "superseded_by": r.superseded_by.as_ref().map(|by| {
+                        serde_json::json!({
+                            "round": by.round,
+                            "ledger": display_path(&by.ledger),
+                            "line": by.line,
+                        })
+                    }),
                 })
             )?;
         }
@@ -7901,7 +8065,11 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
         return Ok(if rows.is_empty() { 1 } else { 0 });
     }
     if rows.is_empty() {
-        let said = if field.is_empty() && record.is_empty() {
+        let said = if field.is_empty()
+            && record.is_empty()
+            && origin.is_none()
+            && file_filter.is_empty()
+        {
             "the ledgers record no change".to_string()
         } else {
             "the filters left nothing".to_string()
@@ -7923,10 +8091,33 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
             (true, Some(p)) => format!(" [{}]", display_path(p)),
             _ => String::new(),
         };
+        let origin = r.origin.as_deref().unwrap_or("unknown");
+        let actor = r.actor.as_deref().unwrap_or("—");
+        let confirmed = match r.confirmed {
+            Some(true) => "confirmed",
+            Some(false) => "unconfirmed",
+            None => "—",
+        };
+        let superseded = match &r.superseded_by {
+            Some(by) => format!(
+                ", superseded by round {} at {} line {}",
+                by.round,
+                display_path(&by.ledger),
+                by.line
+            ),
+            None => String::new(),
+        };
         writeln!(
             out,
-            "  round {} line {} {} {}: {}, {}{file}",
-            r.round, r.line, r.key, r.field, was, now
+            "  round {} line {} {} {}: {}, {}{file} [origin: {origin}, actor: {actor}, {confirmed}; source: {}:{}]{superseded}",
+            r.round,
+            r.line,
+            r.key,
+            r.field,
+            was,
+            now,
+            display_path(&r.ledger),
+            r.entry_line
         )?;
     }
     writeln!(
@@ -7970,6 +8161,191 @@ fn cmd_ledger_entries(args: &[String], out: &mut dyn Write, err: &mut dyn Write)
         out,
     )?;
     Ok(if rows.is_empty() { 1 } else { 0 })
+}
+
+fn recon_row_json(r: &crate::repair::ReconRow) -> serde_json::Value {
+    serde_json::json!({
+        "round": r.round,
+        "line": r.line,
+        "key": r.key,
+        "file": r.file.as_ref().map(|p| display_path(p)),
+        "field": r.field,
+        "status": r.status.as_str(),
+        "expected": r.expected,
+        "observed": r.observed,
+        "reason": r.reason,
+        "ledger": display_path(&r.ledger),
+        "entry_line": r.entry_line,
+        "superseded_by": r.superseded_by.as_ref().map(|by| {
+            serde_json::json!({
+                "round": by.round,
+                "ledger": display_path(&by.ledger),
+                "line": by.line,
+            })
+        }),
+    })
+}
+
+fn recon_words(value: &Option<String>) -> String {
+    match value {
+        Some(v) => v.clone(),
+        None => "nothing".to_string(),
+    }
+}
+
+fn reconcile_report(ledgers: &[PathBuf], got: &crate::repair::Reconciled) -> crate::report::Report {
+    let mut report =
+        crate::report::Report::new("verilume", env!("CARGO_PKG_VERSION"), crate::report::now());
+    report.notice("run: reconcile");
+    let names: Vec<String> = ledgers.iter().map(|p| display_path(p)).collect();
+    report.notice(format!("ledger: {}", names.join(", ")));
+    report.notice(format!(
+        "entries: {} changes, {} still matching, {} superseded, {} drifted, {} missing target",
+        got.rows.len(),
+        got.still_matching,
+        got.superseded,
+        got.drifted,
+        got.missing_targets
+    ));
+    for r in &got.rows {
+        let clean = matches!(
+            r.status,
+            crate::repair::ReconStatus::StillMatching | crate::repair::ReconStatus::Superseded
+        );
+        let reason = format!(
+            "{} {}: {}, expected {}, observed {}",
+            r.key,
+            r.field,
+            r.reason,
+            recon_words(&r.expected),
+            recon_words(&r.observed)
+        );
+        let target = r
+            .file
+            .as_ref()
+            .map(|p| display_path(p))
+            .unwrap_or_else(|| "no target named".to_string());
+        report.push(
+            crate::report::Row::new(
+                target,
+                if clean {
+                    crate::report::Status::Ok
+                } else {
+                    crate::report::Status::Findings
+                },
+                reason,
+            )
+            .with_inputs(vec![display_path(&r.ledger)])
+            .with_source(display_path(&r.ledger), r.entry_line),
+        );
+    }
+    report
+}
+
+/// Walks a ledger against the records files as they are now: each recorded field is still
+/// matching, superseded by a later round, drifted or missing its target. The order is the one a
+/// revert walks, and the rows are what the window and the unified report show.
+fn cmd_reconcile(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &[],
+        &["-r", "--recursive", "--names", "--except", "--report"],
+    )?;
+    let files = file_list(
+        &a.rest,
+        a.opt(&["-r", "--recursive"]),
+        a.opt(&["--names"]),
+        a.opt(&["--except"]),
+        err,
+    )?;
+    if files.is_empty() {
+        return fail("needs LEDGER, the file --ledger wrote");
+    }
+    let report_at = match a.opt(&["--report"]) {
+        Some("") => return fail("--report needs a file name"),
+        Some(t) => Some(PathBuf::from(t)),
+        None => None,
+    };
+    if let Some(path) = &report_at {
+        let guarded: Vec<&Path> = files.iter().map(|p| p.as_path()).collect();
+        guard_report_path(path, &guarded)?;
+    }
+    let got = crate::repair::reconcile_entries(&files).map_err(Fail)?;
+    if let Some(path) = &report_at {
+        write_report_pair(&reconcile_report(&files, &got), path)?;
+    }
+    if json() {
+        for r in &got.rows {
+            writeln!(out, "{}", recon_row_json(r))?;
+        }
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "status": "total",
+                "entries": got.entries,
+                "rows": got.rows.len(),
+                "still_matching": got.still_matching,
+                "superseded": got.superseded,
+                "drifted": got.drifted,
+                "missing_targets": got.missing_targets,
+                "files": got.files.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
+            })
+        )?;
+        return Ok(if got.drifted > 0 || got.missing_targets > 0 {
+            1
+        } else {
+            0
+        });
+    }
+    let files_word = if got.files.len() == 1 {
+        "file"
+    } else {
+        "files"
+    };
+    writeln!(
+        out,
+        "reconcile: {} changes across {} {}: {} still matching, {} superseded, {} drifted, \
+         {} missing target",
+        got.rows.len(),
+        got.files.len(),
+        files_word,
+        got.still_matching,
+        got.superseded,
+        got.drifted,
+        got.missing_targets
+    )?;
+    for r in &got.rows {
+        let shown = r
+            .file
+            .as_ref()
+            .map(|p| display_path(p))
+            .unwrap_or_else(|| "no target".to_string());
+        writeln!(
+            out,
+            "  {}:{}  round {} line {} {} {}: {} — {} ({}: expected {}, observed {})",
+            display_path(&r.ledger),
+            r.entry_line,
+            r.round,
+            r.line,
+            r.key,
+            r.field,
+            r.status.as_str(),
+            r.reason,
+            shown,
+            recon_words(&r.expected),
+            recon_words(&r.observed)
+        )?;
+    }
+    if !got.files.is_empty() {
+        let list: Vec<String> = got.files.iter().map(|p| display_path(p)).collect();
+        writeln!(out, "  files: {}", list.join(", "))?;
+    }
+    Ok(if got.drifted > 0 || got.missing_targets > 0 {
+        1
+    } else {
+        0
+    })
 }
 
 /// Writes `range` of `buf` (with line 1 first when `header` and the range starts later): as it
@@ -12443,12 +12819,93 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
 
 /// Runs a command; returns the exit code. `args` start with the command name.
 pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
-    let code = run_command(args, out, err);
+    run_for(crate::attribution::Origin::CommandLine, args, out, err)
+}
+
+/// Runs a command under the entry point that called it. The origin is chosen at the call site, never
+/// inferred from the shape of the arguments, so a protocol call is recorded as protocol even when it
+/// spells the same command line a person would type.
+pub fn run_for(
+    origin: crate::attribution::Origin,
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let (args, actor) = match take_actor(args) {
+        Ok(parts) => parts,
+        Err(msg) => {
+            let cmd = args.first().map_or("", |c| c.trim_start_matches('-'));
+            if args.iter().any(|a| a == "--json") {
+                let _ = writeln!(out, "{}", serde_json::json!({"error": msg}));
+            } else if cmd.is_empty() {
+                let _ = writeln!(err, "verilume: {msg}");
+            } else {
+                let _ = writeln!(err, "verilume {cmd}: {msg}");
+            }
+            return 2;
+        }
+    };
+    let scope = match crate::attribution::enter(origin, actor.as_deref()) {
+        Ok(scope) => scope,
+        Err(msg) => {
+            let _ = writeln!(err, "verilume: {msg}");
+            return 2;
+        }
+    };
+    let code = run_command(&args, out, err);
+    drop(scope);
     // The inputs are closed by now: their unpacked copies can go.
     for t in TEMPS.with(|v| std::mem::take(&mut *v.borrow_mut())) {
         crate::decompress::remove_temp(&t);
     }
     code
+}
+
+/// Takes `--actor NAME` out of the arguments before the command's own parser sees them, so every
+/// command that writes a target accepts the same audit label. A `--` stops the scan, leaving a
+/// file name after it alone. The label is validated here rather than trusted to each command.
+fn take_actor(args: &[String]) -> Result<(Vec<String>, Option<String>), String> {
+    let Some(first) = args.first() else {
+        return Ok((args.to_vec(), None));
+    };
+    let mut kept = Vec::with_capacity(args.len());
+    kept.push(first.clone());
+    let mut actor: Option<String> = None;
+    let mut past = false;
+    let mut i = 1;
+    while i < args.len() {
+        let arg = &args[i];
+        if past {
+            kept.push(arg.clone());
+            i += 1;
+            continue;
+        }
+        if arg == "--" {
+            past = true;
+            kept.push(arg.clone());
+            i += 1;
+            continue;
+        }
+        if arg == "--actor" {
+            let Some(value) = args.get(i + 1) else {
+                return Err("--actor needs a label".into());
+            };
+            actor = Some(value.clone());
+            i += 2;
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("--actor=") {
+            actor = Some(value.to_string());
+            i += 1;
+            continue;
+        }
+        kept.push(arg.clone());
+        i += 1;
+    }
+    if let Some(raw) = &actor {
+        crate::attribution::check_actor(raw)?;
+    }
+    Ok((kept, actor))
 }
 
 /// The files a command reads: `positionals` with `*` and `?` expanded and `-r DIR` searched for
@@ -12720,6 +13177,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "repair"
             | "ledger"
             | "ledger-entries"
+            | "reconcile"
             | "proposal"
             | "saved"
             | "csv"
@@ -12780,6 +13238,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out, err),
         "ledger-entries" => cmd_ledger_entries(rest, out, err),
+        "reconcile" => cmd_reconcile(rest, out, err),
         "proposal" => cmd_proposal(rest, out, err),
         "join" => cmd_join(rest, out),
         "pivot" => cmd_pivot(rest, out, err),
@@ -16418,6 +16877,10 @@ mod tests {
                 "valid": 0,
                 "repaired": 2,
                 "unrepaired": 1,
+                "confirmed": 0,
+                "unconfirmed": 0,
+                "drifted": 0,
+                "not_confirmed": [],
                 "fixes": fixes,
                 "problems": [{"line": 2, "at": 9, "message": "a value is missing after the key"}],
                 "capped": false,
@@ -16761,6 +17224,10 @@ mod tests {
                 "valid": 2,
                 "repaired": 1,
                 "unrepaired": 0,
+                "confirmed": 0,
+                "unconfirmed": 0,
+                "drifted": 0,
+                "not_confirmed": [],
                 "fixes": fixes,
                 "skipped_over_limit": 0,
                 "limit_bytes": 0,
@@ -17527,6 +17994,10 @@ mod tests {
                 "records": 3,
                 "repaired": 1,
                 "unrepaired": 1,
+                "confirmed": 0,
+                "unconfirmed": 0,
+                "drifted": 0,
+                "not_confirmed": [],
                 "fixes": {"stray_quote": 1, "unclosed_quote": 0},
                 "problems": [{"line": 2, "at": 4, "got": 1, "want": 2}],
                 "capped": false,
@@ -17603,6 +18074,10 @@ mod tests {
                 "records": 4,
                 "repaired": 1,
                 "unrepaired": 0,
+                "confirmed": 0,
+                "unconfirmed": 0,
+                "drifted": 0,
+                "not_confirmed": [],
                 "fixes": {"stray_quote": 1, "unclosed_quote": 0},
                 "skipped_over_limit": 0,
                 "limit_bytes": 0,
@@ -24710,6 +25185,177 @@ mod tests {
         assert_eq!((code, said.contains("undo")), (2, true), "{said}");
         let (code, _, err) = run_args(&["ledger-entries"]);
         assert_eq!((code, err.contains("needs LEDGER")), (2, true), "{err}");
+    }
+
+    #[test]
+    fn reconcile_splits_entries_and_keeps_revert_order() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec.jsonl");
+        std::fs::write(
+            &rec,
+            b"{\"id\":1,\"a\":\"Z\",\"b\":\"keep\"}\n{\"id\":2,\"b\":\"DRIFT\"}\n",
+        )
+        .unwrap();
+        let gone = d.path().join("gone.jsonl");
+        let line = |at: u64, target: &Path, key: &str, field: &str, before: &str, after: &str| {
+            let row = serde_json::json!({
+                "at": at,
+                "file": target.display().to_string(),
+                "line": 1,
+                "key": serde_json::from_str::<serde_json::Value>(key).unwrap(),
+                "changes": [{
+                    "field": field,
+                    "before": before,
+                    "after": after,
+                    "added": false,
+                    "gone": false,
+                }],
+            });
+            format!("{row}\n")
+        };
+        let l1 = d.path().join("l1.jsonl");
+        let one = line(100, &rec, "{\"id\":1}", "a", "x", "X")
+            + &line(100, &rec, "{\"id\":2}", "b", "y", "Y");
+        std::fs::write(&l1, one).unwrap();
+        let l2 = d.path().join("l2.jsonl");
+        std::fs::write(&l2, line(200, &rec, "{\"id\":1}", "a", "X", "Z")).unwrap();
+        let l3 = d.path().join("l3.jsonl");
+        std::fs::write(&l3, line(300, &gone, "{\"id\":1}", "a", "x", "Q")).unwrap();
+        // Named newest first: the walk takes the order a revert would.
+        let (l1s, l2s, l3s) = (
+            l1.to_str().unwrap(),
+            l2.to_str().unwrap(),
+            l3.to_str().unwrap(),
+        );
+        let (code, out, err) = run_args(&["reconcile", l2s, l1s, l3s, "--json"]);
+        assert_eq!(code, 1, "{err}");
+        let rows: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one row per recorded field"))
+            .collect();
+        assert_eq!(rows.len(), 5, "{out}");
+        assert_eq!(rows[0]["ledger"], display_path(&l1));
+        assert_eq!(rows[0]["entry_line"], 1);
+        assert_eq!(rows[0]["field"], "a");
+        assert_eq!(rows[0]["status"], "superseded");
+        assert_eq!(rows[0]["superseded_by"]["round"], 1);
+        assert_eq!(rows[0]["superseded_by"]["ledger"], display_path(&l2));
+        assert_eq!(rows[0]["superseded_by"]["line"], 1);
+        assert_eq!(rows[1]["ledger"], display_path(&l1));
+        assert_eq!(rows[1]["entry_line"], 2);
+        assert_eq!(rows[1]["status"], "drifted");
+        assert_eq!(rows[1]["key"], "{\"id\":2}");
+        assert_eq!(rows[1]["field"], "b");
+        assert_eq!(rows[1]["expected"], "\"Y\"");
+        assert_eq!(rows[1]["observed"], "\"DRIFT\"");
+        assert_eq!(rows[2]["ledger"], display_path(&l2));
+        assert_eq!(rows[2]["entry_line"], 1);
+        assert_eq!(rows[2]["status"], "still matching");
+        assert_eq!(rows[3]["ledger"], display_path(&l3));
+        assert_eq!(rows[3]["status"], "missing target");
+        assert!(rows[3]["reason"].as_str().unwrap().contains("is missing"));
+        let total = &rows[4];
+        assert_eq!(total["status"], "total");
+        assert_eq!(total["still_matching"], 1);
+        assert_eq!(total["superseded"], 1);
+        assert_eq!(total["drifted"], 1);
+        assert_eq!(total["missing_targets"], 1);
+        // Ties keep the order the rounds were named in.
+        let tie = d.path().join("tie.jsonl");
+        std::fs::write(&tie, b"{\"id\":9,\"p\":\"P\",\"q\":\"Q\"}\n").unwrap();
+        let l4 = d.path().join("l4.jsonl");
+        let l5 = d.path().join("l5.jsonl");
+        std::fs::write(&l4, line(150, &tie, "{\"id\":9}", "p", "o", "P")).unwrap();
+        std::fs::write(&l5, line(150, &tie, "{\"id\":9}", "q", "o", "Q")).unwrap();
+        for p in [&l4, &l5] {
+            let f = std::fs::OpenOptions::new().append(true).open(p).unwrap();
+            let times = std::fs::FileTimes::new()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(7));
+            f.set_times(times).unwrap();
+        }
+        let (l4s, l5s) = (l4.to_str().unwrap(), l5.to_str().unwrap());
+        let (code, out, err) = run_args(&["reconcile", l5s, l4s, "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let rows: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(rows[0]["ledger"], display_path(&l5), "{out}");
+        assert_eq!(rows[0]["field"], "q");
+        assert_eq!(rows[1]["ledger"], display_path(&l4), "{out}");
+        assert_eq!(rows[1]["field"], "p");
+    }
+
+    #[test]
+    fn reconcile_report_cites_ledger_path_and_entry_line() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let patch = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let ledger = file(&d, "l.jsonl", b"");
+        let repair_report = d.path().join("repair.md");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--in-place",
+            "--ledger",
+            &ledger,
+            "--report",
+            repair_report.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let md = std::fs::read_to_string(&repair_report).unwrap();
+        assert!(md.contains("| ledger | entry line |"), "{md}");
+        assert!(md.contains(&display_path(Path::new(&ledger))), "{md}");
+        let json_path = d.path().join("repair.json");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
+        assert_eq!(doc["rows"][0]["ledger"], display_path(Path::new(&ledger)));
+        assert_eq!(doc["rows"][0]["entry_line"], 1);
+        // A second round appends its entry on the next line and its report says so.
+        let patch2 = file(&d, "p2.jsonl", b"{\"id\":1,\"q\":\"B\"}\n");
+        let second = d.path().join("second.md");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch2,
+            "--in-place",
+            "--ledger",
+            &ledger,
+            "--report",
+            second.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d.path().join("second.json")).unwrap())
+                .unwrap();
+        assert_eq!(doc["rows"][0]["entry_line"], 2);
+        // Drift the record, then export the reconcile report: every row still cites its source.
+        std::fs::write(&rec, b"{\"id\":1,\"q\":\"CHANGED\"}\n").unwrap();
+        let recon_report = d.path().join("recon.md");
+        let (code, out, err) = run_args(&[
+            "reconcile",
+            &ledger,
+            "--report",
+            recon_report.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert!(out.contains("drifted"), "{out}");
+        let md = std::fs::read_to_string(&recon_report).unwrap();
+        assert!(md.contains("| ledger | entry line |"), "{md}");
+        assert!(md.contains(&display_path(Path::new(&ledger))), "{md}");
+        assert!(md.contains("expected \"A\""), "{md}");
+        assert!(md.contains("observed \"CHANGED\""), "{md}");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d.path().join("recon.json")).unwrap())
+                .unwrap();
+        assert!(doc["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["ledger"] == display_path(Path::new(&ledger)) && r["entry_line"].is_u64()));
     }
 
     /// The proposal list is the inbox an agent's suggestions are read through, and asking what is

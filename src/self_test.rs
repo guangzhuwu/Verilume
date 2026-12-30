@@ -31419,6 +31419,619 @@ r-2
                 }
             }),
         );
+        // A row of the workshop panel carries its own read-back status, and a drifted target
+        // names both witnesses where a person can find it, instead of leaving the proof only in a
+        // one-line summary alert.
+        s(
+            "repair workshop: an unconfirmed row and a drifted target keep their proof status in \
+             the panel",
+            Box::new(move |app, c| {
+                use crate::app::i18n::{tr, trf};
+                use crate::app::repair_workshop::{
+                    confirmation_words, proof_summary, workshop_report, RowState, RunView,
+                };
+                use verilume::file::display_path;
+                use verilume::fix_journal::Counts;
+                use verilume::limits::Skips;
+                use verilume::readback::{NotConfirmed, ProofStatus};
+                use verilume::repair_workshop::{
+                    in_place_drift_words, in_place_stale, Row, RowStatus, WorkshopReport,
+                };
+                use verilume::report::Status;
+                use verilume::witness::Witness;
+
+                const ORIGINAL: &[u8] = b"{\"a\":1,}\n";
+                const APPENDED: &[u8] = b"{\"a\":1,}\n{\"new\":true}\n";
+                let root = c.file("workshop-proof-status");
+                let data = root.join("data");
+                let lost = data.join("lost.jsonl");
+                let drift = data.join("drift.jsonl");
+                let mut drift_digests = (String::new(), String::new());
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.workshop = Default::default();
+                    app.test_clear_error();
+                    app.notice = None;
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&data)?;
+                            std::fs::write(&lost, b"{\"new\":1}\n")?;
+                            std::fs::write(&drift, ORIGINAL)?;
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            quit(app);
+                            return Step::Fail(format!("writing the fixture: {e}"));
+                        }
+                        let Some(was) = Witness::at(&drift) else {
+                            quit(app);
+                            return Step::Fail("the fixture had no witness".into());
+                        };
+                        if let Err(e) = std::fs::write(&drift, APPENDED) {
+                            quit(app);
+                            return Step::Fail(format!("changing the fixture: {e}"));
+                        }
+                        let Some(stale) = in_place_stale(Some(&was), &drift, false) else {
+                            quit(app);
+                            return Step::Fail("the changed fixture did not read as stale".into());
+                        };
+                        let reason = in_place_drift_words(stale, &drift, &was);
+                        let Some(now) = Witness::at(&drift) else {
+                            quit(app);
+                            return Step::Fail("the changed fixture had no witness".into());
+                        };
+                        drift_digests = (was.digest(), now.digest());
+                        if !reason.contains(&drift_digests.0) || !reason.contains(&drift_digests.1)
+                        {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "drift reason {reason:?} did not carry both digests"
+                            ));
+                        }
+                        let expected = "a".repeat(64);
+                        let observed = "b".repeat(64);
+                        let failure = NotConfirmed {
+                            target: "line 1".into(),
+                            status: ProofStatus::Unconfirmed,
+                            expected: expected.clone(),
+                            observed: observed.clone(),
+                            reason: "written bytes differ".into(),
+                        };
+                        let report = WorkshopReport {
+                            preview: false,
+                            skipped: 0,
+                            rows: vec![
+                                Row {
+                                    path: lost.clone(),
+                                    status: RowStatus::Changed,
+                                    counts: Counts {
+                                        records: 1,
+                                        repaired: 1,
+                                        unrepaired: 0,
+                                    },
+                                    confirmation: ProofStatus::Unconfirmed,
+                                    reason: format!(
+                                        "read-back did not confirm the write: {}",
+                                        failure.words()
+                                    ),
+                                    journal: None,
+                                    quarantine: None,
+                                    skips: Skips::new(),
+                                },
+                                Row {
+                                    path: drift.clone(),
+                                    status: RowStatus::Refused,
+                                    counts: Counts {
+                                        records: 0,
+                                        repaired: 0,
+                                        unrepaired: 0,
+                                    },
+                                    confirmation: ProofStatus::Drifted,
+                                    reason,
+                                    journal: None,
+                                    quarantine: None,
+                                    skips: Skips::new(),
+                                },
+                            ],
+                        };
+                        app.workshop = Default::default();
+                        app.workshop.open = true;
+                        app.workshop.report = Some(report);
+                        app.test_clear_error();
+                        app.notice = None;
+                        c.mark = 1;
+                        c.waiting("the workshop panel to paint the proof rows")
+                    }
+                    _ => {
+                        if !app.workshop.open {
+                            quit(app);
+                            return Step::Fail("the panel did not stay open".into());
+                        }
+                        let Some(report) = app.workshop.report.as_ref() else {
+                            quit(app);
+                            return Step::Fail("the panel held no report".into());
+                        };
+                        let view = RunView::from_report(report);
+                        let lost_shown = display_path(&lost);
+                        let drift_shown = display_path(&drift);
+                        let expected = "a".repeat(64);
+                        let observed = "b".repeat(64);
+                        let rows_ok = view.rows.len() == 2
+                            && view.rows[0].path == lost_shown
+                            && view.rows[0].state == RowState::Changed
+                            && view.rows[0].confirmation == ProofStatus::Unconfirmed
+                            && confirmation_words(view.rows[0].confirmation)
+                                == Some(tr("Unconfirmed"))
+                            && view.rows[0].reason.contains("line 1")
+                            && view.rows[0].reason.contains(&expected)
+                            && view.rows[0].reason.contains(&observed)
+                            && view.rows[1].path == drift_shown
+                            && view.rows[1].state == RowState::Refused
+                            && view.rows[1].confirmation == ProofStatus::Drifted
+                            && confirmation_words(view.rows[1].confirmation) == Some(tr("Drifted"))
+                            && view.rows[1].reason.contains("drifted")
+                            && view.rows[1].reason.contains(&drift_digests.0)
+                            && view.rows[1].reason.contains(&drift_digests.1);
+                        let totals = view.totals;
+                        let totals_ok = totals.confirmed == 0
+                            && totals.unconfirmed == 1
+                            && totals.drifted == 1
+                            && totals.changed == 0
+                            && totals.refused == 1;
+                        let want_summary = trf(
+                            "Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, \
+                             {drifted} drifted.",
+                            &[("confirmed", "0"), ("unconfirmed", "1"), ("drifted", "1")],
+                        );
+                        let summary_ok = proof_summary(&totals) == want_summary;
+                        let exported = workshop_report(report);
+                        let exported_ok = exported.summary.findings == 1
+                            && exported.summary.refused == 1
+                            && exported.summary.ok == 0
+                            && exported
+                                .rows
+                                .iter()
+                                .find(|r| r.path == lost_shown)
+                                .is_some_and(|r| r.status == Status::Findings)
+                            && exported
+                                .rows
+                                .iter()
+                                .find(|r| r.path == drift_shown)
+                                .is_some_and(|r| r.status == Status::Refused);
+                        quit(app);
+                        check(
+                            rows_ok && totals_ok && summary_ok && exported_ok,
+                            format!(
+                                "rows {rows_ok}, totals {totals_ok} ({totals:?}), summary \
+                                 {summary_ok}, exported {exported_ok}"
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        // Closing the workshop panel while a batch is still working must stop the run and leave
+        // the files it had not reached as they were, with the report saying the run was cancelled
+        // rather than counting itself as applied.
+        let mut workshop_tries = 0u32;
+        s(
+            "repair workshop: closing the panel mid-run reports cancelled and leaves the rest \
+             unapplied",
+            Box::new(move |app, c| {
+                use crate::app::i18n::tr;
+                use crate::app::repair_workshop::{workshop_report, Mode};
+                use verilume::file::display_path;
+                use verilume::repair_workshop::RowStatus;
+                use verilume::report::Status;
+
+                const WIDE: usize = 900;
+                const LINES: usize = 80;
+                let root = c.file("workshop-cut");
+                let data = root.join("data");
+                let late = c.waited() > Duration::from_secs(90);
+                let original = || "{\"a\":1,}\n".repeat(LINES).into_bytes();
+                let fill = || -> std::io::Result<()> {
+                    let _ = std::fs::remove_dir_all(&root);
+                    std::fs::create_dir_all(&data)?;
+                    let body = original();
+                    for n in 0..WIDE {
+                        std::fs::write(data.join(format!("f{n:04}.jsonl")), &body)?;
+                    }
+                    Ok(())
+                };
+                let start = |app: &mut VerilumeApp| {
+                    app.workshop = Default::default();
+                    app.workshop.folder = display_path(&data);
+                    app.workshop.journal = display_path(&root.join("ledger.jsonl"));
+                    app.workshop.recursive = false;
+                    app.workshop.open = true;
+                    app.workshop_run(Mode::Apply);
+                };
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.workshop = Default::default();
+                    app.test_clear_error();
+                    app.notice = None;
+                };
+                match c.mark {
+                    0 => {
+                        if let Err(e) = fill() {
+                            return Step::Fail(format!("writing the wide fixture: {e}"));
+                        }
+                        app.test_clear_error();
+                        app.notice = None;
+                        start(app);
+                        if app.workshop.busy != Some(Mode::Apply) || app.workshop.task.is_none() {
+                            let said = app
+                                .workshop
+                                .error
+                                .clone()
+                                .or_else(|| app.test_error())
+                                .unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the apply did not start: {said}"));
+                        }
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the apply to make progress")
+                    }
+                    1 => {
+                        if !app.workshop.busy.is_some() {
+                            if workshop_tries >= 6 {
+                                quit(app);
+                                return Step::Fail(format!(
+                                    "none of the {} applies was caught mid-run",
+                                    workshop_tries + 1
+                                ));
+                            }
+                            workshop_tries += 1;
+                            if let Err(e) = fill() {
+                                quit(app);
+                                return Step::Fail(format!("refilling the fixture: {e}"));
+                            }
+                            start(app);
+                            if app.workshop.busy != Some(Mode::Apply) {
+                                quit(app);
+                                return Step::Fail("the replaced apply did not start".into());
+                            }
+                            c.mark_now();
+                            return c.waiting("the apply to make progress");
+                        }
+                        let Some(id) = app.workshop.task else {
+                            quit(app);
+                            return Step::Fail("the apply was busy with no task".into());
+                        };
+                        let Some(task) = app.tasks.iter().find(|t| t.id == id) else {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "task {id} was not in the status bar to close"
+                            ));
+                        };
+                        if task.progress.done() == 0 {
+                            return if c.over(Duration::from_secs(30)) {
+                                quit(app);
+                                Step::Fail(format!("a run of {WIDE} files settled none in 30 s"))
+                            } else {
+                                c.waiting("the first file to be answered")
+                            };
+                        }
+                        let settled = task.progress.done();
+                        c.log.push(format!(
+                            "about step workshop cut: the run had settled {settled} bytes"
+                        ));
+                        app.workshop.open = false;
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the closed panel's run to stop")
+                    }
+                    _ => {
+                        if app.workshop.busy.is_some() {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the closed panel's run did not stop".into())
+                            } else {
+                                c.waiting("the closed panel's run to stop")
+                            };
+                        }
+                        let Some(report) = app.workshop.report.clone() else {
+                            quit(app);
+                            return Step::Fail("the closed run left no report".into());
+                        };
+                        if !report.cancelled() {
+                            if workshop_tries >= 6 {
+                                quit(app);
+                                return Step::Fail(format!(
+                                    "{} applies all finished before the close landed",
+                                    workshop_tries + 1
+                                ));
+                            }
+                            workshop_tries += 1;
+                            if let Err(e) = fill() {
+                                quit(app);
+                                return Step::Fail(format!("refilling the fixture: {e}"));
+                            }
+                            start(app);
+                            if app.workshop.busy != Some(Mode::Apply) {
+                                quit(app);
+                                return Step::Fail("the replaced apply did not start".into());
+                            }
+                            c.mark_now();
+                            c.mark = 1;
+                            return c.waiting("the apply to make progress");
+                        }
+                        let cancelled = report
+                            .rows
+                            .iter()
+                            .filter(|r| r.status == RowStatus::Cancelled)
+                            .count();
+                        let changed = report
+                            .rows
+                            .iter()
+                            .filter(|r| r.status == RowStatus::Changed)
+                            .count();
+                        let body = original();
+                        let untouched = report
+                            .rows
+                            .iter()
+                            .filter(|r| r.status == RowStatus::Cancelled)
+                            .all(|r| std::fs::read(&r.path).is_ok_and(|b| b == body));
+                        let note = app.workshop.note.clone();
+                        let want_note = tr(
+                            "Stopped before every chosen file was reached; what was written \
+                             keeps its undo record.",
+                        );
+                        let note_ok = note == want_note;
+                        let exported = workshop_report(&report);
+                        let export_ok = exported.summary.cancelled == cancelled as u64
+                            && exported.summary.findings == 0
+                            && exported.summary.refused == 0
+                            && exported
+                                .rows
+                                .iter()
+                                .filter(|r| r.status == Status::Cancelled)
+                                .count()
+                                == cancelled
+                            && exported
+                                .notices
+                                .iter()
+                                .any(|n| n == "stopped before every chosen file was reached");
+                        let closed = app.workshop.task.is_none() && !app.workshop.open;
+                        quit(app);
+                        check(
+                            cancelled > 0
+                                && changed > 0
+                                && untouched
+                                && note_ok
+                                && export_ok
+                                && closed,
+                            format!(
+                                "cancelled {cancelled}, changed {changed}, untouched \
+                                 {untouched}, note {note_ok} ({note:?}), export {export_ok}, \
+                                 closed {closed}"
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        // The window path over a real folder holding both dirty JSON Lines and CSV: preview,
+        // apply with a journal, read-back confirmation on both rows, and an exported report a
+        // person can read.
+        s(
+            "repair workshop: a real folder of dirty JSON Lines and CSV confirms both rows and \
+             exports the report",
+            Box::new(|app, c| {
+                use crate::app::repair_workshop::Mode;
+                use verilume::file::display_path;
+                use verilume::fix_journal::{self, LoadedRecord};
+                use verilume::readback::ProofStatus;
+                use verilume::repair_workshop::RowStatus;
+
+                const BAD_JSONL: &[u8] = b"{\"id\":1,\"a\":1,}\n";
+                const GOOD_JSONL: &[u8] = b"{\"id\":1,\"a\":1}\n";
+                const BAD_CSV: &[u8] = b"id,name\n1,b\"ob\n";
+                const GOOD_CSV: &[u8] = b"id,name\n1,\"b\"\"ob\"\n";
+                let root = c.file("workshop-real");
+                let data = root.join("data");
+                let jsonl = data.join("orders.jsonl");
+                let csv = data.join("labels.csv");
+                let journal = root.join("ledger.jsonl");
+                let report_md = c.file("workshop-real-report.md");
+                let report_json = c.file("workshop-real-report.json");
+                let late = c.waited() > Duration::from_secs(60);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.workshop = Default::default();
+                    app.test_clear_error();
+                    app.notice = None;
+                };
+                let failed = |app: &mut VerilumeApp, words: String| -> Step {
+                    let said = app
+                        .workshop
+                        .error
+                        .clone()
+                        .or_else(|| app.test_error())
+                        .unwrap_or_default();
+                    quit(app);
+                    Step::Fail(format!("{words}: {said}"))
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&report_md);
+                        let _ = std::fs::remove_file(&report_json);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&data)?;
+                            std::fs::write(&jsonl, BAD_JSONL)?;
+                            std::fs::write(&csv, BAD_CSV)?;
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            return failed(app, format!("writing the fixture: {e}"));
+                        }
+                        app.open_repair_workshop();
+                        app.workshop.folder = display_path(&data);
+                        app.workshop.journal = display_path(&journal);
+                        app.workshop.recursive = false;
+                        app.workshop_run(Mode::Preview);
+                        if app.workshop.busy != Some(Mode::Preview) || app.workshop.task.is_none() {
+                            return failed(app, "the preview did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the preview to answer")
+                    }
+                    1 => {
+                        if app.workshop.busy.is_some() {
+                            if late {
+                                return failed(app, "the preview did not answer".into());
+                            }
+                            return c.waiting("the preview to answer");
+                        }
+                        let Some(run) = app.workshop.report.clone() else {
+                            return failed(app, "no preview report".into());
+                        };
+                        let preview_ok = run.preview
+                            && run.rows.len() == 2
+                            && run.rows.iter().all(|row| {
+                                row.status == RowStatus::WouldChange
+                                    && row.confirmation == ProofStatus::NotChecked
+                            })
+                            && std::fs::read(&jsonl).is_ok_and(|b| b == BAD_JSONL)
+                            && std::fs::read(&csv).is_ok_and(|b| b == BAD_CSV)
+                            && !journal.exists();
+                        if !preview_ok {
+                            return failed(
+                                app,
+                                "the preview changed the folder or its rows".into(),
+                            );
+                        }
+                        app.workshop_run(Mode::Apply);
+                        if app.workshop.busy != Some(Mode::Apply) || app.workshop.task.is_none() {
+                            return failed(app, "the apply did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the apply to answer")
+                    }
+                    2 => {
+                        if app.workshop.busy.is_some() {
+                            if late {
+                                return failed(app, "the apply did not answer".into());
+                            }
+                            return c.waiting("the apply to answer");
+                        }
+                        let Some(run) = app.workshop.report.clone() else {
+                            return failed(app, "no apply report".into());
+                        };
+                        let totals = run.totals();
+                        let rows_ok = !run.preview
+                            && run.rows.len() == 2
+                            && run.rows.iter().all(|row| {
+                                row.status == RowStatus::Changed
+                                    && row.confirmation == ProofStatus::Confirmed
+                                    && row.reason.is_empty()
+                            })
+                            && (totals.changed, totals.confirmed, totals.unconfirmed) == (2, 2, 0)
+                            && totals.unconfirmed == 0
+                            && totals.drifted == 0;
+                        let bytes_ok = std::fs::read(&jsonl).is_ok_and(|b| b == GOOD_JSONL)
+                            && std::fs::read(&csv).is_ok_and(|b| b == GOOD_CSV);
+                        let journal_ok = fix_journal::load(&journal).is_ok_and(|loaded| {
+                            loaded.fix_count() == 2
+                                && loaded.records.iter().all(|record| match record {
+                                    LoadedRecord::Fix(fix) => {
+                                        fix.entry.confirmed == Some(true)
+                                            && fix.entry.actor.as_deref() == Some("window workshop")
+                                            && fix.entry.origin.as_deref() == Some("window")
+                                    }
+                                    _ => false,
+                                })
+                        });
+                        if !(rows_ok && bytes_ok && journal_ok) {
+                            return failed(
+                                app,
+                                format!(
+                                    "apply rows {rows_ok} ({:?}), bytes {bytes_ok}, journal \
+                                     {journal_ok}",
+                                    run.rows
+                                        .iter()
+                                        .map(|r| (r.status, r.confirmation))
+                                        .collect::<Vec<_>>()
+                                ),
+                            );
+                        }
+                        app.export_workshop_report_to(report_md.clone());
+                        if !app.workshop.saving || app.workshop.task.is_none() {
+                            return failed(app, "the report export did not start".into());
+                        }
+                        c.mark_now();
+                        c.mark = 3;
+                        c.waiting("the report pair to land")
+                    }
+                    3 => {
+                        if app.workshop.saving || app.workshop.task.is_some() {
+                            if late {
+                                return failed(app, "the report pair did not land".into());
+                            }
+                            return c.waiting("the report pair to land");
+                        }
+                        let md = match std::fs::read_to_string(&report_md) {
+                            Ok(text) => text,
+                            Err(e) => return failed(app, format!("the markdown report: {e}")),
+                        };
+                        let js = match std::fs::read_to_string(&report_json) {
+                            Ok(text) => text,
+                            Err(e) => return failed(app, format!("the JSON report: {e}")),
+                        };
+                        let parsed = match serde_json::from_str::<serde_json::Value>(&js) {
+                            Ok(value) => value,
+                            Err(e) => {
+                                return failed(app, format!("the JSON report did not parse: {e}"))
+                            }
+                        };
+                        let summary_ok = parsed["summary"]["ok"].as_u64() == Some(2)
+                            && parsed["summary"]["findings"].as_u64() == Some(0)
+                            && parsed["summary"]["refused"].as_u64() == Some(0)
+                            && parsed["summary"]["cancelled"].as_u64() == Some(0);
+                        let rows_ok = parsed["rows"].as_array().is_some_and(|rows| {
+                            rows.len() == 2
+                                && rows.iter().all(|row| {
+                                    row["status"].as_str() == Some("ok")
+                                        && row["changed"].as_u64() == Some(1)
+                                        && row["not_taken"].as_u64() == Some(0)
+                                })
+                                && rows
+                                    .iter()
+                                    .filter_map(|row| row["already"].as_u64())
+                                    .sum::<u64>()
+                                    == 1
+                        });
+                        let md_ok = md.contains("# Verilume report")
+                            && md.contains("2 ok, 0 findings, 0 refused, 0 cancelled")
+                            && md.contains("orders.jsonl")
+                            && md.contains("labels.csv");
+                        quit(app);
+                        check(
+                            summary_ok && rows_ok && md_ok,
+                            format!(
+                                "summary {summary_ok}, rows {rows_ok}, markdown {md_ok}; reports \
+                                 kept at {} and {}",
+                                report_md.display(),
+                                report_json.display()
+                            ),
+                        )
+                    }
+                    _ => {
+                        quit(app);
+                        Step::Fail("unreachable".into())
+                    }
+                }
+            }),
+        );
         // The changes a campaign's ledgers hold, one field of one record per row. The browser
         // answers which round touched a record and what it wrote over, from the same reader an undo
         // trusts and in the order the rounds ran rather than the order a folder named them: a list
@@ -31811,6 +32424,116 @@ r-2
                 check(
                     got == ["fresh::\"N\"", "gone:\"here\":"] as [&str; 2],
                     format!("the rows of a removal and an add: {got:?}"),
+                )
+            })),
+        );
+        // A record's history is every round that touched that record in that file, in the order
+        // the rounds ran: the key is matched whole so a record numbered 1 does not collect the
+        // rounds of a record numbered 10, and the tally states how much of the ledgers was read.
+        s(
+            "ledger window: a record's history lists every round that touched it oldest first",
+            released(Box::new(|app, c| {
+                const RECORDS: &str = "{\"id\":1,\"q\":\"a\"}\n{\"id\":10,\"q\":\"z\"}\n";
+                const P1: &str = "{\"id\":1,\"q\":\"A\"}\n";
+                const P2: &str = "{\"id\":1,\"q\":\"B\"}\n{\"id\":10,\"q\":\"Y\"}\n";
+                let dir = c.file("ledger-history");
+                let (rec, p1, p2) = (
+                    dir.join("r.jsonl"),
+                    dir.join("p1.jsonl"),
+                    dir.join("p2.jsonl"),
+                );
+                let (l1, l2) = (dir.join("l1.jsonl"), dir.join("l2.jsonl"));
+                if c.first() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    let made = std::fs::create_dir_all(&dir)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| std::fs::write(&rec, RECORDS).map_err(|e| e.to_string()))
+                        .and_then(|()| std::fs::write(&p1, P1).map_err(|e| e.to_string()))
+                        .and_then(|()| std::fs::write(&p2, P2).map_err(|e| e.to_string()));
+                    let mut rounds = Ok(());
+                    if made.is_ok() {
+                        for (patch, ledger, actor) in
+                            [(&p1, &l1, "round-one"), (&p2, &l2, "round-two")]
+                        {
+                            let args: Vec<String> = vec![
+                                "repair".into(),
+                                rec.to_string_lossy().into_owned(),
+                                "--patches".into(),
+                                patch.to_string_lossy().into_owned(),
+                                "--ledger".into(),
+                                ledger.to_string_lossy().into_owned(),
+                                "--actor".into(),
+                                actor.into(),
+                                "--in-place".into(),
+                            ];
+                            let (mut out, mut err) = (Vec::new(), Vec::new());
+                            let code = verilume::headless::run(&args, &mut out, &mut err);
+                            if code != 0 {
+                                rounds = Err(format!(
+                                    "the round exited {code}: {}",
+                                    String::from_utf8_lossy(&err)
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                    if let Err(e) = made.and(rounds) {
+                        return Step::Fail(e);
+                    }
+                    app.ledger.ledgers = vec![l2.clone(), l1.clone()];
+                    app.ledger_history(Some(rec.as_path()), "{\"id\":1}");
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if app.ledger.busy {
+                    return if c.over(Duration::from_secs(20)) {
+                        Step::Fail("the history walk neither finished nor answered".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let Some(list) = app.ledger.list.as_ref() else {
+                    return Step::Fail(format!("no history: {}", app.ledger.note));
+                };
+                let Ok(rows) = list.rows.as_ref() else {
+                    return Step::Fail("the ledgers refused the history".into());
+                };
+                let shaped = rows.len() == 2
+                    && rows.iter().all(|r| r.key == "{\"id\":1}" && r.field == "q")
+                    && rows[0].round == 0
+                    && rows[1].round == 1
+                    && rows[0].before.as_deref() == Some("\"a\"")
+                    && rows[0].after.as_deref() == Some("\"A\"")
+                    && rows[1].before.as_deref() == Some("\"A\"")
+                    && rows[1].after.as_deref() == Some("\"B\"")
+                    && rows.iter().all(|r| {
+                        r.origin.as_deref() == Some("command line") && r.confirmed == Some(true)
+                    })
+                    && rows[0].actor.as_deref() == Some("round-one")
+                    && rows[1].actor.as_deref() == Some("round-two")
+                    && rows[0]
+                        .superseded_by
+                        .as_ref()
+                        .is_some_and(|by| by.round == 1)
+                    && rows[1].superseded_by.is_none();
+                let bounded = list.entries == 3
+                    && list.read == 3
+                    && app.ledger.note == "3 entries in the ledgers; 3 read; 2 changes listed.";
+                check(
+                    shaped && bounded,
+                    format!(
+                        "rows {:?}, tally {:?}",
+                        rows.iter()
+                            .map(|r| (
+                                r.round,
+                                r.key.clone(),
+                                r.actor.clone(),
+                                r.before.clone(),
+                                r.after.clone()
+                            ))
+                            .collect::<Vec<_>>(),
+                        app.ledger.note
+                    ),
                 )
             })),
         );

@@ -99,7 +99,7 @@ const NEVER: [&str; 10] = [
 ];
 
 /// Switches whose value is a file or folder the command writes.
-const WRITE: [&str; 8] = [
+const WRITE: [&str; 9] = [
     "-o",
     "--out",
     "--output",
@@ -108,6 +108,7 @@ const WRITE: [&str; 8] = [
     "--patch-dir",
     "--keep",
     "--keep-train",
+    "--report",
 ];
 
 /// The placeholders in a synopsis that stand for something on disk, which is what a root is
@@ -928,7 +929,7 @@ impl Server {
             Err(e) => return refused(e),
         };
         let (mut o, mut e) = (Vec::new(), Vec::new());
-        let code = headless::run(&argv, &mut o, &mut e);
+        let code = headless::run_for(crate::attribution::Origin::Protocol, &argv, &mut o, &mut e);
         let text = String::from_utf8_lossy(&o).into_owned();
         let tail = String::from_utf8_lossy(&e).into_owned();
         let mut red = Redact::new(&self.privacy);
@@ -1725,6 +1726,7 @@ mod tests {
         assert!(params("filter").iter().any(|p| p.key == "pattern"));
         assert!(params("stats").iter().any(|p| p.key == "file" && p.many));
         assert!(params("split").iter().any(|p| p.key == "out_dir" && p.path));
+        assert!(params("filter").iter().any(|p| p.key == "actor" && !p.path));
         assert!(params("csv").iter().any(|p| p.key == "op"));
         assert!(
             !params("filter").iter().any(|p| p.key == "context"),

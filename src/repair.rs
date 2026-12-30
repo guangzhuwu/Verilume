@@ -23,6 +23,9 @@ use crate::encoding::Codec;
 use crate::file::display_path;
 use crate::jobs::{CancelToken, Progress};
 use crate::json::{object_fields, unescape};
+use crate::readback::{
+    check_touched, ExpectedRange, NotConfirmed, ProofCheck, ProofStatus, TargetLabel, TouchedRange,
+};
 
 /// The field records are matched on when nothing says otherwise.
 pub const DEFAULT_KEY: &str = "id";
@@ -347,9 +350,98 @@ pub struct Outcome {
     /// run shows were cut from those bytes, so a file in a legacy code page lists the characters the
     /// editor shows rather than a replacement mark for every one above ASCII.
     pub codec: Codec,
+    /// Records whose written bytes were read back and agreed on disk.
+    pub confirmed: u64,
+    /// Records whose written bytes were not found on disk after the write.
+    pub unconfirmed: u64,
+    /// Targets whose bytes changed underneath the round before they were replaced.
+    pub drifted: u64,
+    /// Non-confirmed write targets, up to [`NOT_CONFIRMED_MAX`].
+    pub not_confirmed: Vec<NotConfirmed>,
+    /// Whether the non-confirmed list stopped at [`NOT_CONFIRMED_MAX`].
+    pub not_confirmed_capped: bool,
+    /// Non-confirmed targets beyond [`NOT_CONFIRMED_MAX`] that were not listed.
+    pub skipped_not_confirmed: u64,
+    #[doc(hidden)]
+    pub touched: Vec<TouchedRange>,
+    #[doc(hidden)]
+    pub expected_bytes: u64,
+    /// Where this run's ledger entries were appended, when it wrote a ledger.
+    pub ledger: Option<LedgerWritten>,
 }
 
+/// The ledger a round was appended to, with how many bytes stood before its entries. The entry line
+/// is counted from those bytes only when a report asks for it, so a campaign that writes no report
+/// does not read its ledger back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerWritten {
+    pub path: PathBuf,
+    pub before: u64,
+    pub entries: u64,
+}
+
+/// How many non-confirmed write targets a report names before it counts the rest.
+pub const NOT_CONFIRMED_MAX: usize = 10_000;
+
 impl Outcome {
+    /// Reads this run's touched ranges back from `path` opened afresh.
+    pub fn proof_on_disk(&self, path: &Path) -> ProofCheck {
+        check_touched(path, &self.touched, Some(self.expected_bytes))
+    }
+
+    /// Records a read-back result, naming failures up to [`NOT_CONFIRMED_MAX`].
+    pub fn record_proof(&mut self, check: &ProofCheck) {
+        self.confirmed += check.agreed_weight;
+        self.unconfirmed += check.failed_weight;
+        self.push_not_confirmed(&check.failures);
+    }
+
+    fn push_not_confirmed(&mut self, failures: &[NotConfirmed]) {
+        for failure in failures {
+            if self.not_confirmed.len() < NOT_CONFIRMED_MAX {
+                self.not_confirmed.push(failure.clone());
+            } else {
+                self.not_confirmed_capped = true;
+                self.skipped_not_confirmed += 1;
+            }
+        }
+    }
+
+    /// Records the semantic verification result for a packed container whose bytes cannot be
+    /// range-read without unpacking the whole stream.
+    pub fn record_semantic_proof(&mut self, check: &Check) {
+        let wrong: BTreeSet<&str> = check.wrong.iter().map(String::as_str).collect();
+        let mut failures = Vec::new();
+        let mut failed = 0u64;
+        for a in &self.applied {
+            if !wrong.contains(a.key_json.as_str()) {
+                continue;
+            }
+            failed += 1;
+            let drifted = check.drifted.iter().find(|d| d.key == a.key_json);
+            let fields: Vec<String> = match drifted {
+                Some(d) => vec![d.field.clone()],
+                None => a.edits.iter().map(|e| e.field.clone()).collect(),
+            };
+            failures.push(NotConfirmed {
+                target: TargetLabel::Named(format!(
+                    "record {} at line {} (field {})",
+                    a.key_json,
+                    a.line,
+                    fields.join(", ")
+                ))
+                .words(),
+                status: ProofStatus::Unconfirmed,
+                expected: drifted.map(|d| d.meant.clone()).unwrap_or_default(),
+                observed: drifted.map(|d| d.says.clone()).unwrap_or_default(),
+                reason: "the file does not say what the correction says".to_string(),
+            });
+        }
+        self.confirmed += self.applied.len() as u64 - failed;
+        self.unconfirmed += failed;
+        self.push_not_confirmed(&failures);
+    }
+
     /// The corrections this file would not take because its records disagree with them: a field the
     /// record never had, a key that stands for more than one record, a key the file does not hold, and a
     /// line that named one of the corrected fields twice. A field the run's own rule held back is not
@@ -1802,6 +1894,8 @@ pub struct Merged {
     pub changes: u64,
     /// Records more than one round spoke about, which the merged file holds as a single entry.
     pub folded: u64,
+    /// Folded records whose entries named different entry points.
+    pub cross_origin: u64,
     pub key: Vec<String>,
     pub target: Option<PathBuf>,
     /// Every records file the merged entries name, in the order the rounds first spoke of them. One
@@ -1888,9 +1982,39 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
             if old.at.is_none() {
                 old.at = cell.at;
             }
+            if old.history.is_empty() {
+                old.history.push(FoldMark::of(old));
+            }
+            if cell.history.is_empty() {
+                old.history.push(FoldMark::of(cell));
+            } else {
+                old.history.extend(cell.history.iter().cloned());
+            }
+            if cell.origin.is_some() {
+                old.origin.clone_from(&cell.origin);
+            }
+            if cell.actor.is_some() {
+                old.actor.clone_from(&cell.actor);
+            }
+            if cell.confirmed.is_some() {
+                old.confirmed = cell.confirmed;
+            }
             folded += 1;
         }
     }
+    // A folded entry whose rounds came through different entry points: both origins stay in its
+    // history, so the report counts each record once rather than each fold that met a new origin.
+    let cross_origin = cells
+        .iter()
+        .filter(|cell| {
+            let origins: BTreeSet<&str> = cell
+                .history
+                .iter()
+                .filter_map(|mark| mark.origin.as_deref())
+                .collect();
+            origins.len() > 1
+        })
+        .count() as u64;
     let target = rounds.iter().find_map(|r| r.rows.target.clone());
     let key = rounds
         .first()
@@ -1929,6 +2053,7 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
         records: cells.len() as u64,
         changes: cells.iter().map(|c| c.changes.len() as u64).sum(),
         folded,
+        cross_origin,
         key,
         target,
         files: homes,
@@ -1977,10 +2102,94 @@ fn merged_line(target: Option<&Path>, cell: &Cell) -> String {
             name(&where_.display().to_string())
         ));
     }
-    format!(
-        "{}\"line\":{},\"key\":{},\"changes\":[{changes}]}}",
+    let mut out = format!(
+        "{}\"line\":{},\"key\":{},\"changes\":[{changes}]",
         out, cell.line, cell.key_json
-    )
+    );
+    if let Some(origin) = &cell.origin {
+        out.push_str(&format!(",\"origin\":{}", name(origin)));
+    }
+    if let Some(actor) = &cell.actor {
+        out.push_str(&format!(",\"actor\":{}", name(actor)));
+    }
+    if let Some(confirmed) = cell.confirmed {
+        out.push_str(&format!(",\"confirmed\":{confirmed}"));
+    }
+    if !cell.history.is_empty() {
+        let new_shape = cell
+            .history
+            .iter()
+            .any(|m| m.origin.is_some() || m.actor.is_some() || m.confirmed.is_some());
+        if new_shape {
+            let strings = |pick: fn(&FoldMark) -> Option<String>| -> Option<Vec<Option<String>>> {
+                let mut any = false;
+                let values: Vec<Option<String>> = cell
+                    .history
+                    .iter()
+                    .map(|m| {
+                        let v = pick(m);
+                        any |= v.is_some();
+                        v
+                    })
+                    .collect();
+                any.then_some(values)
+            };
+            if let Some(origins) = strings(|m| m.origin.clone()) {
+                out.push_str(",\"origins\":[");
+                for (i, value) in origins.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    match value {
+                        Some(v) => out.push_str(&name(v)),
+                        None => out.push_str("null"),
+                    }
+                }
+                out.push(']');
+            }
+            if let Some(actors) = strings(|m| m.actor.clone()) {
+                out.push_str(",\"actors\":[");
+                for (i, value) in actors.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    match value {
+                        Some(v) => out.push_str(&name(v)),
+                        None => out.push_str("null"),
+                    }
+                }
+                out.push(']');
+            }
+            if cell.history.iter().any(|m| m.confirmed.is_some()) {
+                out.push_str(",\"proofs\":[");
+                for (i, m) in cell.history.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    match m.confirmed {
+                        Some(v) => out.push_str(if v { "true" } else { "false" }),
+                        None => out.push_str("null"),
+                    }
+                }
+                out.push(']');
+            }
+            if cell.history.iter().any(|m| m.at.is_some()) {
+                out.push_str(",\"times\":[");
+                for (i, m) in cell.history.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    match m.at {
+                        Some(v) => out.push_str(&v.to_string()),
+                        None => out.push_str("null"),
+                    }
+                }
+                out.push(']');
+            }
+        }
+    }
+    out.push('}');
+    out
 }
 
 /// One field a ledger recorded, with how often it was written and how it came about.
@@ -2039,6 +2248,26 @@ struct Change {
     gone: bool,
 }
 
+/// One entry's attribution and proof, kept when two rounds are folded into one merged entry.
+#[derive(Clone, Default)]
+struct FoldMark {
+    at: Option<u64>,
+    origin: Option<String>,
+    actor: Option<String>,
+    confirmed: Option<bool>,
+}
+
+impl FoldMark {
+    fn of(cell: &Cell) -> FoldMark {
+        FoldMark {
+            at: cell.at,
+            origin: cell.origin.clone(),
+            actor: cell.actor.clone(),
+            confirmed: cell.confirmed,
+        }
+    }
+}
+
 /// One ledger entry: the record it speaks for and what it says happened to it.
 #[derive(Clone)]
 struct Cell {
@@ -2053,7 +2282,83 @@ struct Cell {
     /// The file the entry says it recorded, which is how one ledger can hold the rounds of a folder
     /// of records files without their records being read as each other's.
     target: Option<PathBuf>,
+    /// Where the entry was read: the ledger it came from and its line there.
+    ledger: PathBuf,
+    entry_line: u64,
     changes: Vec<Change>,
+    /// Entry point, caller label and read-back result, absent on entries written before they existed.
+    origin: Option<String>,
+    actor: Option<String>,
+    confirmed: Option<bool>,
+    /// Per-entry marks kept when a merge folded several rounds into this one.
+    history: Vec<FoldMark>,
+}
+
+/// Reads the arrays a merged entry keeps for its folded rounds, so merging a merged ledger again
+/// does not lose the per-entry origin, time or proof status it carries.
+fn folded_marks(
+    origins: Option<&[u8]>,
+    actors: Option<&[u8]>,
+    proofs: Option<&[u8]>,
+    times: Option<&[u8]>,
+) -> Result<Vec<FoldMark>, &'static str> {
+    let parse = |raw: Option<&[u8]>| -> Result<Option<Vec<serde_json::Value>>, &'static str> {
+        let Some(raw) = raw else { return Ok(None) };
+        let value: serde_json::Value = serde_json::from_slice(raw.trim_ascii())
+            .map_err(|_| "holds folded fields that are not JSON arrays")?;
+        match value {
+            serde_json::Value::Null => Ok(None),
+            serde_json::Value::Array(items) => Ok(Some(items)),
+            _ => Err("holds folded fields that are not JSON arrays"),
+        }
+    };
+    let origins = parse(origins)?;
+    let actors = parse(actors)?;
+    let proofs = parse(proofs)?;
+    let times = parse(times)?;
+    let len = [&origins, &actors, &proofs, &times]
+        .into_iter()
+        .filter_map(|a| a.as_ref().map(Vec::len))
+        .next();
+    let Some(len) = len else {
+        return Ok(Vec::new());
+    };
+    for array in [&origins, &actors, &proofs, &times].into_iter().flatten() {
+        if array.len() != len {
+            return Err("holds folded fields of different lengths");
+        }
+    }
+    let text = |array: &Option<Vec<serde_json::Value>>,
+                i: usize|
+     -> Result<Option<String>, &'static str> {
+        match array.as_ref().map(|a| &a[i]) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err("holds folded fields with an unexpected type"),
+        }
+    };
+    let mut out = Vec::with_capacity(len);
+    for i in 0..len {
+        let confirmed = match proofs.as_ref().map(|a| &a[i]) {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::Bool(b)) => Some(*b),
+            Some(_) => return Err("holds folded fields with an unexpected type"),
+        };
+        let at = match times.as_ref().map(|a| &a[i]) {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => match v.as_u64() {
+                Some(ms) => Some(ms),
+                None => return Err("holds folded fields with an unexpected type"),
+            },
+        };
+        out.push(FoldMark {
+            at,
+            origin: text(&origins, i)?,
+            actor: text(&actors, i)?,
+            confirmed,
+        });
+    }
+    Ok(out)
 }
 
 /// What one ledger holds, read before deciding whether it can be applied: the entries that could
@@ -2207,13 +2512,58 @@ fn walk(ledger: &Path, mut keep: impl FnMut(Cell) -> bool) -> Result<(Rows, bool
                 token(&raw_key[r.clone()])
             })
             .collect();
+        let optional_text = |want: &str| -> Result<Option<String>, ()> {
+            match field(want).map(|v| v.trim_ascii()) {
+                None | Some(b"null") => Ok(None),
+                Some(v) if v.first() == Some(&b'"') => Ok(Some(unescape(v))),
+                Some(_) => Err(()),
+            }
+        };
+        let Ok(origin) = optional_text("origin") else {
+            out.refused
+                .push(oops("holds an origin that is not a string"));
+            continue;
+        };
+        let Ok(actor) = optional_text("actor") else {
+            out.refused
+                .push(oops("holds an actor that is not a string"));
+            continue;
+        };
+        let confirmed = match field("confirmed").map(|v| v.trim_ascii()) {
+            None | Some(b"null") => None,
+            Some(b"true") => Some(true),
+            Some(b"false") => Some(false),
+            Some(_) => {
+                out.refused
+                    .push(oops("holds a confirmed that is not a boolean"));
+                continue;
+            }
+        };
+        let history = match folded_marks(
+            field("origins"),
+            field("actors"),
+            field("proofs"),
+            field("times"),
+        ) {
+            Ok(h) => h,
+            Err(what) => {
+                out.refused.push(oops(what));
+                continue;
+            }
+        };
         if !keep(Cell {
             line: field("line").and_then(time).unwrap_or(at),
             at: stamped,
             key_json: String::from_utf8_lossy(raw_key).into_owned(),
             tokens,
             target: named,
+            ledger: ledger.to_path_buf(),
+            entry_line: at,
             changes: held,
+            origin,
+            actor,
+            confirmed,
+            history,
         }) {
             return Ok((out, true));
         }
@@ -2245,6 +2595,16 @@ pub struct LedgerChange {
     pub after: Option<String>,
     pub added: bool,
     pub gone: bool,
+    /// The later entry that changed the same field of the same record again, when one exists.
+    pub superseded_by: Option<LedgerSource>,
+}
+
+/// Where a ledger row came from: the ledger file and the entry's line within it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerSource {
+    pub round: usize,
+    pub ledger: PathBuf,
+    pub line: u64,
 }
 
 /// One ledger entry as a browser of the rounds reads it: the record it speaks for and what it says
@@ -2255,34 +2615,73 @@ pub struct LedgerChange {
 pub struct LedgerEntry {
     pub round: usize,
     pub line: u64,
+    /// The ledger file this entry was read from and its line within it.
+    pub ledger: PathBuf,
+    pub entry_line: u64,
     pub at: Option<u64>,
     /// The record's key as the ledger wrote it, which is what a later write matches the record with.
     pub key: String,
     /// The records file the entry names, absent when it names none.
     pub file: Option<PathBuf>,
     pub changes: Vec<LedgerChange>,
+    /// Entry point and caller label, absent on entries written before they existed.
+    pub origin: Option<String>,
+    pub actor: Option<String>,
+    /// Whether the round's staged read-back agreed, absent on older entries.
+    pub confirmed: Option<bool>,
 }
 
 impl LedgerEntry {
-    /// The entry a browser is shown, made from the entry the ledger was read into.
-    fn read(round: usize, cell: Cell) -> LedgerEntry {
-        LedgerEntry {
-            round,
-            line: cell.line,
-            at: cell.at,
-            key: cell.key_json,
-            file: cell.target,
-            changes: cell
-                .changes
-                .into_iter()
-                .map(|c| LedgerChange {
+    /// The entry a browser is shown, made from the entry the ledger was read into. `last` maps each
+    /// record field to the last entry that touched it, so an earlier row says which later round
+    /// superseded it for that field.
+    fn read(
+        round: usize,
+        cell: Cell,
+        group: usize,
+        last: &HashMap<(usize, Vec<String>, String), (usize, u64)>,
+        meta: &[Meta],
+    ) -> LedgerEntry {
+        let tokens = cell.tokens;
+        let entry_line = cell.entry_line;
+        let changes = cell
+            .changes
+            .into_iter()
+            .map(|c| {
+                let key = (group, tokens.clone(), c.field.clone());
+                let superseded_by = last.get(&key).and_then(|&(r, l)| {
+                    if (r, l) == (round, entry_line) {
+                        None
+                    } else {
+                        Some(LedgerSource {
+                            round: r,
+                            ledger: meta[r].rows.file.clone(),
+                            line: l,
+                        })
+                    }
+                });
+                LedgerChange {
                     field: c.field,
                     before: c.before.map(|v| String::from_utf8_lossy(&v).into_owned()),
                     after: c.after.map(|v| String::from_utf8_lossy(&v).into_owned()),
                     added: c.added,
                     gone: c.gone,
-                })
-                .collect(),
+                    superseded_by,
+                }
+            })
+            .collect();
+        LedgerEntry {
+            round,
+            line: cell.line,
+            ledger: cell.ledger,
+            entry_line,
+            at: cell.at,
+            key: cell.key_json,
+            file: cell.target,
+            changes,
+            origin: cell.origin,
+            actor: cell.actor,
+            confirmed: cell.confirmed,
         }
     }
 }
@@ -2313,6 +2712,8 @@ pub struct EntryWalk {
 struct Meta {
     order: (u64, u64, usize),
     rows: Rows,
+    /// The last line of this ledger that touched each record field, keyed by the records file group.
+    marks: HashMap<(usize, Vec<String>, String), u64>,
 }
 
 /// Read a campaign's ledgers entry by entry, oldest round first, without holding the entries: a
@@ -2339,13 +2740,26 @@ pub fn for_each_entry(
     // Each ledger read once for what it says about itself, holding nothing of its entries: the
     // counts and the order come from this read, and the entries themselves from the next one.
     let mut meta: Vec<Meta> = Vec::new();
+    // Groups spellings of one records file together once for both reads, so a supersession found in
+    // the first pass names the same file in the second.
+    let mut groups = Seen::default();
     for (n, one) in ledgers.iter().enumerate() {
         if watch.stopped() {
             return Err("cancelled".into());
         }
-        // Said yes to every entry and kept none of it: saying no would end the read, and the counts
-        // below are asked of the whole file.
-        let (got, _) = walk(one, |_| true)?;
+        // A ledger is read once for its counts and the last line of each field, and its entries are
+        // read again below to stream them: a browser stops early and still knows every count.
+        let mut marks: HashMap<(usize, Vec<String>, String), u64> = HashMap::new();
+        let (got, _) = walk(one, |cell| {
+            let group = groups.at(cell.target.as_deref());
+            for change in &cell.changes {
+                marks.insert(
+                    (group, cell.tokens.clone(), change.field.clone()),
+                    cell.entry_line,
+                );
+            }
+            true
+        })?;
         if got.key.is_empty() {
             return Err(nothing_to_undo(one));
         }
@@ -2357,11 +2771,18 @@ pub fn for_each_entry(
         meta.push(Meta {
             order: round_key(got.first_at, one, n),
             rows: got,
+            marks,
         });
     }
     meta.sort_by_key(|m| m.order);
     out.key
         .clone_from(&meta.first().expect("a ledger that says its key").rows.key);
+    let mut last: HashMap<(usize, Vec<String>, String), (usize, u64)> = HashMap::new();
+    for (round, one) in meta.iter().enumerate() {
+        for (key, line) in &one.marks {
+            last.insert(key.clone(), (round, *line));
+        }
+    }
     // One records file is one row however many ways its rounds spelled it, which is the folding
     // `Rounds::read` does for the same reason.
     let mut seen = Seen::default();
@@ -2397,7 +2818,8 @@ pub fn for_each_entry(
                 cut = true;
                 return false;
             }
-            let entry = LedgerEntry::read(round, cell);
+            let group = groups.at(cell.target.as_deref());
+            let entry = LedgerEntry::read(round, cell, group, &last, &meta);
             out.shown += 1;
             keep(&entry)
         })?;
@@ -2407,6 +2829,283 @@ pub fn for_each_entry(
         if early {
             out.stopped = true;
             break;
+        }
+    }
+    Ok(out)
+}
+
+/// How one recorded field stands against the file as it is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReconStatus {
+    /// The file still says what this entry left for the field.
+    StillMatching,
+    /// A later round changed the same field of the same record, so this entry no longer owns it.
+    Superseded,
+    /// The file says something else for the field, or the record is gone.
+    Drifted,
+    /// The entry names a file that cannot be found, or names none at all.
+    MissingTarget,
+}
+
+impl ReconStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReconStatus::StillMatching => "still matching",
+            ReconStatus::Superseded => "superseded",
+            ReconStatus::Drifted => "drifted",
+            ReconStatus::MissingTarget => "missing target",
+        }
+    }
+}
+
+/// One entry's field in a reconciliation, with the ledger source it was read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReconRow {
+    pub ledger: PathBuf,
+    pub entry_line: u64,
+    pub round: usize,
+    /// The record's line in the records file when the round was written.
+    pub line: u64,
+    pub key: String,
+    pub file: Option<PathBuf>,
+    pub field: String,
+    pub status: ReconStatus,
+    /// What the entry left the field saying; `None` means the field was taken out or absent.
+    pub expected: Option<String>,
+    /// What the file says for the field now; `None` means absent or no record.
+    pub observed: Option<String>,
+    pub reason: String,
+    /// The later entry that superseded this one, when one did.
+    pub superseded_by: Option<LedgerSource>,
+}
+
+/// What a reconciliation over one ledger or a campaign's rounds came to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reconciled {
+    pub entries: u64,
+    pub still_matching: u64,
+    pub superseded: u64,
+    pub drifted: u64,
+    pub missing_targets: u64,
+    /// Records files the walk saw, each named once in the order the rounds first named them.
+    pub files: Vec<PathBuf>,
+    pub rows: Vec<ReconRow>,
+}
+
+type FieldValues = HashMap<String, Vec<String>>;
+type RecordFields = HashMap<Vec<String>, FieldValues>;
+
+/// The fields of one records file as they stand now, keyed by the record's key tokens.
+fn current_fields(path: &Path, key: &[String]) -> Result<RecordFields, String> {
+    let mut file = lines(path)?;
+    let mut line = Vec::new();
+    let mut out: RecordFields = HashMap::new();
+    loop {
+        line.clear();
+        if read_line(&mut file, path, &mut line)? == 0 {
+            break;
+        }
+        let (_, text, _) = parts(&line);
+        if text.trim_ascii().is_empty() {
+            continue;
+        }
+        let Some(fields) = object_fields(text) else {
+            continue;
+        };
+        let Some(tokens) = key_of(&fields, text, key) else {
+            continue;
+        };
+        let record = out.entry(tokens).or_default();
+        for (name, range) in fields {
+            let raw = String::from_utf8_lossy(&text[range])
+                .trim_ascii()
+                .to_string();
+            record.entry(name).or_default().push(raw);
+        }
+    }
+    Ok(out)
+}
+
+/// Compares each recorded entry against the files as they are now. The order is the one an undo
+/// walks — oldest `at` first, ties in the order the rounds were named, entries in ledger order — so a
+/// reconciliation and a revert never disagree about which round came first. A missing file is reported
+/// against every entry that named it and the walk goes on over the other files.
+pub fn reconcile_entries(ledgers: &[PathBuf]) -> Result<Reconciled, String> {
+    let rounds = rounds(ledgers)?;
+    let mut out = Reconciled::default();
+    if rounds.is_empty() {
+        return Ok(out);
+    }
+    let key = rounds[0].rows.key.clone();
+    let mut seen_files = Seen::default();
+    let mut groups = Seen::default();
+    let mut last: HashMap<(usize, Vec<String>, String), (usize, u64)> = HashMap::new();
+    for (round, one) in rounds.iter().enumerate() {
+        for cell in &one.rows.cells {
+            if let Some(named) = &cell.target {
+                let at = seen_files.at(Some(named));
+                if at == out.files.len() {
+                    out.files.push(named.clone());
+                }
+            }
+            let group = groups.at(cell.target.as_deref());
+            out.entries += 1;
+            for change in &cell.changes {
+                last.insert(
+                    (group, cell.tokens.clone(), change.field.clone()),
+                    (round, cell.entry_line),
+                );
+            }
+        }
+    }
+    let mut snaps: HashMap<PathBuf, RecordFields> = HashMap::new();
+    for (round, one) in rounds.iter().enumerate() {
+        for cell in &one.rows.cells {
+            let group = groups.at(cell.target.as_deref());
+            let resolved = cell.target.as_ref().and_then(|named| {
+                if named.exists() {
+                    return Some(named.clone());
+                }
+                let base = named.file_name()?;
+                rounds.iter().find_map(|round| {
+                    round
+                        .rows
+                        .file
+                        .parent()
+                        .filter(|dir| !dir.as_os_str().is_empty())
+                        .map(|dir| dir.join(base))
+                        .filter(|beside| beside.exists())
+                })
+            });
+            let snap_key = resolved
+                .as_ref()
+                .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()));
+            if let (Some(path), Some(key_path)) = (&resolved, &snap_key) {
+                if !snaps.contains_key(key_path) {
+                    let got = current_fields(path, &key)?;
+                    snaps.insert(key_path.clone(), got);
+                }
+            }
+            for change in &cell.changes {
+                let tuple = (group, cell.tokens.clone(), change.field.clone());
+                let superseded = last.get(&tuple).and_then(|&(r, l)| {
+                    if (r, l) == (round, cell.entry_line) {
+                        None
+                    } else {
+                        Some(LedgerSource {
+                            round: r,
+                            ledger: rounds[r].rows.file.clone(),
+                            line: l,
+                        })
+                    }
+                });
+                let expected = if change.gone {
+                    None
+                } else {
+                    change
+                        .after
+                        .as_ref()
+                        .map(|v| String::from_utf8_lossy(v).trim_ascii().to_string())
+                };
+                let mut observed: Option<String> = None;
+                let reason: String;
+                let status = if resolved.is_none() {
+                    reason = match &cell.target {
+                        Some(named) => {
+                            format!("the target file {} is missing", display_path(named))
+                        }
+                        None => "the entry names no target file".to_string(),
+                    };
+                    ReconStatus::MissingTarget
+                } else if let Some(by) = &superseded {
+                    reason = format!(
+                        "superseded by round {} at {} line {}",
+                        by.round,
+                        display_path(&by.ledger),
+                        by.line
+                    );
+                    ReconStatus::Superseded
+                } else {
+                    let snap = snap_key
+                        .as_ref()
+                        .and_then(|sk| snaps.get(sk))
+                        .expect("the file was read before its entries were compared");
+                    match snap.get(&cell.tokens) {
+                        None => {
+                            reason =
+                                format!("the record {} is no longer in the file", cell.key_json);
+                            ReconStatus::Drifted
+                        }
+                        Some(record) => {
+                            let held = record.get(&change.field);
+                            observed = held.map(|values| {
+                                if values.len() == 1 {
+                                    values[0].clone()
+                                } else {
+                                    values.join(" ")
+                                }
+                            });
+                            match (expected.as_deref(), held) {
+                                (None, None) => {
+                                    reason = "the field is absent as the entry left it".to_string();
+                                    ReconStatus::StillMatching
+                                }
+                                (Some(want), Some(values))
+                                    if values.len() == 1
+                                        && values[0].trim_ascii() == want.trim_ascii() =>
+                                {
+                                    reason = "the file says what the entry left".to_string();
+                                    ReconStatus::StillMatching
+                                }
+                                (Some(want), Some(values)) if values.len() > 1 => {
+                                    reason = format!(
+                                        "the field is named more than once, expected {want}"
+                                    );
+                                    ReconStatus::Drifted
+                                }
+                                (Some(want), None) => {
+                                    reason = format!("the field is absent, expected {want}");
+                                    ReconStatus::Drifted
+                                }
+                                (Some(want), Some(_)) => {
+                                    reason = format!(
+                                        "holds {}, expected {want}",
+                                        observed.as_deref().unwrap_or("nothing")
+                                    );
+                                    ReconStatus::Drifted
+                                }
+                                (None, Some(_)) => {
+                                    reason = format!(
+                                        "holds {}, expected nothing",
+                                        observed.as_deref().unwrap_or("nothing")
+                                    );
+                                    ReconStatus::Drifted
+                                }
+                            }
+                        }
+                    }
+                };
+                match status {
+                    ReconStatus::StillMatching => out.still_matching += 1,
+                    ReconStatus::Superseded => out.superseded += 1,
+                    ReconStatus::Drifted => out.drifted += 1,
+                    ReconStatus::MissingTarget => out.missing_targets += 1,
+                }
+                out.rows.push(ReconRow {
+                    ledger: cell.ledger.clone(),
+                    entry_line: cell.entry_line,
+                    round,
+                    line: cell.line,
+                    key: cell.key_json.clone(),
+                    file: resolved.clone().or_else(|| cell.target.clone()),
+                    field: change.field.clone(),
+                    status,
+                    expected,
+                    observed,
+                    reason,
+                    superseded_by: superseded,
+                });
+            }
         }
     }
     Ok(out)
@@ -2926,6 +3625,7 @@ pub fn merge<W: Write>(
     };
     let mut line = Vec::new();
     let mut at = 0u64;
+    let mut out_pos = 0u64;
     loop {
         line.clear();
         if read_line(&mut file, target, &mut line)? == 0 {
@@ -2934,28 +3634,28 @@ pub fn merge<W: Write>(
         at += 1;
         let (mark, text, term) = parts(&line);
         if text.trim_ascii().is_empty() {
-            emit(sink, mark, text, term)?;
+            out_pos += emit(sink, mark, text, term)?;
             continue;
         }
         let Some(fields) = object_fields(text) else {
             out.untouched += 1;
-            emit(sink, mark, text, term)?;
+            out_pos += emit(sink, mark, text, term)?;
             continue;
         };
         out.records += 1;
         let Some(token) = key_of(&fields, text, key) else {
             out.untouched += 1;
-            emit(sink, mark, text, term)?;
+            out_pos += emit(sink, mark, text, term)?;
             continue;
         };
         match seen.get(&token).copied().unwrap_or(0) {
-            0 => emit(sink, mark, text, term)?,
+            0 => out_pos += emit(sink, mark, text, term)?,
             n if n > 1 => {
                 let shown = key_json(&fields, text, key);
                 if !out.ambiguous.contains(&shown) {
                     out.ambiguous.push(shown);
                 }
-                emit(sink, mark, text, term)?;
+                out_pos += emit(sink, mark, text, term)?;
             }
             _ => {
                 let fix = held.get(&token).expect("counted from the same keys");
@@ -2963,11 +3663,11 @@ pub fn merge<W: Write>(
                 match rewrite(text, &fields, fix, rule) {
                     Rewritten::Same => {
                         out.already += 1;
-                        emit(sink, mark, text, term)?;
+                        out_pos += emit(sink, mark, text, term)?;
                     }
                     Rewritten::Refused => {
                         out.repeated += 1;
-                        emit(sink, mark, text, term)?;
+                        out_pos += emit(sink, mark, text, term)?;
                     }
                     // The record goes back as it stood; only the fields the rule would not add are
                     // said, with the patch file and line that named them and the nearest name the
@@ -2994,7 +3694,7 @@ pub fn merge<W: Write>(
                                     patch,
                                 }
                             }));
-                        emit(sink, mark, text, term)?;
+                        out_pos += emit(sink, mark, text, term)?;
                     }
                     Rewritten::Wrote(body, edits, refused) => {
                         for r in refused {
@@ -3016,12 +3716,24 @@ pub fn merge<W: Write>(
                                 });
                             }
                         }
+                        let fields: Vec<String> = edits.iter().map(|e| e.field.clone()).collect();
+                        let body_at = out_pos;
+                        out_pos += emit(sink, mark, &body, term)?;
+                        out.touched.push(TouchedRange {
+                            target: TargetLabel::Named(format!(
+                                "record {} at line {} (field {})",
+                                shown,
+                                at,
+                                fields.join(", ")
+                            )),
+                            range: ExpectedRange::of(body_at + mark.len() as u64, &body),
+                            weight: 1,
+                        });
                         out.applied.push(Applied {
                             line: at,
                             key_json: shown,
                             edits,
                         });
-                        emit(sink, mark, &body, term)?;
                     }
                 }
             }
@@ -3036,15 +3748,17 @@ pub fn merge<W: Write>(
             patch: f.from.clone(),
         })
         .collect();
+    out.expected_bytes = out_pos;
     Ok(out)
 }
 
 /// The line as it stands, or as the patch rewrote it, with its mark and its break kept.
-fn emit<W: Write>(sink: &mut W, mark: &[u8], body: &[u8], term: &[u8]) -> Result<(), String> {
+fn emit<W: Write>(sink: &mut W, mark: &[u8], body: &[u8], term: &[u8]) -> Result<u64, String> {
     sink.write_all(mark)
         .and_then(|_| sink.write_all(body))
         .and_then(|_| sink.write_all(term))
-        .map_err(|e| format!("writing the repaired file: {e}"))
+        .map_err(|e| format!("writing the repaired file: {e}"))?;
+    Ok((mark.len() + body.len() + term.len()) as u64)
 }
 
 /// How many times each corrected key appears in the file. A key that appears twice is
@@ -3253,6 +3967,15 @@ fn verify_sampled(
 /// counts milliseconds since the epoch because a campaign's rounds land inside one second, and
 /// undoing them together needs to know which of two ledgers was written first.
 pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
+    ledger_line_marked(repaired, a, at, &crate::attribution::Mark::default())
+}
+
+fn ledger_line_marked(
+    repaired: &Path,
+    a: &Applied,
+    at: u64,
+    mark: &crate::attribution::Mark,
+) -> String {
     let mut changes = String::new();
     for (i, e) in a.edits.iter().enumerate() {
         if i > 0 {
@@ -3274,12 +3997,23 @@ pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
             name(&e.field)
         ));
     }
-    format!(
-        "{{\"at\":{at},\"file\":{},\"line\":{},\"key\":{},\"changes\":[{changes}]}}",
+    let mut out = format!(
+        "{{\"at\":{at},\"file\":{},\"line\":{},\"key\":{},\"changes\":[{changes}]",
         name(&repaired.display().to_string()),
         a.line,
         a.key_json
-    )
+    );
+    if let Some(origin) = &mark.origin {
+        out.push_str(&format!(",\"origin\":{}", name(origin)));
+    }
+    if let Some(actor) = &mark.actor {
+        out.push_str(&format!(",\"actor\":{}", name(actor)));
+    }
+    if let Some(confirmed) = mark.confirmed {
+        out.push_str(&format!(",\"confirmed\":{confirmed}"));
+    }
+    out.push('}');
+    out
 }
 
 /// What a run may do to the shape of a record. A patch file says what a field should say, and a
@@ -3313,12 +4047,23 @@ impl Rule<'_> {
     }
 }
 
-/// How an in-place repair is watched from outside: a progress bar and a way to stop. Both are
-/// `None` for a script that waits for nothing, which is how the command line runs it.
+/// Whether a repair reads its written bytes back from disk before and after publication. On is
+/// the default; Off exists so the benchmark can measure what the read-back costs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Proof {
+    #[default]
+    On,
+    Off,
+}
+
+/// How an in-place repair is watched from outside: a progress bar, a way to stop, and whether its
+/// written bytes are proven on disk. The first two are `None` for a script that waits for nothing,
+/// which is how the command line runs it.
 #[derive(Default)]
 pub struct Watch<'a> {
     pub progress: Option<&'a Progress>,
     pub cancel: Option<&'a CancelToken>,
+    pub proof: Proof,
 }
 
 impl Watch<'_> {
@@ -3390,19 +4135,21 @@ pub fn watched<'a, W: Write + 'a>(sink: W, watch: &'a Watch<'a>) -> impl Write +
 /// A ledger named or written as a packed file is refused: the round appended past its trailer would
 /// be the one an undo cannot find.
 pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, String> {
+    let mark = crate::attribution::mark(Some(true));
     let body: String = outcome
         .applied
         .iter()
         .map(|x| {
             format!(
                 "{}\n",
-                ledger_line(
+                ledger_line_marked(
                     repaired,
                     x,
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_millis() as u64)
-                        .unwrap_or(0)
+                        .unwrap_or(0),
+                    &mark
                 )
             )
         })
@@ -3491,7 +4238,7 @@ pub fn in_place(
         )
         .map_err(|e| format!("writing “{}”: {e}", display_path(target)))?;
         let mut w = Watched { w: writer, watch };
-        let outcome = merge(target, fixes, key, rule, &mut w)?;
+        let mut outcome = merge(target, fixes, key, rule, &mut w)?;
         w.flush()
             .map_err(|e| format!("writing “{}”: {e}", display_path(target)))?;
         // A packed stream is not a file until its trailer is written, and nothing may move before it.
@@ -3508,11 +4255,30 @@ pub fn in_place(
         if !check.wrong.is_empty() {
             return Err(check.words());
         }
+        if kind.is_none() && watch.proof == Proof::On {
+            let pre = outcome.proof_on_disk(&temp);
+            if !pre.agrees() {
+                return Err(format!(
+                    "the new file did not read back as written: {}",
+                    pre.words()
+                ));
+            }
+        }
         if let Some(why) = refused() {
             return Err(why);
         }
         let had = match ledger {
-            Some(l) => Some((l.to_path_buf(), record(l, target, &outcome)?)),
+            Some(l) => {
+                let before = record(l, target, &outcome)?;
+                if before > 0 || !outcome.applied.is_empty() {
+                    outcome.ledger = Some(LedgerWritten {
+                        path: l.to_path_buf(),
+                        before,
+                        entries: outcome.applied.len() as u64,
+                    });
+                }
+                Some((l.to_path_buf(), before))
+            }
             None => None,
         };
         match crate::save::finalize(&temp, target, backup) {
@@ -3528,10 +4294,21 @@ pub fn in_place(
     // After a swap the name is gone, so this only clears the temp file of an attempt that stopped
     // short of one.
     let _ = std::fs::remove_file(&temp);
-    let outcome = done?;
-    let check = verify(target, fixes, key, rule)?;
-    if !check.wrong.is_empty() {
-        return Err(check.words());
+    let mut outcome = done?;
+    if outcome.applied.is_empty() {
+        return Ok(outcome);
+    }
+    if watch.proof == Proof::On {
+        match kind {
+            None => {
+                let check = outcome.proof_on_disk(target);
+                outcome.record_proof(&check);
+            }
+            Some(_) => {
+                let check = verify(target, fixes, key, rule)?;
+                outcome.record_semantic_proof(&check);
+            }
+        }
     }
     Ok(outcome)
 }
@@ -3786,6 +4563,36 @@ mod tests {
         assert_eq!(back.others, vec![one]);
     }
 
+    /// A write that never landed is named by record and field, not counted as confirmed.
+    #[test]
+    fn a_lost_write_is_unconfirmed_and_names_its_record_and_field() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&patches, "{\"id\":1,\"q\":\"b\"}\n");
+        let key = vec![String::from(DEFAULT_KEY)];
+        let fix = fixes(&patches);
+        let mut out = Vec::new();
+        let mut o = merge(&target, &fix, &key, Rule::default(), &mut out).unwrap();
+        let check = o.proof_on_disk(&target);
+        assert!(!check.agrees(), "the old file does not hold the new bytes");
+        o.record_proof(&check);
+        assert_eq!((o.confirmed, o.unconfirmed, o.drifted), (0, 1, 0));
+        assert_eq!(o.not_confirmed.len(), 1, "{:?}", o.not_confirmed);
+        let failed = &o.not_confirmed[0];
+        assert!(failed.target.contains("\"id\":1"), "{}", failed.target);
+        assert!(failed.target.contains("q"), "{}", failed.target);
+        assert_eq!(failed.expected.len(), 64);
+        assert_eq!(failed.observed.len(), 64);
+        assert_ne!(failed.expected, failed.observed);
+        put(&target, std::str::from_utf8(&out).unwrap());
+        assert!(
+            o.proof_on_disk(&target).agrees(),
+            "the published bytes agree"
+        );
+    }
+
     /// The whole loop as a program with a user runs it: the file moves into place, the ledger holds
     /// what was there, and undoing from the ledger gives the first bytes back exactly.
     #[test]
@@ -3809,6 +4616,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(o.applied.len(), 1);
+        assert_eq!((o.confirmed, o.unconfirmed, o.drifted), (1, 0, 0));
+        assert!(o.not_confirmed.is_empty(), "{:?}", o.not_confirmed);
         assert_eq!(
             std::fs::read(&target).unwrap(),
             b"{\"id\":1,\"q\":\"b\"}\r\n{\"id\":2,\"q\":\"y\"}",
@@ -3878,6 +4687,42 @@ mod tests {
         );
     }
 
+    /// Read-back is on by default, and the benchmark's off switch skips only that proof: the
+    /// correction still lands from the pre-publication merge.
+    #[test]
+    fn proof_defaults_on_and_the_benchmark_switch_skips_confirmation() {
+        assert_eq!(Watch::default().proof, Proof::On);
+        let d = dir();
+        for (name, proof, confirmed) in [("on", Proof::On, 1u64), ("off", Proof::Off, 0u64)] {
+            let target = d.path().join(format!("{name}.jsonl"));
+            let patches = d.path().join(format!("{name}-p.jsonl"));
+            put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+            put(&patches, "{\"id\":1,\"q\":\"b\"}\n");
+            let watch = Watch {
+                proof,
+                ..Default::default()
+            };
+            let out = in_place(
+                &target,
+                &fixes(&patches),
+                &[DEFAULT_KEY.into()],
+                Rule::default(),
+                None,
+                false,
+                &watch,
+                || None,
+            )
+            .unwrap();
+            assert_eq!(out.confirmed, confirmed, "{name}");
+            assert_eq!(out.unconfirmed, 0, "{name}");
+            assert_eq!(
+                std::fs::read_to_string(&target).unwrap(),
+                "{\"id\":1,\"q\":\"b\"}\n",
+                "{name}"
+            );
+        }
+    }
+
     /// A repair the user stopped is not one that failed: the file stands where it was, nothing is
     /// recorded, and the error says so in a word the caller can look for.
     #[test]
@@ -3897,6 +4742,7 @@ mod tests {
         let watch = Watch {
             progress: Some(&progress),
             cancel: Some(&cancel),
+            ..Default::default()
         };
         let e = in_place(
             &target,
@@ -5945,6 +6791,60 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std::fs::read_to_string(&target).unwrap(), first);
+    }
+
+    #[test]
+    fn folded_rounds_keep_both_origins_and_the_oldest_before() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"c\"}\n");
+        let line = |at: u64, before: &str, after: &str, origin: &str, actor: &str| {
+            serde_json::json!({
+                "at": at,
+                "file": target.display().to_string(),
+                "line": 1,
+                "key": {"id": 1},
+                "changes": [{"field": "q", "before": before, "after": after,
+                             "added": false, "gone": false}],
+                "origin": origin,
+                "actor": actor,
+                "confirmed": true,
+            })
+            .to_string()
+        };
+        let one = d.path().join("l1.jsonl");
+        let two = d.path().join("l2.jsonl");
+        put(
+            &one,
+            &format!("{}\n", line(10, "a", "b", "protocol", "agent-7")),
+        );
+        put(
+            &two,
+            &format!("{}\n", line(20, "b", "c", "window", "window repair")),
+        );
+        let all = d.path().join("all.jsonl");
+        let got = merge_ledgers(&[one, two], &all, false).unwrap();
+        assert_eq!(
+            (got.records, got.changes, got.folded, got.cross_origin),
+            (1, 1, 1, 1),
+            "{got:?}"
+        );
+        let text = std::fs::read_to_string(&all).unwrap();
+        let entry: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        assert_eq!(entry["origin"], "window", "{entry}");
+        assert_eq!(entry["origins"], serde_json::json!(["protocol", "window"]));
+        assert_eq!(
+            entry["actors"],
+            serde_json::json!(["agent-7", "window repair"])
+        );
+        assert_eq!(entry["proofs"], serde_json::json!([true, true]));
+        assert_eq!(entry["changes"][0]["before"], "a");
+        assert_eq!(entry["changes"][0]["after"], "c");
+        let undo = from_ledger(&all).unwrap();
+        assert_eq!(
+            undo.fixes[0].fields,
+            vec![(String::from("q"), Value::Set(b"\"a\"".to_vec()))]
+        );
     }
 
     /// A merge does not eat a round: it refuses to write over a ledger it was given as an input, and

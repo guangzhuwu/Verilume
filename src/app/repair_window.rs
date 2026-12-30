@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
 use verilume::proposal;
+use verilume::readback::{self, ProofStatus};
 use verilume::repair::{self, Outcome};
 use verilume::report::{self, Report, Row as ReportRow, Status};
 use verilume::witness::Witness;
@@ -124,6 +125,10 @@ pub struct RepairUi {
     pub preview: Option<Outcome>,
     /// The per-file answer of that preview, so a batch can break its totals down by file.
     pub preview_files: Vec<FileRun>,
+    /// The files of the newest run, so each file's proof status stays visible after it finishes.
+    pub last_files: Vec<FileRun>,
+    /// What the newest run asked.
+    pub last_kind: Option<Kind>,
     /// The ledger of a run that landed, which is all an undo needs.
     pub landed: Option<PathBuf>,
     /// The files the landed or restored run changed, which is the scope of its undo or replay.
@@ -174,6 +179,8 @@ impl RepairUi {
         self.proposal_source = None;
         self.preview = None;
         self.preview_files.clear();
+        self.last_files.clear();
+        self.last_kind = None;
         self.landed = None;
         self.landed_files.clear();
         self.failed_files.clear();
@@ -229,6 +236,28 @@ fn record_proposal_apply(
         return Ok(());
     };
     proposal::mark_applied(root, id, target, ledger).map(|_| ())
+}
+
+/// The visible word for a file's read-back status.
+fn proof_word(status: ProofStatus) -> Option<&'static str> {
+    match status {
+        ProofStatus::NotChecked => None,
+        ProofStatus::Confirmed => Some(tr("Confirmed")),
+        ProofStatus::Unconfirmed => Some(tr("Unconfirmed")),
+        ProofStatus::Drifted => Some(tr("Drifted")),
+    }
+}
+
+/// The summary line that states the three proof counts.
+fn proof_summary(confirmed: u64, unconfirmed: u64, drifted: u64) -> String {
+    trf(
+        "Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.",
+        &[
+            ("confirmed", &confirmed.to_string()),
+            ("unconfirmed", &unconfirmed.to_string()),
+            ("drifted", &drifted.to_string()),
+        ],
+    )
 }
 
 /// One finished repair run as the shared report: one row for every records file it reached.
@@ -309,7 +338,12 @@ fn repair_report(run: &Run, ui: &RepairUi) -> Report {
                 );
             }
             Ok(o) => {
-                let changed = o.applied.len() as u64;
+                let written = o.applied.len() as u64;
+                let changed = if run.kind == Kind::Preview {
+                    written
+                } else {
+                    o.confirmed
+                };
                 let refused = o.unwritten(false) as u64;
                 let held = o.kept.len() as u64;
                 let not_taken = refused + held;
@@ -336,12 +370,25 @@ fn repair_report(run: &Run, ui: &RepairUi) -> Report {
                 if held > 0 {
                     reason.push_str(&format!("; {held} fields held back by the rule"));
                 }
+                if run.kind != Kind::Preview && (o.unconfirmed > 0 || o.drifted > 0) {
+                    reason.push_str(&readback::summary_suffix(
+                        o.unconfirmed,
+                        o.drifted,
+                        &o.not_confirmed,
+                    ));
+                }
                 if o.untouched > 0 {
                     reason.push_str(&format!("; {} lines left as they were", o.untouched));
                 }
                 let status = match run.kind {
                     Kind::Preview => Status::Findings,
-                    _ if (changed == 0 && o.already == 0) || not_taken > 0 => Status::Findings,
+                    _ if (changed == 0 && o.already == 0)
+                        || not_taken > 0
+                        || o.unconfirmed > 0
+                        || o.drifted > 0 =>
+                    {
+                        Status::Findings
+                    }
                     _ => Status::Ok,
                 };
                 let row = if run.kind == Kind::Preview {
@@ -774,6 +821,7 @@ impl VerilumeApp {
                     let watch = repair::Watch {
                         progress: Some(progress),
                         cancel: Some(cancel),
+                        ..Default::default()
                     };
                     let sink = repair::watched(std::io::sink(), &watch);
                     match repair::merge(
@@ -809,6 +857,7 @@ impl VerilumeApp {
                 let watch = repair::Watch {
                     progress: Some(progress),
                     cancel: Some(cancel),
+                    ..Default::default()
                 };
                 // Only a repair needs an undo record: an undo is where the loop ends and a replay
                 // reads the very file its own round would go into, so logging either would grow the
@@ -818,20 +867,35 @@ impl VerilumeApp {
                 } else {
                     None
                 };
-                let r = repair::in_place(
-                    target,
-                    fixes,
-                    target_key,
-                    rule,
-                    record,
-                    false,
-                    &watch,
+                let action = match kind {
+                    Kind::Applied => "window repair",
+                    Kind::Replayed => "window replay",
+                    Kind::Restored => "window revert",
+                    _ => "window preview",
+                };
+                let r = match verilume::attribution::with_attribution(
+                    verilume::attribution::Origin::Window,
+                    Some(action),
                     || {
-                        was.as_ref()
-                            .and_then(|w| w.stale(target))
-                            .map(|s| stale_words(s, &name))
+                        repair::in_place(
+                            target,
+                            fixes,
+                            target_key,
+                            rule,
+                            record,
+                            false,
+                            &watch,
+                            || {
+                                was.as_ref()
+                                    .and_then(|w| w.stale(target))
+                                    .map(|s| stale_words(s, &name))
+                            },
+                        )
                     },
-                );
+                ) {
+                    Ok(r) => r,
+                    Err(e) => Err(e),
+                };
                 match r {
                     Ok(outcome) => files.push(FileRun {
                         target: target.clone(),
@@ -893,6 +957,8 @@ impl VerilumeApp {
     pub(super) fn on_repair_done(&mut self, run: Run) {
         self.repair.busy = None;
         let kind = run.kind;
+        self.repair.last_kind = Some(kind);
+        self.repair.last_files = run.files.clone();
         let many = run.files.len() > 1;
         self.repair.failed_files = run
             .files
@@ -949,13 +1015,19 @@ impl VerilumeApp {
         let mut changed = 0usize;
         let mut novel = 0usize;
         let mut kept = 0usize;
+        let mut confirmed_total = 0u64;
+        let mut unconfirmed_total = 0u64;
+        let mut drifted_total = 0u64;
         let mut touched: Vec<PathBuf> = Vec::new();
         for file in &run.files {
             let Ok(outcome) = &file.result else { continue };
             let n = outcome.applied.len();
-            changed += n;
+            changed += outcome.confirmed as usize;
             novel += outcome.novel.len();
             kept += outcome.kept.len();
+            confirmed_total += outcome.confirmed;
+            unconfirmed_total += outcome.unconfirmed;
+            drifted_total += outcome.drifted;
             if n > 0 {
                 touched.push(file.target.clone());
             }
@@ -973,6 +1045,32 @@ impl VerilumeApp {
             self.error = Some(shown);
         }
         if changed == 0 {
+            if errors.is_empty()
+                && !touched.is_empty()
+                && (unconfirmed_total > 0 || drifted_total > 0)
+            {
+                self.repair.landed = match (&ledger, kind) {
+                    (Some(l), Kind::Applied | Kind::Replayed) => Some(l.clone()),
+                    _ => None,
+                };
+                self.repair.landed_files = touched.clone();
+                self.repair.note = proof_summary(confirmed_total, unconfirmed_total, drifted_total);
+                self.notify(self.repair.note.clone(), ledger.clone());
+                for target in &touched {
+                    if let Some(i) = self
+                        .docs
+                        .iter()
+                        .position(|d| d.path.as_deref().is_some_and(|p| same_path(p, target)))
+                    {
+                        let (tx, waker) = (self.tx.clone(), self.waker.clone());
+                        super::reload(&mut self.docs[i], &tx, &waker, false);
+                    }
+                }
+                if self.proposals.open {
+                    self.proposals_scan();
+                }
+                return;
+            }
             if errors.is_empty() {
                 self.repair.landed = None;
                 if kind != Kind::Restored {
@@ -1061,6 +1159,14 @@ impl VerilumeApp {
                 }
             }
         };
+        if unconfirmed_total > 0 || drifted_total > 0 {
+            self.repair.note.push(' ');
+            self.repair.note.push_str(&proof_summary(
+                confirmed_total,
+                unconfirmed_total,
+                drifted_total,
+            ));
+        }
         if let Err(e) = proposal_record {
             if self.repair.note.is_empty() {
                 self.repair.note = e.clone();
@@ -1105,8 +1211,19 @@ impl VerilumeApp {
         }
     }
 
+    fn cancel_repair_task(&self) {
+        if let Some(id) = self.repair.task {
+            if let Some(t) = self.tasks.iter().find(|t| t.id == id) {
+                t.cancel.cancel();
+            }
+        }
+    }
+
     pub(super) fn repair_window(&mut self, ctx: &egui::Context) {
         if !self.repair.open {
+            if self.repair.busy.is_some() {
+                self.cancel_repair_task();
+            }
             return;
         }
         let mut open = true;
@@ -1461,6 +1578,89 @@ impl VerilumeApp {
                             });
                     }
                 }
+                if matches!(
+                    ui.last_kind,
+                    Some(Kind::Applied | Kind::Restored | Kind::Replayed)
+                ) {
+                    let mut confirmed = 0u64;
+                    let mut unconfirmed = 0u64;
+                    let mut drifted = 0u64;
+                    for file in &ui.last_files {
+                        if let Ok(o) = &file.result {
+                            confirmed += o.confirmed;
+                            unconfirmed += o.unconfirmed;
+                            drifted += o.drifted;
+                        }
+                    }
+                    w.separator();
+                    w.strong(proof_summary(confirmed, unconfirmed, drifted));
+                    egui::ScrollArea::vertical()
+                        .max_height(140.0)
+                        .auto_shrink([false, true])
+                        .show(w, |w| {
+                            for file in &ui.last_files {
+                                match &file.result {
+                                    Err(e) => {
+                                        w.horizontal_wrapped(|w| {
+                                            w.colored_label(
+                                                w.visuals().error_fg_color,
+                                                tr("Refused"),
+                                            );
+                                            w.monospace(file_name(&file.target));
+                                            w.weak(e.lines().next().unwrap_or_default());
+                                        });
+                                    }
+                                    Ok(o) => {
+                                        let status = if o.unconfirmed > 0 {
+                                            Some(ProofStatus::Unconfirmed)
+                                        } else if o.drifted > 0 {
+                                            Some(ProofStatus::Drifted)
+                                        } else if !o.applied.is_empty() {
+                                            Some(ProofStatus::Confirmed)
+                                        } else {
+                                            None
+                                        };
+                                        w.horizontal_wrapped(|w| {
+                                            if let Some(status) = status {
+                                                let words = proof_word(status).unwrap_or_default();
+                                                let color = match status {
+                                                    ProofStatus::Confirmed => {
+                                                        super::theme::ok_text(w)
+                                                    }
+                                                    ProofStatus::Unconfirmed
+                                                    | ProofStatus::Drifted => {
+                                                        w.visuals().error_fg_color
+                                                    }
+                                                    ProofStatus::NotChecked => {
+                                                        w.visuals().weak_text_color()
+                                                    }
+                                                };
+                                                w.colored_label(color, words);
+                                            }
+                                            w.monospace(file_name(&file.target));
+                                            w.weak(proof_summary(
+                                                o.confirmed,
+                                                o.unconfirmed,
+                                                o.drifted,
+                                            ));
+                                        });
+                                        for failure in o.not_confirmed.iter().take(3) {
+                                            w.weak(format!("  {}", failure.words()));
+                                        }
+                                        if o.not_confirmed.len() > 3 {
+                                            w.weak(trf(
+                                                "… and {n} more.",
+                                                &[(
+                                                    "n",
+                                                    &fmt_count((o.not_confirmed.len() - 3) as u64),
+                                                )],
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                }
                 if let Some(c) = &ui.checked {
                     w.separator();
                     if c.is_ok() {
@@ -1521,6 +1721,9 @@ impl VerilumeApp {
                 }
             });
         self.repair.open = open;
+        if !self.repair.open && self.repair.busy.is_some() {
+            self.cancel_repair_task();
+        }
         if add {
             if let Some(files) = native_dialog::file()
                 .set_title(tr("Choose the patch file"))
@@ -1720,6 +1923,7 @@ mod tests {
             Ok(Outcome {
                 records: 3,
                 applied: applied(2),
+                confirmed: 2,
                 already: 1,
                 novel: vec![repair::Novel {
                     key_json: "{\"id\":9}".into(),

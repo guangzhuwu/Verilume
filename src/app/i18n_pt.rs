@@ -2820,4 +2820,13 @@ pub static PT: &[(&str, &str)] = &[
     ("Kept: {reason}", "Mantido: {reason}"),
     ("Kept", "Mantido"),
     ("Undo: {restored} restored, {already} already restored, {refused} refused, {skipped} skipped.", "Desfazer: {restored} restaurados, {already} já restaurados, {refused} recusados, {skipped} ignorados."),
+    ("Origin", "Origem"),
+    ("Actor", "Ator"),
+    ("Confirmed", "Confirmado"),
+    ("Unconfirmed", "Não confirmado"),
+    ("Unknown", "Desconhecido"),
+    ("History", "Histórico"),
+    ("Superseded", "Substituído"),
+    ("Drifted", "Desviado"),
+    ("Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "Verificação: {confirmed} confirmados, {unconfirmed} não confirmados, {drifted} desviados."),
 ];

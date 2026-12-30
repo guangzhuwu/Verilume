@@ -75,6 +75,13 @@ pub struct FixEntry {
     pub counts: Counts,
     pub edits: Vec<Edit>,
     pub quarantine: Option<Quarantine>,
+    /// The entry point that applied the round, absent for older or hand-written records.
+    pub origin: Option<String>,
+    /// The caller's audit label for the campaign or task, absent when none was supplied.
+    pub actor: Option<String>,
+    /// Whether the staged replacement read back as written before it was published, absent for
+    /// records written before this member existed.
+    pub confirmed: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,7 +100,7 @@ pub struct LoadedUndo {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadedRecord {
-    Fix(LoadedFix),
+    Fix(Box<LoadedFix>),
     Undo(LoadedUndo),
 }
 
@@ -679,6 +686,15 @@ pub fn encode_fix(entry: &FixEntry) -> Result<String, String> {
         }),
     );
     map.insert("edits".into(), Value::Array(edits));
+    if let Some(origin) = &entry.origin {
+        map.insert("origin".into(), origin.clone().into());
+    }
+    if let Some(actor) = &entry.actor {
+        map.insert("actor".into(), actor.clone().into());
+    }
+    if let Some(confirmed) = entry.confirmed {
+        map.insert("confirmed".into(), confirmed.into());
+    }
     if let Some(q) = &entry.quarantine {
         map.insert(
             "quarantine".into(),
@@ -1088,11 +1104,11 @@ pub fn parse_reader<R: BufRead>(reader: R) -> Result<Journal, String> {
                 let entry = parse_fix(obj, line)?;
                 validate_entry(&entry).map_err(|e| line_error(line, &e))?;
                 fixes += 1;
-                records.push(LoadedRecord::Fix(LoadedFix {
+                records.push(LoadedRecord::Fix(Box::new(LoadedFix {
                     line,
                     ordinal: fixes,
                     entry,
-                }));
+                })));
             }
             "undo" => {
                 let at = u64_field(obj, "at", line)?;
@@ -1196,6 +1212,20 @@ fn parse_fix(obj: &Map<String, Value>, line: u64) -> Result<FixEntry, String> {
             })
         }
     };
+    let optional_string = |key: &str| -> Result<Option<String>, String> {
+        match obj.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(line_error(line, &format!("field `{key}` is not a string"))),
+        }
+    };
+    let origin = optional_string("origin")?;
+    let actor = optional_string("actor")?;
+    let confirmed = match obj.get("confirmed") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(line_error(line, "field `confirmed` is not a boolean")),
+    };
     Ok(FixEntry {
         at: u64_field(obj, "at", line)?,
         format,
@@ -1205,6 +1235,9 @@ fn parse_fix(obj: &Map<String, Value>, line: u64) -> Result<FixEntry, String> {
         counts,
         edits,
         quarantine,
+        origin,
+        actor,
+        confirmed,
     })
 }
 
@@ -1294,6 +1327,9 @@ mod tests {
                 after: b"}".to_vec(),
             }],
             quarantine: None,
+            origin: None,
+            actor: None,
+            confirmed: None,
         }
     }
 
@@ -1322,11 +1358,11 @@ mod tests {
         let journal = parse(&format!("{line}\n")).unwrap();
         assert_eq!(
             journal.records,
-            vec![LoadedRecord::Fix(LoadedFix {
+            vec![LoadedRecord::Fix(Box::new(LoadedFix {
                 line: 1,
                 ordinal: 1,
                 entry,
-            })]
+            }))]
         );
     }
 
@@ -1341,11 +1377,11 @@ mod tests {
         assert_eq!(journal.records.len(), 3);
         assert_eq!(
             journal.records[0],
-            LoadedRecord::Fix(LoadedFix {
+            LoadedRecord::Fix(Box::new(LoadedFix {
                 line: 1,
                 ordinal: 1,
                 entry: fix_entry(),
-            })
+            }))
         );
         match &journal.records[1] {
             LoadedRecord::Fix(f) => assert_eq!(f.ordinal, 2),
@@ -1619,6 +1655,9 @@ mod tests {
             },
             edits,
             quarantine: None,
+            origin: None,
+            actor: None,
+            confirmed: None,
         };
         let line = encode_fix(&entry).unwrap();
         assert!(
@@ -1717,6 +1756,9 @@ mod tests {
             },
             edits,
             quarantine: None,
+            origin: None,
+            actor: None,
+            confirmed: None,
         }
     }
 
@@ -1732,11 +1774,11 @@ mod tests {
         assert_eq!(reopened.records.len(), 2);
         assert_eq!(
             reopened.records[0],
-            LoadedRecord::Fix(LoadedFix {
+            LoadedRecord::Fix(Box::new(LoadedFix {
                 line: 1,
                 ordinal: 1,
                 entry,
-            })
+            }))
         );
         assert_eq!(
             reopened.records[1],
@@ -1790,11 +1832,11 @@ mod tests {
         assert_eq!(reopened.records.len(), 2);
         assert_eq!(
             reopened.records[0],
-            LoadedRecord::Fix(LoadedFix {
+            LoadedRecord::Fix(Box::new(LoadedFix {
                 line: 1,
                 ordinal: 1,
                 entry,
-            })
+            }))
         );
         assert!(matches!(
             &reopened.records[1],

@@ -207,6 +207,8 @@ impl VerilumeApp {
             .map(|t| t.label.clone())
             .unwrap_or_default();
         self.tasks.retain(|t| t.id != id);
+        let cancelled_repair = self.repair.task == Some(id);
+        let cancelled_workshop = self.workshop.task == Some(id);
         // A run that ended without an answer of its own still ended. Each of the windows below waits on
         // a worker the status bar can cancel, and a window that disabled its buttons for a run that was
         // cancelled would stay disabled with nothing left to enable it.
@@ -265,10 +267,22 @@ impl VerilumeApp {
         }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
-            TaskOutcome::Cancelled => self.notify(
-                super::i18n::trf("{task}: cancelled.", &[("task", &label)]),
-                None,
-            ),
+            TaskOutcome::Cancelled => {
+                if cancelled_workshop || cancelled_repair {
+                    let words = super::i18n::tr("Cancelled. The file on disk was not modified.")
+                        .to_string();
+                    if cancelled_workshop {
+                        self.workshop.note = words.clone();
+                    }
+                    if cancelled_repair {
+                        self.repair.note = words.clone();
+                    }
+                }
+                self.notify(
+                    super::i18n::trf("{task}: cancelled.", &[("task", &label)]),
+                    None,
+                )
+            }
             TaskOutcome::Failed(e) => self.error = Some(e),
             TaskOutcome::Stats(s) => self.csv.stats = Some(*s),
             TaskOutcome::Merged(m) => self.on_merged(*m),

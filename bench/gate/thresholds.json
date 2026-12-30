@@ -29,6 +29,7 @@
   "replace_bytes_out": { "min": 1075960991, "max": 1075960991 },
   "replace_memory_before_bytes": { "kind": "memory", "ratio": 1.5 },
   "replace_peak_bytes": { "kind": "memory", "ratio": 1.25 },
+  "repair_verify_overhead_pct": { "max": 5 },
   "idle_bytes": { "kind": "memory", "ratio": 1.25 },
   "binary_bytes": { "kind": "memory", "ratio": 1.05, "max": 45000000 },
   "light_binary_bytes": { "max": 34000000 },

@@ -12,7 +12,7 @@ what is not yet gated.
 
 | File | What it holds |
 |---|---|
-| `thresholds.json` | 55 entries: 5 `_`-prefixed notes and 50 rules, one per metric |
+| `thresholds.json` | 56 entries: 5 `_`-prefixed notes and 51 rules, one per metric |
 | `baseline-<class>.json` | the median run of the core suite on one machine class |
 | `baseline-gui-<class>.json` | the median run of the window suite on that class |
 
@@ -45,7 +45,7 @@ argument, with the usage line on standard error rather than a panic.
 
 ## Which budgets can actually fire today
 
-Of the 50 rules, 46 are reachable by a suite run: 24 through the core baseline, 16 more through the
+Of the 51 rules, 47 are reachable by a suite run: 24 through the core baseline, 16 more through the
 window baseline (`first_paint_ms`, `startup_first_frame_ms`, `open_worker_ms`, `goto_after_p99_ms`,
 `scroll_idle_avg_ms`, `scroll_idle_max_ms`, `scroll_idle_p99_ms`, `binary_bytes`, and the launch
 family — the four distances `startup_window_created_ms`, `startup_fonts_applied_ms`,
@@ -53,8 +53,9 @@ family — the four distances `startup_window_created_ms`, `startup_fonts_applie
 `startup_targets_dispatched_cost_ms`, `startup_first_frame_cost_ms`,
 `startup_first_paint_cost_ms`), one (`light_binary_bytes`) through a light build's window run — its
 absolute `max` is judged even without a baseline — one (`long_line_max_ms`) through the default scroll
-window run, whose absolute `max` is likewise judged even though the committed baseline predates the
-key, and the four `cycle_*` rules through the cycles scenario. `cycle_rounds` and `cycle_growth_pct`
+window run, one (`repair_verify_overhead_pct`) through every core run, their absolute `max` judged
+even though the committed baseline predates the keys, and the four `cycle_*` rules through the
+cycles scenario. `cycle_rounds` and `cycle_growth_pct`
 are judged inside that scenario itself, which exits 1 on a growth breach with no baseline needed; `cycle_first_idle_bytes` and `cycle_last_idle_bytes` are
 judged only against a cycles baseline recorded with `--base-gui FILE`, which no class has yet.
 Four are not, and the reason is a property of the window suite rather than of the budget file:

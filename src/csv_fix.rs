@@ -8,11 +8,18 @@ use crate::encoding::Codec;
 use crate::fix_journal::Edit;
 use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
+use crate::readback::{
+    check_touched, ExpectedRange, NotConfirmed, ProofCheck, TargetLabel, TouchedRange,
+};
 use crate::text::TextBuf;
 use std::io::{self, Write};
+use std::path::Path;
 
 /// Most wrong-field-count records listed.
 pub const PROBLEMS_MAX: usize = 10_000;
+
+/// Most non-confirmed write targets listed.
+pub const NOT_CONFIRMED_MAX: usize = 10_000;
 
 /// A record whose field count differs from the table's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,20 +32,56 @@ pub struct Problem {
     pub want: usize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct FixReport {
     pub records: u64,
-    /// Fields written again so their quotes read back cleanly.
+    /// Fields written again so their quotes read back cleanly, less any not confirmed on disk.
     pub repaired: u64,
     pub stray: u64,
     pub unclosed: u64,
     /// Records whose field count still differs from the table's.
     pub unrepaired: u64,
+    /// Repaired fields whose write read back from disk as intended.
+    pub confirmed: u64,
+    /// Repaired fields whose write did not land as intended.
+    pub unconfirmed: u64,
+    /// Targets whose file changed before the write landed.
+    pub drifted: u64,
+    /// Non-confirmed write targets, up to [`NOT_CONFIRMED_MAX`].
+    pub not_confirmed: Vec<NotConfirmed>,
+    pub not_confirmed_capped: bool,
+    /// Non-confirmed targets beyond [`NOT_CONFIRMED_MAX`] that were not listed.
+    pub skipped_not_confirmed: u64,
     pub problems: Vec<Problem>,
     pub capped: bool,
     /// Unrepaired records beyond [`PROBLEMS_MAX`] that were not listed.
     pub skipped_problems: u64,
+    #[doc(hidden)]
+    pub touched: Vec<TouchedRange>,
+    #[doc(hidden)]
+    pub expected_bytes: u64,
 }
+
+impl PartialEq for FixReport {
+    fn eq(&self, other: &Self) -> bool {
+        self.records == other.records
+            && self.repaired == other.repaired
+            && self.stray == other.stray
+            && self.unclosed == other.unclosed
+            && self.unrepaired == other.unrepaired
+            && self.confirmed == other.confirmed
+            && self.unconfirmed == other.unconfirmed
+            && self.drifted == other.drifted
+            && self.not_confirmed == other.not_confirmed
+            && self.not_confirmed_capped == other.not_confirmed_capped
+            && self.skipped_not_confirmed == other.skipped_not_confirmed
+            && self.problems == other.problems
+            && self.capped == other.capped
+            && self.skipped_problems == other.skipped_problems
+    }
+}
+
+impl Eq for FixReport {}
 
 impl FixReport {
     /// Unrepaired records left unlisted under the problem limit, named with that limit.
@@ -52,7 +95,45 @@ impl FixReport {
             PROBLEMS_MAX as u64,
             "problems",
         );
+        s.record(
+            "csv_fix.not_confirmed",
+            self.skipped_not_confirmed,
+            "targets",
+            "NOT_CONFIRMED_MAX",
+            NOT_CONFIRMED_MAX as u64,
+            "targets",
+        );
         s
+    }
+
+    /// Reads the touched ranges back from `path` opened afresh and compares them with what was
+    /// written. Does not change the report; use [`FixReport::apply_proof`] to record the verdict.
+    pub fn proof_on_disk(&self, path: &Path) -> ProofCheck {
+        check_touched(path, &self.touched, Some(self.expected_bytes))
+    }
+
+    /// Confirms the report against `path`, moving repaired fields whose bytes did not read back
+    /// into `unconfirmed` and naming their records up to [`NOT_CONFIRMED_MAX`]. A lost write is
+    /// never counted as repaired.
+    pub fn apply_proof(&mut self, path: &Path) -> ProofCheck {
+        let check = self.proof_on_disk(path);
+        self.record_proof(&check);
+        check
+    }
+
+    /// Records a proof result already read from disk.
+    pub fn record_proof(&mut self, check: &ProofCheck) {
+        self.confirmed += check.agreed_weight;
+        self.unconfirmed += check.failed_weight;
+        self.repaired = self.repaired.saturating_sub(check.failed_weight);
+        for failure in &check.failures {
+            if self.not_confirmed.len() < NOT_CONFIRMED_MAX {
+                self.not_confirmed.push(failure.clone());
+            } else {
+                self.not_confirmed_capped = true;
+                self.skipped_not_confirmed += 1;
+            }
+        }
     }
 }
 
@@ -63,6 +144,9 @@ impl FixReport {
         self.stray += other.stray;
         self.unclosed += other.unclosed;
         self.unrepaired += other.unrepaired;
+        self.confirmed += other.confirmed;
+        self.unconfirmed += other.unconfirmed;
+        self.drifted += other.drifted;
         if self.problems.len() < PROBLEMS_MAX {
             let room = PROBLEMS_MAX - self.problems.len();
             self.problems
@@ -70,6 +154,20 @@ impl FixReport {
         }
         self.capped |= other.capped;
         self.skipped_problems += other.skipped_problems;
+        if self.not_confirmed.len() < NOT_CONFIRMED_MAX {
+            let room = NOT_CONFIRMED_MAX - self.not_confirmed.len();
+            self.not_confirmed
+                .extend(other.not_confirmed.iter().take(room).cloned());
+            if other.not_confirmed.len() > room {
+                self.skipped_not_confirmed += (other.not_confirmed.len() - room) as u64;
+                self.not_confirmed_capped = true;
+            }
+        } else if !other.not_confirmed.is_empty() {
+            self.skipped_not_confirmed += other.not_confirmed.len() as u64;
+            self.not_confirmed_capped = true;
+        }
+        self.not_confirmed_capped |= other.not_confirmed_capped;
+        self.skipped_not_confirmed += other.skipped_not_confirmed;
     }
 
     pub fn summary(&self) -> String {
@@ -77,6 +175,9 @@ impl FixReport {
             "records: {} (repaired {}, unrepaired {})",
             self.records, self.repaired, self.unrepaired
         );
+        let proof =
+            crate::readback::summary_suffix(self.unconfirmed, self.drifted, &self.not_confirmed);
+        let base = format!("{base}{proof}");
         match self.skips().notice() {
             Some(notice) => format!("{base}; {notice}"),
             None => base,
@@ -199,7 +300,9 @@ fn fix_to_into<W: Write>(
     let read_err = || io::Error::other("could not read the document");
     let mut report = FixReport::default();
     let pre = d.first(buf).max((codec.bom_len as u64).min(buf.len()));
-    out.write_all(&buf.read(0..pre).ok_or_else(read_err)?)?;
+    let pre_bytes = buf.read(0..pre).ok_or_else(read_err)?;
+    out.write_all(&pre_bytes)?;
+    let mut out_pos = pre_bytes.len() as u64;
     let mut err: Option<io::Error> = None;
     let end = csv::for_each_record(buf, d, cancel, progress, |r| {
         let res = (|| -> io::Result<()> {
@@ -264,7 +367,9 @@ fn fix_to_into<W: Write>(
                 }
             }
             if repairs.is_empty() {
-                out.write_all(&buf.read(start..next).ok_or_else(read_err)?)?;
+                let raw = buf.read(start..next).ok_or_else(read_err)?;
+                out.write_all(&raw)?;
+                out_pos += raw.len() as u64;
                 return Ok(());
             }
             let mut record_out = Vec::new();
@@ -286,16 +391,22 @@ fn fix_to_into<W: Write>(
             }
             record_out.extend_from_slice(&buf.read(pos..next).ok_or_else(read_err)?);
             let before = buf.read(start..next).ok_or_else(read_err)?;
-            if record_out.as_slice() != &before[..] {
-                out.write_all(&record_out)?;
+            let changed = record_out.as_slice() != &before[..];
+            let out_start = out_pos;
+            out.write_all(&record_out)?;
+            out_pos += record_out.len() as u64;
+            report.touched.push(TouchedRange {
+                target: TargetLabel::Line(buf.line_of(start).0 + 1),
+                range: ExpectedRange::of(out_start, &record_out),
+                weight: repairs.len() as u64,
+            });
+            if changed {
                 observer(Edit {
                     at: start,
                     line: buf.line_of(start).0 + 1,
                     before: before.to_vec(),
                     after: record_out,
                 });
-            } else {
-                out.write_all(&record_out)?;
             }
             Ok(())
         })();
@@ -310,6 +421,7 @@ fn fix_to_into<W: Write>(
     if let Some(e) = err {
         return Err(e);
     }
+    report.expected_bytes = out_pos;
     match end {
         ScanEnd::Cancelled => Ok(None),
         ScanEnd::Done => Ok(Some(report)),
@@ -587,5 +699,44 @@ mod tests {
         assert_eq!(out, data);
         assert_eq!((r.records, r.repaired, r.unrepaired), (3, 0, 0));
         assert!(edits.is_empty());
+    }
+
+    #[test]
+    fn lost_csv_write_is_unconfirmed_and_never_counted_as_repaired() {
+        let data = b"id,name\n1,b\"ob\n";
+        let (out, mut r) = fixed(data, Codec::utf8(), Dialect::new(b','), true);
+        assert_eq!(r.repaired, 1);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.csv");
+        std::fs::write(&target, data).unwrap();
+        let check = r.apply_proof(&target);
+        assert!(!check.agrees());
+        assert_eq!((r.repaired, r.confirmed, r.unconfirmed), (0, 0, 1));
+        assert_eq!(r.not_confirmed.len(), 1);
+        assert_eq!(r.not_confirmed[0].target, "line 2");
+        assert_eq!(
+            r.not_confirmed[0].status,
+            crate::readback::ProofStatus::Unconfirmed
+        );
+        assert_ne!(r.not_confirmed[0].expected, r.not_confirmed[0].observed);
+        assert_eq!(out, b"id,name\n1,\"b\"\"ob\"\n");
+        let s = r.summary();
+        assert!(s.contains("1 unconfirmed"), "{s}");
+        assert!(s.contains("line 2"), "{s}");
+        assert!(s.contains(&r.not_confirmed[0].expected), "{s}");
+    }
+
+    #[test]
+    fn landed_csv_write_is_confirmed_on_disk() {
+        let data = b"id,name\n1,b\"ob\n";
+        let (out, mut r) = fixed(data, Codec::utf8(), Dialect::new(b','), true);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.csv");
+        std::fs::write(&target, &out).unwrap();
+        let check = r.apply_proof(&target);
+        assert!(check.agrees(), "{}", check.words());
+        assert_eq!((r.repaired, r.confirmed, r.unconfirmed), (1, 1, 0));
+        assert!(r.not_confirmed.is_empty());
+        assert_eq!(r.summary(), "records: 2 (repaired 1, unrepaired 0)");
     }
 }

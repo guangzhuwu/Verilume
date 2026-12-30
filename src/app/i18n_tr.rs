@@ -2821,4 +2821,13 @@ pub static TR: &[(&str, &str)] = &[
     ("Kept: {reason}", "Korundu: {reason}"),
     ("Kept", "Korundu"),
     ("Undo: {restored} restored, {already} already restored, {refused} refused, {skipped} skipped.", "Geri al: {restored} geri yüklendi, {already} zaten geri yüklendi, {refused} reddedildi, {skipped} atlandı."),
+    ("Origin", "Kaynak"),
+    ("Actor", "İşlemi yapan"),
+    ("Confirmed", "Onaylandı"),
+    ("Unconfirmed", "Onaylanmadı"),
+    ("Unknown", "Bilinmiyor"),
+    ("History", "Geçmiş"),
+    ("Superseded", "Değiştirildi"),
+    ("Drifted", "Sapma"),
+    ("Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "Doğrulama: {confirmed} onaylandı, {unconfirmed} onaylanmadı, {drifted} sapma."),
 ];

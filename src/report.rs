@@ -63,6 +63,13 @@ impl Summary {
     }
 }
 
+/// Where a report row's answer was read from: the ledger file and the entry's line within it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub ledger: String,
+    pub line: u64,
+}
+
 /// One file, record set or audit subject the report speaks about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -79,6 +86,8 @@ pub struct Row {
     pub not_taken: Option<u64>,
     /// Whether a verification ran and whether the file agreed with it.
     pub verified: Option<bool>,
+    /// The ledger entry this row was read from, when it came from one.
+    pub source: Option<Source>,
 }
 
 impl Row {
@@ -92,6 +101,7 @@ impl Row {
             already: None,
             not_taken: None,
             verified: None,
+            source: None,
         }
     }
 
@@ -109,6 +119,14 @@ impl Row {
 
     pub fn with_verified(mut self, ok: bool) -> Row {
         self.verified = Some(ok);
+        self
+    }
+
+    pub fn with_source(mut self, ledger: impl Into<String>, line: u64) -> Row {
+        self.source = Some(Source {
+            ledger: ledger.into(),
+            line,
+        });
         self
     }
 }
@@ -167,11 +185,24 @@ impl Report {
             "- summary: {} ok, {} findings, {} refused, {} cancelled",
             self.summary.ok, self.summary.findings, self.summary.refused, self.summary.cancelled
         );
-        let _ = writeln!(
-            out,
-            "\n| status | path | changed | already | not taken | verified | reason | inputs |"
-        );
-        let _ = writeln!(out, "| --- | --- | ---: | ---: | ---: | --- | --- | --- |");
+        let sourced = self.rows.iter().any(|r| r.source.is_some());
+        if sourced {
+            let _ = writeln!(
+                out,
+                "\n| status | path | ledger | entry line | changed | already | not taken | \
+                 verified | reason | inputs |"
+            );
+            let _ = writeln!(
+                out,
+                "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- |"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "\n| status | path | changed | already | not taken | verified | reason | inputs |"
+            );
+            let _ = writeln!(out, "| --- | --- | ---: | ---: | ---: | --- | --- | --- |");
+        }
         for r in &self.rows {
             let path = cell(&scrub.text(&r.path));
             let reason = cell(&scrub.text(&r.reason));
@@ -186,15 +217,29 @@ impl Report {
                     .join(", ");
                 cell(&joined)
             };
-            let _ = writeln!(
-                out,
-                "| {} | {path} | {} | {} | {} | {} | {reason} | {inputs} |",
-                r.status.word(),
-                count_text(r.changed),
-                count_text(r.already),
-                count_text(r.not_taken),
-                verified_text(r.verified)
-            );
+            if let Some(src) = &r.source {
+                let ledger = cell(&scrub.text(&src.ledger));
+                let _ = writeln!(
+                    out,
+                    "| {} | {path} | {ledger} | {} | {} | {} | {} | {} | {reason} | {inputs} |",
+                    r.status.word(),
+                    src.line,
+                    count_text(r.changed),
+                    count_text(r.already),
+                    count_text(r.not_taken),
+                    verified_text(r.verified)
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "| {} | {path} | {} | {} | {} | {} | {reason} | {inputs} |",
+                    r.status.word(),
+                    count_text(r.changed),
+                    count_text(r.already),
+                    count_text(r.not_taken),
+                    verified_text(r.verified)
+                );
+            }
         }
         if !self.notices.is_empty() {
             let _ = writeln!(out, "\n## Notices\n");
@@ -251,6 +296,10 @@ impl Report {
                 }
                 if let Some(ok) = r.verified {
                     row.insert("verified".into(), json!(ok));
+                }
+                if let Some(src) = &r.source {
+                    row.insert("ledger".into(), json!(scrub.text(&src.ledger)));
+                    row.insert("entry_line".into(), json!(src.line));
                 }
                 Value::Object(row)
             })
@@ -435,6 +484,18 @@ mod tests {
         assert_eq!(clean.json()["skipped_over_limit"], 0);
         assert_eq!(clean.json()["limit_bytes"], 0);
         assert!(!clean.markdown().contains("Skipped over limit"));
+    }
+
+    #[test]
+    fn report_markdown_rows_match_the_column_count() {
+        let mut r = scratch("verilume", "0.27.0", 1_766_614_800);
+        r.push(Row::new("a.log", Status::Ok, "changed").with_counts(1, 0, 0));
+        let md = r.markdown();
+        let table: Vec<&str> = md.lines().filter(|l| l.starts_with('|')).collect();
+        assert_eq!(table.len(), 3, "{md}");
+        let cells = |line: &str| line.split('|').count();
+        assert_eq!(cells(table[0]), cells(table[1]), "{md}");
+        assert_eq!(cells(table[0]), cells(table[2]), "{md}");
     }
 
     #[test]

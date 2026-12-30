@@ -237,6 +237,21 @@ A removal side carries `"remove":true` instead of `value`. The final error line 
 `{"error":"..."}` shape and the command exits 2. With no disagreement and a normal run, the `said`
 records are not printed.
 
+## Write confirmation
+
+A writing run proves the byte ranges it touched in two places. Before publication it reads back
+the staged temporary file; a failure there does not publish, leaving the original untouched. After
+publication it reopens the path afresh (never a mapping of the old file) and reads only the touched
+ranges back; a range beyond the end, a short read or a digest that differs is reported
+`unconfirmed` with the `expected` and `observed` digests. That ordering is deliberate: a failed
+post-publication check **leaves the published file in place and reports unconfirmed rather than
+reverting it**. Rolling back silently would destroy a change the ledger or journal already says was
+applied, so taking a round back is an explicit undo (`repair --revert`, `jsonl-fix --revert` or
+`csv-fix --revert`), not a side effect of a failed proof. A target that changed between preview and
+apply is reported `drifted` with both digests instead of being written over. Reports count
+`confirmed`, `unconfirmed` and `drifted` targets and carry a bounded `not_confirmed` list; on a
+verified write `repaired` counts only confirmed records, not everything attempted.
+
 ## Repair ledger
 
 `repair --ledger FILE` appends one JSON object per repaired record to a ledger. The ledger is
@@ -252,6 +267,9 @@ from the ledger alone.
 | `line` | integer | One-based line number of the record in the records file at the time of the round. |
 | `key` | object | Key field names mapped to their JSON values in the order the run used (default `{"id":...}`). |
 | `changes` | array | The fields changed by this entry; may be empty in a hand-written entry, in which case there is nothing to undo. |
+| `origin` | string, optional | Entry point that performed the round: `window`, `command line` or `protocol`. Absent on entries written by older builds or by hand. |
+| `actor` | string, optional | Caller's audit label, stored verbatim (up to 128 single-line characters); never consulted for permission. Absent when none was supplied, or on older or hand-written entries. |
+| `confirmed` | boolean, optional | Whether the round's staged read-back confirmed it. Absent on entries written by older builds or by hand. |
 
 Each element of `changes` contains:
 
@@ -265,7 +283,8 @@ Each element of `changes` contains:
 
 Blank lines are skipped. An unreadable or structurally incomplete line is counted as refused by
 `ledger` / `ledger-entries` rather than treated as a change. Fields named `field`, `before`,
-`after`, `added` and `gone` are the stable members; unknown members are ignored.
+`after`, `added` and `gone` are the stable members, and `origin`, `actor` and `confirmed` are
+optional additions that readers accept when absent; unknown members are ignored.
 
 Reading rounds (`repair --revert`, `--replay`, `ledger --merge`, `ledger --files`,
 `ledger-entries`) sorts input ledgers by their earliest `at` (ties keep input order), then walks
@@ -276,11 +295,18 @@ stopped; a refused line is reported with its file and line.
 Merging folds entries by `(file, key)`: the oldest entry supplies `before` and `added`, the newest
 supplies `after` and `gone`, and a record changed by more than one round appears once (the folded
 count reports how many records were changed again). The merged line keeps `at` only when known,
-`file` only when known, then writes `line`, `key` and `changes`. A merge with no records to write
-is an error rather than an empty ledger. An existing merge destination is refused unless `--force`
-is given. `ledger-entries` emits one row per change (round, ledger line, key, file, field and both
-values) plus a closing count record; its `--field` and `--record` filters and `--limit N`
-(`0` means all) narrow the list, and it exits 1 when the filters leave nothing.
+`file` only when known, then writes `line`, `key` and `changes`. When rounds carry attribution or
+proof marks, the folded line also writes `origin`, `actor` and `confirmed` for the newest round
+that carries each, plus aligned `origins`, `actors`, `proofs` and `times` arrays with one element
+per folded round in round order (`null` where that round did not carry the member, and each array
+present only when at least one round carries it). Reading a merged ledger again restores those
+per-round marks, so a later merge of a merged ledger keeps every origin. A merge with no records
+to write is an error rather than an empty ledger. An existing merge destination is refused unless
+`--force` is given. `ledger-entries` emits one row per change (round, ledger line, key, file, field
+and both values, plus `origin`, `actor`, `confirmed`, the source `ledger` and `entry_line`, and
+`superseded_by` when a later round changed the same field of the same record) plus a closing count
+record; its `--field`, `--record`, `--origin` and `--file` filters and `--limit N` (`0` means all)
+narrow the list, and it exits 1 when the filters leave nothing.
 
 `tests/formats/ledger.jsonl` shows an ordinary value change, an addition, and a removal:
 
@@ -332,6 +358,13 @@ A `fix` record also carries:
 | `counts` | object | `{records, repaired, unrepaired}` counts for the run. |
 | `edits` | array | Changed spans only; unchanged regions are never stored. |
 | `quarantine` | object, optional | The removed sidecar as `{file, bytes, sha256}`. |
+| `origin` | string, optional | Entry point that applied the fix: `window`, `command line` or `protocol`. Absent on records written by older builds, by hand, or with `null`. |
+| `actor` | string, optional | Caller's audit label, stored verbatim (up to 128 single-line characters); never consulted for permission. Absent when none was supplied, on older or hand-written records, or with `null`. |
+| `confirmed` | boolean, optional | Whether the staged read-back confirmed the fix. Absent on older or hand-written records, or with `null`. |
+
+The three attribution and proof members are written on `fix` records only; `undo` records never
+carry them. A record missing them still reads, and its `origin`, `actor` and `confirmed` are
+treated as unknown rather than refused.
 
 `file` and `quarantine.file` are relative and name a file: empty strings, absolute paths, rooted
 paths and drive-prefixed paths are refused; `.` and `..` components are allowed. `sha256` values
@@ -460,8 +493,10 @@ The JSON report has these top-level members:
 
 A row has required members `path`, `status` and `reason`. `status` is one of `ok`, `findings`,
 `refused` or `cancelled`. Optional members are omitted when not applicable: `inputs` (array of
-input file names), `changed`, `already`, `not_taken` (non-negative integers) and `verified`
-(boolean). `refused` and `cancelled` rows carry no counts or verification result.
+input file names), `changed`, `already`, `not_taken` (non-negative integers), `verified`
+(boolean), and for a row read from a ledger entry `ledger` (the ledger path) with `entry_line`
+(the one-based line in that ledger). `refused` and `cancelled` rows carry no counts or verification
+result.
 
 | Status | Meaning |
 | --- | --- |
@@ -566,8 +601,11 @@ reference when one was given, and, when repair ledgers were checked, the ledger 
 ```
 
 The table columns are fixed in the order `status`, `path`, `changed`, `already`, `not taken`,
-`verified`, `reason`, `inputs`. Missing counts and verification render as an em dash (`—`), as
-does an empty `inputs` list. `verified` renders as `yes` or `no`. Cell text escapes `|` and flattens
+`verified`, `reason`, `inputs`. When any row names a ledger source (as `reconcile --report` rows
+do), `ledger` and `entry line` columns are added after `path`, giving the order `status`, `path`,
+`ledger`, `entry line`, `changed`, `already`, `not taken`, `verified`, `reason`, `inputs`. Missing
+counts and verification render as an em dash (`—`), as does an empty `inputs` list. `verified`
+renders as `yes` or `no`. Cell text escapes `|` and flattens
 line breaks and tabs to spaces so a value cannot break the table. Notices are listed under
 `## Notices` as `- ` bullets; when there are none, the section is omitted. Text values in either
 half pass through the settings redactor per value; when no redactor is available, non-empty text is
@@ -706,7 +744,9 @@ prints one JSON object with these members:
 | `revert`, `replay` | boolean | Whether the run undid or replayed from a ledger. |
 | `other_files` | array | Other files the ledger names. |
 | `records` | integer | Records read. |
-| `repaired` | integer | Records changed (or that would change in a dry run). |
+| `repaired` | integer | Records changed (or that would change in a dry run); on a verified write, only confirmed records. |
+| `confirmed`, `unconfirmed`, `drifted` | integer | Target counts from the write confirmation: confirmed writes, published writes whose read-back did not confirm, and targets that changed between preview and apply. |
+| `not_confirmed` | array | Bounded list of `{"target","status","expected","observed","reason"}` for targets that were not confirmed or drifted. |
 | `already` | integer | Records already holding the requested values. |
 | `untouched` | integer | Records not named by any correction. |
 | `repeated` | integer | Corrections naming the same value again. |
@@ -743,8 +783,24 @@ holds a record, 0 otherwise, and 2 on an error.
 nothing to write, and 2 on an error or refused destination.
 
 `ledger-entries LEDGER... [--json]` prints change rows `{"round","line","key","file","field",
-"before","after","added","gone"}` and a closing count record; it returns 1 when the filters leave
-nothing and 2 when a ledger cannot be read, disagrees about its key, or holds nothing to undo.
+"before","after","origin","actor","confirmed","ledger","entry_line","superseded_by"}` and a
+closing count record; `before` is null when the field was absent before the round and `after` is
+null when the round took it out; `origin`, `actor` and `confirmed` are null when the entry did not
+carry them, and `superseded_by` is null unless a later round changed the same field of the same
+record (in which case it names that round, ledger and line). The `--field`, `--record`, `--origin`
+and `--file` filters narrow the rows. It returns 1 when the filters leave nothing and 2 when a
+ledger cannot be read, disagrees about its key, or holds nothing to undo.
+
+`reconcile LEDGER... [--json]` walks each recorded field against the records files as they are
+now, in the order a revert walks the rounds. It prints one row per recorded field:
+`{"round","line","key","file","field","status","expected","observed","reason","ledger",
+"entry_line","superseded_by"}`. `status` is `still matching`, `superseded`, `drifted` or
+`missing target`; `expected` is what the entry left the field saying, `observed` is what the file
+says now, `reason` explains the verdict, and `ledger` with `entry_line` cites where the row came
+from. The closing record is `{"status":"total","entries","rows","still_matching","superseded",
+"drifted","missing_targets","files"}`. Exit code 1 when any field drifted or any target is
+missing, 2 when a ledger cannot be read. `--report OUT` also writes a Markdown and JSON report
+pair whose rows each cite the ledger path and entry line.
 
 ### Finding commands
 
@@ -803,7 +859,10 @@ non-zero, and 2 on an error or a failed file.
 `jsonl-fix FILE... [--json]` reports a repair only with `--dry-run`, `-o OUT` or `--in-place`
 (a plain run prints repaired lines on stdout, where a report would mix with them) and writes one
 record per file read: `{"file","mode","changed","lines","valid","repaired","unrepaired","fixes",
-"problems","capped"}`. `mode` is `preview` for `--dry-run`, `copy` for `-o OUT` and `in-place`
+"problems","capped","confirmed","unconfirmed","drifted","not_confirmed"}`. `confirmed`,
+`unconfirmed` and `drifted` count targets from the write confirmation, and `not_confirmed` lists
+each target with `status`, `expected`, `observed` and `reason`; on a verified write `repaired`
+counts only confirmed records. `mode` is `preview` for `--dry-run`, `copy` for `-o OUT` and `in-place`
 for a rewrite (`--in-place`, or `-o` naming the input); `changed` says whether any line would be
 or was rewritten; `lines` counts non-empty lines read; `valid`, `repaired` and `unrepaired`
 count lines already valid, rewritten to valid JSON (a comment-only line that was removed or a
@@ -843,7 +902,10 @@ on an error or a failed file.
 `csv-fix FILE... [--json]` reports a repair only with `--dry-run`, `-o OUT` or `--in-place`
 (a plain run writes repaired bytes on stdout, where a report would mix with them) and writes one
 record per file read: `{"file","mode","changed","records","repaired","unrepaired","fixes",
-"problems","capped"}`. `mode` is `preview` for `--dry-run`, `copy` for `-o OUT` and `in-place`
+"problems","capped","confirmed","unconfirmed","drifted","not_confirmed"}`. `confirmed`,
+`unconfirmed` and `drifted` count targets from the write confirmation, and `not_confirmed` lists
+each target with `status`, `expected`, `observed` and `reason`; on a verified write `repaired`
+counts only confirmed repaired fields. `mode` is `preview` for `--dry-run`, `copy` for `-o OUT` and `in-place`
 for a rewrite (`--in-place`, or `-o` naming the input); `changed` says whether any field would be
 or was rewritten; `records` counts records read; `repaired` counts fields rewritten so their
 quote syntax reads back cleanly; `unrepaired` counts records whose field count differs from the

@@ -20,6 +20,7 @@ use crate::index::LineIndex;
 use crate::jobs::{human_bytes, CancelToken, Progress};
 use crate::json_fix::FixOptions;
 use crate::limits::Skips;
+use crate::readback::{ProofCheck, ProofStatus};
 use crate::save;
 use crate::text::TextBuf;
 use crate::witness::{Stale, Witness};
@@ -444,6 +445,19 @@ pub fn in_place_words(stale: Stale, path: &Path) -> String {
     }
 }
 
+/// Why writing over `path` would throw away work, followed by both witnesses' digests so a person
+/// can tell what changed and keep a copy of either side.
+pub fn in_place_drift_words(stale: Stale, path: &Path, was: &Witness) -> String {
+    let current = Witness::at(path)
+        .map(|now| now.digest())
+        .unwrap_or_else(|| "unreadable".to_string());
+    format!(
+        "{} (drifted: witness {}, current {current})",
+        in_place_words(stale, path),
+        was.digest()
+    )
+}
+
 /// A new repaired copy of `target` at `temp`, buffered and guarded by the volume it will fill.
 pub fn repair_temp(temp: &Path, target: &Path) -> Result<SpaceGuard<BufWriter<File>>, String> {
     let file = save::create_temp(temp, target).map_err(|e| save::describe(&e, target))?;
@@ -585,6 +599,7 @@ fn append_in_place_fix(
         }),
         None => None,
     };
+    let mark = crate::attribution::mark(Some(true));
     let entry = FixEntry {
         at: now_ms(),
         format,
@@ -594,6 +609,9 @@ fn append_in_place_fix(
         counts,
         edits,
         quarantine,
+        origin: mark.origin,
+        actor: mark.actor,
+        confirmed: mark.confirmed,
     };
     fix_journal::append_fix(plan.journal, &entry)
         .map_err(|e| format!("{}: {e}", display_path(plan.journal)))
@@ -710,17 +728,37 @@ pub fn jsonl_in_place(
         }
         Ok(r)
     })();
-    let r = match written {
+    let mut r = match written {
         Ok(r) => r,
         Err(e) => {
             remove_in_place_temps(&temp, q_temp.as_deref());
             return Err(e);
         }
     };
+    let changed = r.fixes.total() > 0 || (q_target.is_some() && r.unrepaired > 0);
+    if changed {
+        let pre = r.proof_on_disk(&temp);
+        if !pre.agrees() {
+            remove_in_place_temps(&temp, q_temp.as_deref());
+            return Err(format!(
+                "{}: write did not read back as intended: {}",
+                display_path(path),
+                pre.words()
+            ));
+        }
+    }
     // The handle the old text was read through goes before its place is taken: on Windows the swap
     // refuses to work while a process still holds the file open.
     drop(buf);
-    let changed = r.fixes.total() > 0 || (q_target.is_some() && r.unrepaired > 0);
+    if changed || q_target.is_some() {
+        if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
+            remove_in_place_temps(&temp, q_temp.as_deref());
+            return Err(match was.as_ref() {
+                Some(w) => in_place_drift_words(stale, path, w),
+                None => in_place_words(stale, path),
+            });
+        }
+    }
     if let Some(plan) = plan.as_ref() {
         let after = match fix_journal::digest_file(&temp) {
             Ok(digest) => digest,
@@ -755,12 +793,6 @@ pub fn jsonl_in_place(
             }
         }
     }
-    if changed || q_target.is_some() {
-        if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
-            remove_in_place_temps(&temp, q_temp.as_deref());
-            return Err(in_place_words(stale, path));
-        }
-    }
     if changed {
         let write_sidecar = !journal_mode || (q_target.is_some() && r.unrepaired > 0);
         if write_sidecar {
@@ -771,6 +803,7 @@ pub fn jsonl_in_place(
             let _ = std::fs::remove_file(qt);
         }
         save::finalize(&temp, path, backup)?;
+        r.apply_proof(path);
     } else {
         let _ = std::fs::remove_file(&temp);
         if journal_mode {
@@ -927,15 +960,35 @@ pub fn csv_in_place(
         }
         Ok(r)
     })();
-    let r = match written {
+    let mut r = match written {
         Ok(r) => r,
         Err(e) => {
             remove_in_place_temps(&temp, q_temp.as_deref());
             return Err(e);
         }
     };
-    drop(buf);
     let changed = r.repaired > 0 || (q_target.is_some() && r.unrepaired > 0);
+    if changed {
+        let pre = r.proof_on_disk(&temp);
+        if !pre.agrees() {
+            remove_in_place_temps(&temp, q_temp.as_deref());
+            return Err(format!(
+                "{}: write did not read back as intended: {}",
+                display_path(path),
+                pre.words()
+            ));
+        }
+    }
+    drop(buf);
+    if changed || q_target.is_some() {
+        if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
+            remove_in_place_temps(&temp, q_temp.as_deref());
+            return Err(match was.as_ref() {
+                Some(w) => in_place_drift_words(stale, path, w),
+                None => in_place_words(stale, path),
+            });
+        }
+    }
     if let Some(plan) = plan.as_ref() {
         let after = match fix_journal::digest_file(&temp) {
             Ok(digest) => digest,
@@ -969,12 +1022,6 @@ pub fn csv_in_place(
             }
         }
     }
-    if changed || q_target.is_some() {
-        if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
-            remove_in_place_temps(&temp, q_temp.as_deref());
-            return Err(in_place_words(stale, path));
-        }
-    }
     if changed {
         let write_sidecar = !journal_mode || (q_target.is_some() && r.unrepaired > 0);
         if write_sidecar {
@@ -985,6 +1032,7 @@ pub fn csv_in_place(
             let _ = std::fs::remove_file(qt);
         }
         save::finalize(&temp, path, backup)?;
+        r.apply_proof(path);
     } else {
         let _ = std::fs::remove_file(&temp);
         if journal_mode {
@@ -1061,6 +1109,9 @@ pub struct Row {
     pub path: PathBuf,
     pub status: RowStatus,
     pub counts: Counts,
+    /// What reading the target back said about this row's write: not checked for a preview, a
+    /// clean file or a refusal; confirmed, unconfirmed or drifted for a write.
+    pub confirmation: ProofStatus,
     pub reason: String,
     pub journal: Option<PathBuf>,
     pub quarantine: Option<PathBuf>,
@@ -1080,6 +1131,12 @@ pub struct Totals {
     pub records: u64,
     pub repaired: u64,
     pub unrepaired: u64,
+    /// Rows whose written bytes read back as intended.
+    pub confirmed: u64,
+    /// Rows whose written bytes did not read back as intended.
+    pub unconfirmed: u64,
+    /// Rows refused because the target changed between being read and being written.
+    pub drifted: u64,
 }
 
 /// The result of previewing or applying a workshop run.
@@ -1099,7 +1156,19 @@ impl WorkshopReport {
         for row in &self.rows {
             totals.scanned += 1;
             match row.status {
-                RowStatus::Changed | RowStatus::WouldChange => {
+                RowStatus::Changed => match row.confirmation {
+                    ProofStatus::Confirmed => {
+                        totals.changed += 1;
+                        totals.confirmed += 1;
+                        totals.records += row.counts.records;
+                        totals.repaired += row.counts.repaired;
+                        totals.unrepaired += row.counts.unrepaired;
+                    }
+                    ProofStatus::Unconfirmed => totals.unconfirmed += 1,
+                    ProofStatus::Drifted => totals.drifted += 1,
+                    ProofStatus::NotChecked => totals.changed += 1,
+                },
+                RowStatus::WouldChange => {
                     totals.changed += 1;
                     totals.records += row.counts.records;
                     totals.repaired += row.counts.repaired;
@@ -1111,7 +1180,12 @@ impl WorkshopReport {
                     totals.repaired += row.counts.repaired;
                     totals.unrepaired += row.counts.unrepaired;
                 }
-                RowStatus::Refused => totals.refused += 1,
+                RowStatus::Refused => {
+                    totals.refused += 1;
+                    if row.confirmation == ProofStatus::Drifted {
+                        totals.drifted += 1;
+                    }
+                }
                 RowStatus::Cancelled => totals.cancelled += 1,
             }
         }
@@ -1149,6 +1223,7 @@ fn refused_row(path: &Path, reason: String) -> Row {
         path: path.to_path_buf(),
         status: RowStatus::Refused,
         counts: zero_counts(),
+        confirmation: ProofStatus::NotChecked,
         reason,
         journal: None,
         quarantine: None,
@@ -1161,6 +1236,7 @@ fn cancelled_row(path: &Path) -> Row {
         path: path.to_path_buf(),
         status: RowStatus::Cancelled,
         counts: zero_counts(),
+        confirmation: ProofStatus::NotChecked,
         reason: String::new(),
         journal: None,
         quarantine: None,
@@ -1611,6 +1687,7 @@ fn preview_target(
                 RowStatus::Clean
             },
             counts,
+            confirmation: ProofStatus::NotChecked,
             reason: if changed { String::new() } else { summary },
             journal: None,
             quarantine,
@@ -1682,12 +1759,20 @@ enum TargetOutcome {
         counts: Counts,
         quarantine: Option<PathBuf>,
         skips: Skips,
+        confirmation: ProofStatus,
+        reason: String,
     },
     Clean {
         counts: Counts,
         skips: Skips,
     },
     Refused {
+        reason: String,
+    },
+    Unconfirmed {
+        reason: String,
+    },
+    Drifted {
         reason: String,
     },
     Cancelled,
@@ -1909,7 +1994,7 @@ fn apply_target(
         drop(observer);
         let after = out_sink.finish();
         drop(q_sink);
-        let report = match run {
+        let mut report = match run {
             Err(e) => {
                 return TargetOutcome::Refused {
                     reason: format!("{}: {e}", display_path(path)),
@@ -1931,6 +2016,7 @@ fn apply_target(
                 reason: format!("{}: {e}", display_path(path)),
             };
         }
+        drop(writer);
         if let Some(q_writer) = q_writer {
             let sidecar = sidecar.expect("sidecar has a path");
             match q_writer.finish() {
@@ -1953,28 +2039,30 @@ fn apply_target(
                 }
             }
         }
-        let (counts, skips) = match report {
-            AppliedReport::Jsonl(report) => (
-                Counts {
-                    records: report.lines,
-                    repaired: report.repaired,
-                    unrepaired: report.unrepaired,
-                },
-                report.skips(),
-            ),
-            AppliedReport::Csv(report) => (
-                Counts {
-                    records: report.records,
-                    repaired: report.repaired,
-                    unrepaired: report.unrepaired,
-                },
-                report.skips(),
-            ),
-        };
         let changed = before != after;
+        if changed {
+            let pre = applied_proof_check(&report, &temp);
+            if !pre.agrees() {
+                return TargetOutcome::Unconfirmed {
+                    reason: format!(
+                        "{}: write did not read back as intended: {}",
+                        display_path(path),
+                        pre.words()
+                    ),
+                };
+            }
+        }
+        let (counts, skips) = (applied_counts(&report), applied_skips(&report));
         drop(buf);
         if !changed {
             return TargetOutcome::Clean { counts, skips };
+        }
+        if let Some(stale) = in_place_stale(was.as_ref(), path, options.force) {
+            let reason = match was.as_ref() {
+                Some(w) => in_place_drift_words(stale, path, w),
+                None => in_place_words(stale, path),
+            };
+            return TargetOutcome::Drifted { reason };
         }
         let keep_quarantine = sidecar.is_some() && counts.unrepaired > 0;
         let recorded_quarantine = if keep_quarantine {
@@ -2019,6 +2107,7 @@ fn apply_target(
                     };
                 }
             };
+            let mark = crate::attribution::mark(Some(true));
             let entry = FixEntry {
                 at: now_ms(),
                 format: target.format,
@@ -2028,17 +2117,15 @@ fn apply_target(
                 counts: counts.clone(),
                 edits,
                 quarantine: recorded_quarantine.clone(),
+                origin: mark.origin,
+                actor: mark.actor,
+                confirmed: mark.confirmed,
             };
             if let Err(e) = fix_journal::append_fix(journal, &entry) {
                 return TargetOutcome::Refused {
                     reason: format!("{}: {e}", display_path(journal)),
                 };
             }
-        }
-        if let Some(stale) = in_place_stale(was.as_ref(), path, options.force) {
-            return TargetOutcome::Refused {
-                reason: in_place_words(stale, path),
-            };
         }
         if recorded_quarantine.is_some() {
             let sidecar = sidecar.expect("sidecar has a path");
@@ -2054,6 +2141,19 @@ fn apply_target(
                 reason: format!("{}: {e}", display_path(path)),
             };
         }
+        let check = applied_proof(&mut report, path);
+        let counts = applied_counts(&report);
+        let skips = applied_skips(&report);
+        let confirmation = if check.agrees() {
+            ProofStatus::Confirmed
+        } else {
+            ProofStatus::Unconfirmed
+        };
+        let reason = if check.agrees() {
+            String::new()
+        } else {
+            format!("read-back did not confirm the write: {}", check.words())
+        };
         TargetOutcome::Changed {
             counts,
             quarantine: if recorded_quarantine.is_some() {
@@ -2062,6 +2162,8 @@ fn apply_target(
                 None
             },
             skips,
+            confirmation,
+            reason,
         }
     })();
     let _ = std::fs::remove_file(&temp);
@@ -2077,6 +2179,42 @@ fn apply_target(
 enum AppliedReport {
     Jsonl(Box<crate::json_fix::FixReport>),
     Csv(crate::csv_fix::FixReport),
+}
+
+fn applied_proof_check(report: &AppliedReport, path: &Path) -> ProofCheck {
+    match report {
+        AppliedReport::Jsonl(report) => report.proof_on_disk(path),
+        AppliedReport::Csv(report) => report.proof_on_disk(path),
+    }
+}
+
+fn applied_proof(report: &mut AppliedReport, path: &Path) -> ProofCheck {
+    match report {
+        AppliedReport::Jsonl(report) => report.apply_proof(path),
+        AppliedReport::Csv(report) => report.apply_proof(path),
+    }
+}
+
+fn applied_counts(report: &AppliedReport) -> Counts {
+    match report {
+        AppliedReport::Jsonl(report) => Counts {
+            records: report.lines,
+            repaired: report.repaired,
+            unrepaired: report.unrepaired,
+        },
+        AppliedReport::Csv(report) => Counts {
+            records: report.records,
+            repaired: report.repaired,
+            unrepaired: report.unrepaired,
+        },
+    }
+}
+
+fn applied_skips(report: &AppliedReport) -> Skips {
+    match report {
+        AppliedReport::Jsonl(report) => report.skips(),
+        AppliedReport::Csv(report) => report.skips(),
+    }
 }
 
 /// Repairs the discovered targets through their temporary copies, appending one journal record
@@ -2142,11 +2280,14 @@ fn apply_workshop_with(
                 counts,
                 quarantine,
                 skips,
+                confirmation,
+                reason,
             } => rows.push(Row {
                 path: target.path.clone(),
                 status: RowStatus::Changed,
                 counts,
-                reason: String::new(),
+                confirmation,
+                reason,
                 journal: options.journal.clone(),
                 quarantine,
                 skips,
@@ -2155,6 +2296,7 @@ fn apply_workshop_with(
                 path: target.path.clone(),
                 status: RowStatus::Clean,
                 counts,
+                confirmation: ProofStatus::NotChecked,
                 reason: String::new(),
                 journal: None,
                 quarantine: None,
@@ -2162,6 +2304,16 @@ fn apply_workshop_with(
             }),
             TargetOutcome::Refused { reason } => {
                 rows.push(refused_row(&target.path, reason));
+            }
+            TargetOutcome::Unconfirmed { reason } => {
+                let mut row = refused_row(&target.path, reason);
+                row.confirmation = ProofStatus::Unconfirmed;
+                rows.push(row);
+            }
+            TargetOutcome::Drifted { reason } => {
+                let mut row = refused_row(&target.path, reason);
+                row.confirmation = ProofStatus::Drifted;
+                rows.push(row);
             }
             TargetOutcome::Cancelled => {
                 stopped = true;
@@ -2416,6 +2568,16 @@ mod tests {
             report.rows.iter().map(|row| row.status).collect::<Vec<_>>(),
             vec![RowStatus::Changed, RowStatus::Changed]
         );
+        assert!(report
+            .rows
+            .iter()
+            .all(|row| row.confirmation == ProofStatus::Confirmed));
+        let totals = report.totals();
+        assert_eq!(
+            (totals.changed, totals.confirmed, totals.unconfirmed),
+            (2, 2, 0)
+        );
+        assert_eq!(totals.repaired, 2);
         assert_eq!(
             std::fs::read(data.join("bad.jsonl")).unwrap(),
             b"{\"a\":1}\n"
@@ -2579,26 +2741,34 @@ mod tests {
             ..WorkshopOptions::default()
         };
         let found = discover(std::slice::from_ref(&data), &ScanOptions::default()).unwrap();
+        let witness = Witness::at(&target).unwrap();
+        let mut after = None;
         let mut changed = false;
         let mut hook = |path: &Path| {
             if path == target.as_path() && !changed {
                 changed = true;
                 let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
                 file.write_all(b"{\"new\":true}\n").unwrap();
+                after = Some(Witness::at(path).unwrap());
             }
         };
         let report =
             apply_workshop_with(&found, &options, &CancelToken::new(), None, &mut hook).unwrap();
         assert_eq!(report.rows[0].status, RowStatus::Refused);
+        assert_eq!(report.rows[0].confirmation, ProofStatus::Drifted);
+        let reason = &report.rows[0].reason;
         assert!(
-            report.rows[0].reason.contains("grew") || report.rows[0].reason.contains("changed"),
-            "{}",
-            report.rows[0].reason
+            reason.contains("grew") || reason.contains("changed"),
+            "{reason}"
         );
+        assert!(reason.contains("drifted"), "{reason}");
+        assert!(reason.contains(&witness.digest()), "{reason}");
+        assert!(reason.contains(&after.unwrap().digest()), "{reason}");
         let newer = b"{\"a\":1,}\n{\"new\":true}\n";
         assert_eq!(std::fs::read(&target).unwrap(), newer);
         assert_eq!(report.totals().changed, 0);
         assert_eq!(report.totals().refused, 1);
+        assert_eq!(report.totals().drifted, 1);
         assert_no_temp(&data);
     }
 
@@ -2710,5 +2880,33 @@ mod tests {
         assert_eq!(report.totals().cancelled, 3);
         assert!(!journal.exists());
         assert!(!qdir.exists());
+    }
+
+    #[test]
+    fn unconfirmed_row_is_not_counted_as_repaired_or_applied() {
+        let report = WorkshopReport {
+            preview: false,
+            rows: vec![Row {
+                path: PathBuf::from("data/a.jsonl"),
+                status: RowStatus::Changed,
+                counts: Counts {
+                    records: 1,
+                    repaired: 0,
+                    unrepaired: 0,
+                },
+                confirmation: ProofStatus::Unconfirmed,
+                reason: "read-back did not confirm the write: line 1".to_string(),
+                journal: None,
+                quarantine: None,
+                skips: Skips::new(),
+            }],
+            skipped: 0,
+        };
+        let totals = report.totals();
+        assert_eq!(
+            (totals.changed, totals.unconfirmed, totals.repaired),
+            (0, 1, 0)
+        );
+        assert_eq!(totals.confirmed, 0);
     }
 }

@@ -14,6 +14,7 @@ use crate::json_fix::{FixCounts, FixReport};
 use crate::keydiff::{Finding, Stats, Status};
 use crate::limits::{attach_json, Skips};
 use crate::near_dup;
+use crate::readback::NotConfirmed;
 
 /// One `schema --json` record: what the file's fields disagree about, cut to `top` findings of
 /// each kind.
@@ -256,6 +257,34 @@ fn fix_counts(f: &FixCounts) -> Value {
 /// One `jsonl-fix --json` record: what the repair found and did to one file, whether it wrote the
 /// file (`in-place`), wrote a copy (`copy`) or only read it (`preview`). With `quarantine`, the
 /// record also names the sidecar and how many invalid lines went there.
+pub fn not_confirmed_json(items: &[NotConfirmed]) -> Vec<Value> {
+    items
+        .iter()
+        .map(|t| {
+            json!({
+                "target": t.target,
+                "status": t.status.as_str(),
+                "expected": t.expected,
+                "observed": t.observed,
+                "reason": t.reason,
+            })
+        })
+        .collect()
+}
+
+fn attach_proof(
+    rec: &mut Value,
+    confirmed: u64,
+    unconfirmed: u64,
+    drifted: u64,
+    not_confirmed: &[NotConfirmed],
+) {
+    rec["confirmed"] = json!(confirmed);
+    rec["unconfirmed"] = json!(unconfirmed);
+    rec["drifted"] = json!(drifted);
+    rec["not_confirmed"] = json!(not_confirmed_json(not_confirmed));
+}
+
 pub fn jsonl_fix_record(
     path: &Path,
     mode: &str,
@@ -276,6 +305,13 @@ pub fn jsonl_fix_record(
             "line": p.line, "at": p.at, "message": p.message })).collect::<Vec<_>>(),
         "capped": report.capped,
     });
+    attach_proof(
+        &mut rec,
+        report.confirmed,
+        report.unconfirmed,
+        report.drifted,
+        &report.not_confirmed,
+    );
     attach_json(&mut rec, &report.skips());
     if let Some(q) = quarantine {
         rec["quarantine"] = json!(display_path(q));
@@ -307,6 +343,13 @@ pub fn jsonl_fix_total_record(
         "unrepaired": totals.unrepaired,
         "fixes": fix_counts(&totals.fixes),
     });
+    attach_proof(
+        &mut rec,
+        totals.confirmed,
+        totals.unconfirmed,
+        totals.drifted,
+        &totals.not_confirmed,
+    );
     attach_json(&mut rec, &totals.skips());
     rec
 }
@@ -339,6 +382,13 @@ pub fn csv_fix_record(
             "line": p.line, "at": p.at, "got": p.got, "want": p.want })).collect::<Vec<_>>(),
         "capped": report.capped,
     });
+    attach_proof(
+        &mut rec,
+        report.confirmed,
+        report.unconfirmed,
+        report.drifted,
+        &report.not_confirmed,
+    );
     attach_json(&mut rec, &report.skips());
     if let Some(q) = quarantine {
         rec["quarantine"] = json!(display_path(q));
@@ -369,6 +419,13 @@ pub fn csv_fix_total_record(
         "unrepaired": totals.unrepaired,
         "fixes": csv_fix_counts(totals),
     });
+    attach_proof(
+        &mut rec,
+        totals.confirmed,
+        totals.unconfirmed,
+        totals.drifted,
+        &totals.not_confirmed,
+    );
     attach_json(&mut rec, &totals.skips());
     rec
 }

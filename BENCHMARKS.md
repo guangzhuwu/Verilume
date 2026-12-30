@@ -87,7 +87,7 @@ the 32 MiB line in one uncapped segment stalled the frame past a 10-minute timeo
 
 The budgets around these numbers are ratios, not absolutes — a 1.35× allowance on a latency, a 0.75×
 floor on a throughput — because the machine's own variance between two quiet runs is larger than
-most code changes. `bench/gate/README.md` records which of the 50 rules can fire and which cannot
+most code changes. `bench/gate/README.md` records which of the 51 rules can fire and which cannot
 yet.
 
 ## Summary of the 2026-11-24 Windows run
@@ -285,6 +285,16 @@ measure it elsewhere, empty the cache before each run:
 - **Replace All** (`verilume-bench`): `timeout` → `TIMEOUT!` streamed into a new temporary file in
   the same folder, then fsync; wall time and the peak private memory sampled every 20 ms. The
   output is deleted afterwards.
+- **Repair read-back overhead** (`verilume-bench`, key `repair_verify_overhead_pct`): writes a
+  temporary 231 MiB JSONL records file (1,250,000 records), repairs 64 records in fresh copies with
+  the read-back proof off and then on, and times one fresh-open pass over the repaired ranges; the
+  key is twice that pass over the proof-off run, as a percentage. Measured through
+  `bench/run.sh --suite cli --runs 3 --force` on 2026-12-30 (Apple M5, load 10.01–9.36, forced):
+  median 0.0078% (repeats 0.0086%, 0.0078%, 0.0062%), one pass 0.04–0.07 ms against 1.37–1.67 s
+  with proof off. That is well inside the 5% ceiling in `thresholds.json`, so the proof stays on by
+  default. The proof-on runs took 1.20–1.82 s against 1.37–1.67 s off; that difference is smaller
+  than fsync noise, which is why the key times the read-back itself instead of subtracting two
+  whole-run times.
 - **Private memory**: the process's private bytes (Windows commit charge). About 95 MB of the GUI
   figure is the window, fonts and OpenGL; the core alone holds 12 MB with the 50 GB file open and
   indexed.
@@ -385,7 +395,7 @@ same machine on 30 December 2026 (1-minute load 5.98–6.49), recorded by
 | latency, loosest | above 2.0× | every `*_max_ms`: one scheduling hiccup must not fail a job |
 | throughput | below 0.75× the baseline | `index_mb_s`, `literal1_mb_s`, `literal1_icase_mb_s`, `regex1_mb_s`, `regex2_mb_s`, `replace_mb_s` |
 | memory | above 1.25×, or 1.5× | `index_*_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `replace_peak_bytes`, `idle_bytes`; 1.5× for `memory_open_bytes` and `replace_memory_before_bytes`; 1.05× for `binary_bytes` |
-| absolute | past the `max` (or `min`), however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, the four setup costs `startup_fonts_applied_cost_ms` ≤ 250, `startup_targets_dispatched_cost_ms` ≤ 150, `startup_first_frame_cost_ms` ≤ 1500, `startup_first_paint_cost_ms` ≤ 2000, the binaries `binary_bytes` ≤ 45,000,000 and `light_binary_bytes` ≤ 34,000,000, the over-long line `long_line_max_ms` ≤ 500, and the cycle footprint `cycle_growth_pct` ≤ 10 with `cycle_rounds` = 6 |
+| absolute | past the `max` (or `min`), however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000, the earlier launch distances `startup_window_created_ms` ≤ 4000, `startup_fonts_applied_ms` ≤ 4500, `startup_targets_dispatched_ms` ≤ 5000 and `startup_first_paint_ms` ≤ 6500, the four setup costs `startup_fonts_applied_cost_ms` ≤ 250, `startup_targets_dispatched_cost_ms` ≤ 150, `startup_first_frame_cost_ms` ≤ 1500, `startup_first_paint_cost_ms` ≤ 2000, the binaries `binary_bytes` ≤ 45,000,000 and `light_binary_bytes` ≤ 34,000,000, the over-long line `long_line_max_ms` ≤ 500, the repair read-back `repair_verify_overhead_pct` ≤ 5, and the cycle footprint `cycle_growth_pct` ≤ 10 with `cycle_rounds` = 6 |
 | exact | not the fixture's number | `index_lines` = 9,069,553 and `replace_bytes_out` = 1,075,960,991: the seed is fixed, so a run that disagrees mis-indexed or mis-wrote |
 
 ### Where it runs

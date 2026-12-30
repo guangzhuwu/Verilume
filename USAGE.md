@@ -43,125 +43,133 @@ For scripts, **`verilume-cli`** (in every download; `verilume --filter …` work
 dashes: a bare name is a file for `verilume`) runs the same streaming code without a window:
 
 ```
-verilume-cli filter [-v] [-i] [-w] [-E] PATTERN FILE [-o OUT]   lines with (-v: without) a match
-verilume-cli levels ERROR,WARN FILE [-o OUT]                    lines of these log levels
+verilume-cli filter [-v] [-i] [-w] [-E] PATTERN FILE [-o OUT] [--actor NAME]   lines with (-v: without) a match
+verilume-cli levels ERROR,WARN FILE [-o OUT] [--actor NAME]                    lines of these log levels
 verilume-cli count [-v] [-i] [-w] [-E] PATTERN FILE             number of matching lines
-verilume-cli extract [-E] [-g N] [--count] PATTERN FILE          only the matched texts (or counts)
-verilume-cli split (--size 100MB | --lines N | --time 1h) FILE [--out-dir DIR] [--csv] [--repeat-header]
+verilume-cli extract [-E] [-g N] [--count] PATTERN FILE [--actor NAME]          only the matched texts (or counts)
+verilume-cli split (--size 100MB | --lines N | --time 1h) FILE [--out-dir DIR] [--csv] [--repeat-header] [--actor NAME]
                                                                 parts; a CSV between records;
                                                                 --time cuts on the log's own clock
 verilume-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
-verilume-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
-verilume-cli replace [-E] [-k] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
+verilume-cli head [-n N] FILE / tail [-n N] FILE [--actor NAME]                the first / last N lines
+verilume-cli replace [-E] [-k] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]] [--actor NAME]
                                                                 Replace All, streamed; -r does every file
                                                                 of a folder, one atomic swap each; -k
                                                                 writes the replacement in the case the
                                                                 match it answers stood in
-verilume-cli replace [-k] --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force]
+verilume-cli replace [-k] --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force] [--actor NAME]
                                                                 each line of LIST is a pair to swap:
                                                                 FIND<TAB>WITH or FIND=>WITH. All the
                                                                 pairs are found in one pass over the
                                                                 file, the list read top down; -k shapes
                                                                 each line by the case its match stood in
-verilume-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply
+verilume-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply [--actor NAME]
                                                                 the side bar's Rename files… as a batch: the plan answers, --apply writes
-verilume-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]
+verilume-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT] [--actor NAME]
                                                                 which files of a folder hold the same bytes
-verilume-cli workspace index DIR --out INDEX [--names '*.jsonl;*.md']
+verilume-cli workspace index DIR --out INDEX [--names '*.jsonl;*.md'] [--actor NAME]
                                 [--except 'vendor;node_modules'] [--hidden] [--max N] [--follow-links]
                                                                 a persistent JSON Lines manifest of a folder's files
-verilume-cli workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST] [--hidden]
+verilume-cli workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST] [--hidden] [--actor NAME]
                                 [--max N] [--limit N] [--follow-links] [--json]
                                                                 update a manifest in place and print what moved
 verilume-cli workspace diff A B | INDEX [--limit N] [--json]   compare two manifests, or one with its folder
 verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST] [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
                                                                 search the manifest's files in parallel, in manifest order
 verilume-cli workspace stats INDEX [--json]                     files, bytes and the extension breakdown of a manifest
-verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
+verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat] [--actor NAME]
                                 [--limit N] [--max N] [--jobs N] [--quiet] [--json]
                                                                 open every file the manifest names and say which cannot be trusted
 verilume-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
-verilume-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
-verilume-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
+verilume-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header] [--actor NAME]   a part, by binary search
+verilume-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT] [--actor NAME]
                                                                 a unified diff; --words marks the
                                                                 words that moved inside a line
-verilume-cli diff-bytes A B [-l] [--max N]                      byte by byte, like cmp (-l: the places as CSV)
-verilume-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT]
+verilume-cli diff-bytes A B [-l] [--max N] [--actor NAME]       byte by byte, like cmp (-l: the places as CSV)
+verilume-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT] [--actor NAME]
                                                                 two folders compared name by name
-verilume-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
-verilume-cli diff-table A B --on COL                            tables compared by key
-verilume-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT] [--json]   JSON Lines records compared by key
-verilume-cli keydiff --against BEFORE FILE... [-r DIR [--names PAT] [--except PAT]] [--key F[,F...]] [--all-findings] [--patch-dir DIR [--force]] [--json]
+verilume-cli only-in A B [-t] [--mask RE] [--actor NAME]        lines of A nowhere in B
+verilume-cli diff-table A B --on COL [--actor NAME]             tables compared by key
+verilume-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT] [--json] [--actor NAME]   JSON Lines records compared by key
+verilume-cli keydiff --against BEFORE FILE... [-r DIR [--names PAT] [--except PAT]] [--key F[,F...]] [--all-findings] [--patch-dir DIR [--force]] [--json] [--actor NAME]
                                                                 a folder's records compared against one corpus
-verilume-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE / words FILE    any size, temp runs; -k by column; words gives count word
-verilume-cli transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim FILE  text ops, streamed
+verilume-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE / words FILE [--actor NAME]    any size, temp runs; -k by column; words gives count word
+verilume-cli transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim FILE [--actor NAME]  text ops, streamed
 verilume-cli hash FILE... [--algo sha256|all]           the SHA-2 digests, as shasum writes them
-verilume-cli format FILE [--style pretty|minify]                JSON formatting, streamed
+verilume-cli format FILE [--style pretty|minify] [--actor NAME]                JSON formatting, streamed
 verilume-cli stats FILE...                                      size, lines, encoding, first/last time
-verilume-cli merge FILE FILE... [-o OUT]                        logs merged by time
-verilume-cli convert FILE --to json|jsonl|md|xlsx|csv [-o OUT]  tables (JSON Lines, logfmt, web and syslog logs → CSV)
-verilume-cli query FILE -q '.status >= 500 and .method = POST'   lines that meet a field query (JSON, logfmt, web, syslog)
-verilume-cli report FILE [--urls | --minutes | --slow] [--top N]  web log: top URLs, 5xx per minute, slowest
-verilume-cli redact FILE [-o OUT] [--ips] [--pattern RE]...    secrets and e-mails hidden, to share it
-verilume-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [-o OUT] [--out-dir DIR] [--format csv|jsonl]  SQL dump tables, a table's rows as CSV / JSON Lines
-verilume-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N]  a SQLite database and the -wal beside it, read without SQLite
-verilume-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
-verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
+verilume-cli merge FILE FILE... [-o OUT] [--actor NAME]                        logs merged by time
+verilume-cli convert FILE --to json|jsonl|md|xlsx|csv [-o OUT] [--actor NAME]  tables (JSON Lines, logfmt, web and syslog logs → CSV)
+verilume-cli query FILE -q '.status >= 500 and .method = POST' [--actor NAME]   lines that meet a field query (JSON, logfmt, web, syslog)
+verilume-cli report FILE [--urls | --minutes | --slow] [--top N] [--actor NAME]  web log: top URLs, 5xx per minute, slowest
+verilume-cli redact FILE [-o OUT] [--ips] [--pattern RE]... [--actor NAME]    secrets and e-mails hidden, to share it
+verilume-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [-o OUT] [--out-dir DIR] [--format csv|jsonl] [--actor NAME]  SQL dump tables, a table's rows as CSV / JSON Lines
+verilume-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N] [--actor NAME]  a SQLite database and the -wal beside it, read without SQLite
+verilume-cli parquet FILE [--json] [--actor NAME]                              a Parquet / Arrow file's columns, statistics, row groups
+verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT] [--actor NAME]  its rows as CSV / JSON Lines
 verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
                                                                 --chat: JSON Lines as chat records
 verilume-cli validate -r DIR [--names PAT] [--except PAT] [--as csv|json|jsonl] [--numeric 3,5] [--chat]
                                                                 a folder checked file by file, with totals
-verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
+verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--actor NAME]
                                 [--json] [--unwrap] [--quarantine BAD | --quarantine-dir DIR]
                                 [--ledger FILE]
                                                                 JSON Lines repaired line by line
-verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
+verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run] [--actor NAME]
                                 [--json] [--unwrap] [--quarantine-dir DIR] [--ledger FILE]
                                                                 JSON Lines batch repaired in place or previewed
-verilume-cli jsonl-fix --revert JOURNAL [--dry-run] [--json]
+verilume-cli jsonl-fix --revert JOURNAL [--dry-run] [--json] [--actor NAME]
                                                                 restore a journal's files
-verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
+verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--actor NAME]
                                 [--json] [--quarantine BAD | --quarantine-dir DIR] [--ledger FILE]
                                                                 stray and unclosed CSV / TSV quotes repaired
-verilume-cli csv-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
+verilume-cli csv-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run] [--actor NAME]
                                 [--json] [--quarantine-dir DIR] [--ledger FILE]
                                                                 CSV / TSV batch repaired in place or previewed
-verilume-cli csv-fix --revert JOURNAL [--dry-run] [--json]
+verilume-cli csv-fix --revert JOURNAL [--dry-run] [--json] [--actor NAME]
                                                                 restore files from either format
-verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
+verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N] [--actor NAME]
                                                                 [--keep OUT] [--keep-train OUT] [-o OUT] [--json]
                                                                 near-duplicate or shared
                                                                 evaluation records
-verilume-cli eval-check -r DIR [--names PAT] [--except PAT] [--against TRAIN] [--field PATH]
+verilume-cli eval-check -r DIR [--names PAT] [--except PAT] [--against TRAIN] [--field PATH] [--actor NAME]
                                                                 [--threshold 0.8] [--top N] [--json]
                                                                 a folder checked file by file
-verilume-cli schema FILE... [--top N] [-o OUT] [--json]          where the records disagree about their fields
-verilume-cli schema -r DIR [--names PAT] [--except PAT] [--top N] [-o OUT] [--json]
+verilume-cli schema FILE... [--top N] [-o OUT] [--json] [--actor NAME]          where the records disagree about their fields
+verilume-cli schema -r DIR [--names PAT] [--except PAT] [--top N] [-o OUT] [--json] [--actor NAME]
                                                                 a folder's records checked file by file, with totals
-verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT] [--json]      how two corpora differ in shape
-verilume-cli shapediff --against REF FILE... [-r DIR [--names PAT] [--except PAT]] [--top N] [--json]
+verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT] [--json] [--actor NAME]      how two corpora differ in shape
+verilume-cli shapediff --against REF FILE... [-r DIR [--names PAT] [--except PAT]] [--top N] [--json] [--actor NAME]
                                                                 a folder against a reference shape
-verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
+verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files] [--actor NAME]
                                                                 JSON Lines records corrected by key, the other bytes untouched
-verilume-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL | replace [-i] [-w] [-E] COL PATTERN REPLACEMENT
+verilume-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL | replace [-i] [-w] [-E] COL PATTERN REPLACEMENT [--actor NAME]
                                                                 the table view's column tools; replace changes one column's values only
-verilume-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-verilume-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
+verilume-cli values FIELD FILE [-o OUT] [--actor NAME]                         a JSON Lines / logfmt field's values
+verilume-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch] [--actor NAME]
                                                                 a repair's undo records, read or folded into one
-verilume-cli ledger-entries LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--field F] [--record R] [--limit N] [--all-findings] [--json]
+verilume-cli ledger-entries LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--field F] [--record R] [--origin O] [--file F] [--limit N] [--all-findings] [--json]
                                                                 which round wrote a record over, one change to a line
+verilume-cli reconcile LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--report OUT] [--json]
+                                                                the file against its ledger: matching, superseded, drifted, missing
 verilume-cli proposal list [ROOT] [--json]                      the patch inbox read-only, as the app lists it
 verilume-cli gaps FILE [--min 30s] [--top N] [--bursts]         silences and storms, by line number
                                                                 --bursts: the storms of ten stamps
                                                                 inside one second of each other
-verilume-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
-verilume-cli compare-logs BEFORE AFTER [--top N]                 before / after a deploy, as Markdown
+verilume-cli patterns FILE [--top N] [--rare] [-o OUT] [--actor NAME]          message templates with counts
+verilume-cli compare-logs BEFORE AFTER [--top N] [--actor NAME]                 before / after a deploy, as Markdown
 verilume-cli traces FILE [--sort slowest|errors|spans|start] [--top N]  distributed traces (OTLP, Jaeger, Zipkin JSON) as CSV
 verilume-cli traces FILE TRACE_ID                                one trace as a text waterfall
-verilume-cli case CASE add FILE:LINE [--lines N] [--note TEXT]   a line into an investigation case
-verilume-cli case CASE [show | check [--relocate] | report [-o OUT | --report OUT]]  its files and lines, are they in place
+verilume-cli case CASE add FILE:LINE [--lines N] [--note TEXT] [--actor NAME]   a line into an investigation case
+verilume-cli case CASE [show | check [--relocate] | report [-o OUT | --report OUT]] [--actor NAME]  its files and lines, are they in place
 verilume-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (AI → AI settings)
 ```
+
+`--actor NAME` is an audit label carried into ledger and journal entries; it is stored verbatim
+(up to 128 single-line characters) and is never consulted for permission. Writing commands accept it
+on the command line and as the `actor` argument of the matching protocol tools. The window records
+`window` as the entry point and uses fixed internal labels; the command line and protocol record their
+own entry point automatically.
 
 `verilume-cli --help` lists every command; `verilume-cli COMMAND --help` (or `-h`) prints only that
 command's part.
@@ -363,8 +371,12 @@ with the same file name or a sidecar that would land on an input; it cannot be c
 stays invalid was quarantined. `--json` writes the
 report as JSON records on stdout instead of text on stderr: one record per file naming its file,
 `mode` (`preview`, `copy` or `in-place`), whether it `changed`, line counts, `fixes` by kind and
-`problems`, and for a batch a closing `{"status":"total",...}` record with the file counts and
-totals; a failed file still goes to stderr and is counted. It goes with `--dry-run`, `-o OUT` or
+`problems`, `confirmed`, `unconfirmed`, `drifted`, and `not_confirmed` (each target with its
+`status`, `expected` and `observed` digests and `reason`), and for a batch a closing
+`{"status":"total",...}` record with the file counts and totals; a failed file still goes to stderr
+and is counted. An `unconfirmed` target was published and left in place rather than rolled back;
+inspect it and its two digests before trusting it, and use `--revert JOURNAL` if it must be taken
+back. It goes with `--dry-run`, `-o OUT` or
 `--in-place`, because repaired lines written to stdout leave no room for the report.
 `--ledger FILE` records every in-place repair in a portable line-fix journal at `FILE`, appending
 one entry per changed file before its target is replaced; it needs `--in-place` and refuses
@@ -810,7 +822,20 @@ says how many of them were left alone for naming it twice — a round that did l
 should not read as one that finished. `--in-place`
 reads the new bytes back and checks them against the corrections before it swaps the file, and
 refuses a file another program changed while it ran or one the system marks read-only
-(`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. A records file kept
+(`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. After a write is
+published the touched byte ranges are read back from the file afresh: a target whose bytes do not
+read back as written is reported `unconfirmed` and left out of the repaired count rather than rolled
+back, and a target that changed between preview and apply is reported `drifted` with both digests.
+A quiet run names no targets; a run with unconfirmed or drifted targets names them in the report,
+and `--json` carries `confirmed`, `unconfirmed`, `drifted` and `not_confirmed` (each with `target`,
+`status`, `expected`, `observed` and `reason`), with `repaired` counting only confirmed records on a
+verified write. `unconfirmed` is not a prompt to undo automatically: the new bytes were already
+published and are left in place, while reading the touched ranges back from the path did not
+confirm them. What it asks of the person is to inspect that target and compare the expected and
+observed digests before trusting the records; if the bytes are wrong or cannot be trusted, take the
+round back deliberately with `repair ... --revert LEDGER` (or `jsonl-fix` / `csv-fix --revert
+JOURNAL`), which checks before restoring. `drifted` means another writer changed the file between
+preview and apply, and both digests show what the round expected and what the file held. A records file kept
 packed — `.jsonl.gz`, `.zst`, `.xz`, `.bz2` — is repaired where it stands too: the run reads the
 records through the container and writes the file back packed, so an archive is not something a
 campaign has to unpack first, and `--bak` of one is the packed file as it was. A patch file packed
@@ -862,6 +887,10 @@ of one record to a line, oldest round first, with the value on each side whole, 
 ledgers only: the records file stays shut, so an edit afterwards cannot change the answer, which
 is what a reconciliation of the file cannot promise. `--field` looks for a name the round did not
 spell, and `--record` for the text a key carries, so a digit finds every record whose key holds it.
+`--origin` keeps one entry point (`window`, `command line`, `protocol` or `unknown`) and `--file`
+the entries whose records file name holds the text. Each row also says its ledger file and entry
+line, the actor and whether the round's staged read-back confirmed it, and when a later round
+changed the same field of the same record it names that round.
 `--limit N` is how many are listed, 100 unless told and 0 for all, and the run closes
 with how many entries the ledgers hold against how many it read, because a short list that does not
 mention its own cut is read as the whole campaign. The rounds take the order `--revert` would give
@@ -869,6 +898,17 @@ them, so a row saying a round left a value and the run that could put it back ca
 `--json` is one record per change and a closing record of counts, keys and files, and
 a command that writes nothing is one an agent can be handed: `ledger` is withheld from the server
 for the folder of patches it can write, and this is the half of it that only reads.
+`reconcile LEDGER...` asks the companion question about the records files as they are now: it
+walks every recorded field in the order a revert walks the rounds and reports it as still matching
+what the entry left, superseded by a later round, drifted (with the key, field, expected and
+observed values), or missing its target (reported for every entry that named it, with the walk
+continuing over the other files). It reads only the ledgers and target files and writes nothing
+unless `--report OUT` is given; `--json` writes one row per recorded field with its `status`,
+`expected`, `observed`, `reason`, `ledger` path and `entry_line`, then a closing record with
+`entries`, `rows`, `still_matching`, `superseded`, `drifted`, `missing_targets` and `files`.
+`--report OUT` saves the same walk as a Markdown and JSON report pair beside each other, every row
+citing the ledger path and entry line it came from. The exit code is 1 when any field drifted or
+any target is missing, 2 when a ledger cannot be read, and 0 otherwise.
 A replay needs nothing else: `repair rec.jsonl --replay camp.jsonl --in-place`
 puts the file back to what its rounds left. It is repeated per ledger the way `--revert` is, with the
 newest value winning rather than the oldest; it takes its corrections and its key from the ledgers, so
@@ -877,8 +917,9 @@ command reading a ledger one way;
 and unlike an undo it accepts `--no-add`, because a replay is the run that could quietly grow back a
 field the records lost. `--dry-run`, `--verify`, `--in-place` and `--all-files` ask it the same
 questions they ask an undo, `--json` names the ledgers under `replay`, and the counts line says
-`replayed` where an undo says `restored`. Running it again changes nothing, since the file already
-says what the rounds left.
+`replayed` where an undo says `restored`; a read-back failure on a replay is reported `unconfirmed`
+and leaves that target out of the restored count rather than reverting the write. Running it again
+changes nothing, since the file already says what the rounds left.
 Any run over several files closes with the counts behind that code: `3 records files: 2 took a change
 or already had it, 1 refused`, with `took nothing` for a file with no correction of its own, `do not`
 for a file that disagrees under `--verify`, `not there` for a file no longer where the ledgers read

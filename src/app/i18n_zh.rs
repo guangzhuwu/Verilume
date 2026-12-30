@@ -2808,4 +2808,13 @@ pub static ZH: &[(&str, &str)] = &[
     ("Kept: {reason}", "已保留：{reason}"),
     ("Kept", "已保留"),
     ("Undo: {restored} restored, {already} already restored, {refused} refused, {skipped} skipped.", "撤销：已恢复 {restored}，已恢复过 {already}，已拒绝 {refused}，已跳过 {skipped}。"),
+    ("Origin", "来源"),
+    ("Actor", "操作者"),
+    ("Confirmed", "已确认"),
+    ("Unconfirmed", "未确认"),
+    ("Unknown", "未知"),
+    ("History", "历史"),
+    ("Superseded", "已被替换"),
+    ("Drifted", "已漂移"),
+    ("Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "校验：已确认 {confirmed}，未确认 {unconfirmed}，已漂移 {drifted}。"),
 ];

@@ -140,15 +140,22 @@
 //! kept as it was and reported, and a line that held only a comment is removed.
 
 use std::io;
+use std::path::Path;
 
 use crate::fix_journal::Edit;
 use crate::jobs::{CancelToken, Progress};
 use crate::limits::Skips;
 use crate::lines::LineReader;
+use crate::readback::{
+    check_touched, ExpectedRange, NotConfirmed, ProofCheck, TargetLabel, TouchedRange,
+};
 use crate::text::TextBuf;
 
 /// Most unrepaired lines listed.
 pub const PROBLEMS_MAX: usize = 10_000;
+
+/// Most non-confirmed write targets listed.
+pub const NOT_CONFIRMED_MAX: usize = 10_000;
 
 /// Choices that change what a repair run rewrites.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -319,23 +326,59 @@ pub struct FixProblem {
 }
 
 /// What a repair run did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct FixReport {
     /// Non-empty lines read.
     pub lines: u64,
     /// Lines that were already valid.
     pub valid: u64,
-    /// Lines rewritten and valid afterwards.
+    /// Lines rewritten and valid afterwards, less any whose write was not confirmed.
     pub repaired: u64,
     /// Lines still invalid (written as they were).
     pub unrepaired: u64,
+    /// Repaired lines whose write read back from disk as intended.
+    pub confirmed: u64,
+    /// Repaired lines whose write did not land as intended.
+    pub unconfirmed: u64,
+    /// Lines whose target changed before the write landed.
+    pub drifted: u64,
+    /// Non-confirmed write targets, up to [`NOT_CONFIRMED_MAX`].
+    pub not_confirmed: Vec<NotConfirmed>,
+    pub not_confirmed_capped: bool,
+    /// Non-confirmed targets beyond [`NOT_CONFIRMED_MAX`] that were not listed.
+    pub skipped_not_confirmed: u64,
     pub fixes: FixCounts,
     /// Unrepaired lines, up to [`PROBLEMS_MAX`].
     pub problems: Vec<FixProblem>,
     pub capped: bool,
     /// Unrepaired lines beyond [`PROBLEMS_MAX`] that were not listed.
     pub skipped_problems: u64,
+    #[doc(hidden)]
+    pub touched: Vec<TouchedRange>,
+    #[doc(hidden)]
+    pub expected_bytes: u64,
 }
+
+impl PartialEq for FixReport {
+    fn eq(&self, other: &Self) -> bool {
+        self.lines == other.lines
+            && self.valid == other.valid
+            && self.repaired == other.repaired
+            && self.unrepaired == other.unrepaired
+            && self.confirmed == other.confirmed
+            && self.unconfirmed == other.unconfirmed
+            && self.drifted == other.drifted
+            && self.not_confirmed == other.not_confirmed
+            && self.not_confirmed_capped == other.not_confirmed_capped
+            && self.skipped_not_confirmed == other.skipped_not_confirmed
+            && self.fixes == other.fixes
+            && self.problems == other.problems
+            && self.capped == other.capped
+            && self.skipped_problems == other.skipped_problems
+    }
+}
+
+impl Eq for FixReport {}
 
 impl FixReport {
     /// Unrepaired lines left unlisted under the problem limit, named with that limit.
@@ -349,7 +392,45 @@ impl FixReport {
             PROBLEMS_MAX as u64,
             "problems",
         );
+        s.record(
+            "json_fix.not_confirmed",
+            self.skipped_not_confirmed,
+            "targets",
+            "NOT_CONFIRMED_MAX",
+            NOT_CONFIRMED_MAX as u64,
+            "targets",
+        );
         s
+    }
+
+    /// Reads the touched ranges back from `path` opened afresh and compares them with what was
+    /// written. Does not change the report; use [`FixReport::apply_proof`] to record the verdict.
+    pub fn proof_on_disk(&self, path: &Path) -> ProofCheck {
+        check_touched(path, &self.touched, Some(self.expected_bytes))
+    }
+
+    /// Confirms the report against `path`, moving repaired lines whose bytes did not read back
+    /// into `unconfirmed` and naming them up to [`NOT_CONFIRMED_MAX`]. A lost write is never
+    /// counted as repaired.
+    pub fn apply_proof(&mut self, path: &Path) -> ProofCheck {
+        let check = self.proof_on_disk(path);
+        self.record_proof(&check);
+        check
+    }
+
+    /// Records a proof result already read from disk.
+    pub fn record_proof(&mut self, check: &ProofCheck) {
+        self.confirmed += check.agreed_weight;
+        self.unconfirmed += check.failed_weight;
+        self.repaired = self.repaired.saturating_sub(check.failed_weight);
+        for failure in &check.failures {
+            if self.not_confirmed.len() < NOT_CONFIRMED_MAX {
+                self.not_confirmed.push(failure.clone());
+            } else {
+                self.not_confirmed_capped = true;
+                self.skipped_not_confirmed += 1;
+            }
+        }
     }
 
     /// The one-line summary the console prints.
@@ -358,6 +439,9 @@ impl FixReport {
             "lines: {} (already valid {}, repaired {}, unrepaired {})",
             self.lines, self.valid, self.repaired, self.unrepaired
         );
+        let proof =
+            crate::readback::summary_suffix(self.unconfirmed, self.drifted, &self.not_confirmed);
+        let base = format!("{base}{proof}");
         match self.skips().notice() {
             Some(notice) => format!("{base}; {notice}"),
             None => base,
@@ -372,6 +456,23 @@ impl FixReport {
         self.repaired += other.repaired;
         self.unrepaired += other.unrepaired;
         self.skipped_problems += other.skipped_problems;
+        self.confirmed += other.confirmed;
+        self.unconfirmed += other.unconfirmed;
+        self.drifted += other.drifted;
+        if self.not_confirmed.len() < NOT_CONFIRMED_MAX {
+            let room = NOT_CONFIRMED_MAX - self.not_confirmed.len();
+            self.not_confirmed
+                .extend(other.not_confirmed.iter().take(room).cloned());
+            if other.not_confirmed.len() > room {
+                self.skipped_not_confirmed += (other.not_confirmed.len() - room) as u64;
+                self.not_confirmed_capped = true;
+            }
+        } else if !other.not_confirmed.is_empty() {
+            self.skipped_not_confirmed += other.not_confirmed.len() as u64;
+            self.not_confirmed_capped = true;
+        }
+        self.not_confirmed_capped |= other.not_confirmed_capped;
+        self.skipped_not_confirmed += other.skipped_not_confirmed;
         self.capped |= other.capped;
         self.fixes.add(&other.fixes);
     }
@@ -461,11 +562,13 @@ fn fix_lines_into(
     }
     let mut report = FixReport::default();
     let bom_len = buf.codec.bom_len as u64;
+    let mut out_pos = 0u64;
     if bom_len > 0 {
         let bom = buf
             .read(0..bom_len)
             .ok_or_else(|| io::Error::other("could not read the file"))?;
         out.write_all(&bom)?;
+        out_pos += bom.len() as u64;
     }
     let mut r = LineReader::new(buf);
     let mut fixed = Vec::new();
@@ -483,7 +586,15 @@ fn fix_lines_into(
             }
         }
         let Some((off, line)) = r.next()? else { break };
-        flush_pending(buf, out, pending.take(), off, observer)?;
+        flush_pending(
+            buf,
+            out,
+            pending.take(),
+            off,
+            observer,
+            &mut out_pos,
+            &mut report.touched,
+        )?;
         let end = off + line.len() as u64;
         let copy = (
             end,
@@ -601,12 +712,25 @@ fn fix_lines_into(
             Outcome::Repaired(counts, bytes) => {
                 report.repaired += 1;
                 report.fixes.add(&counts);
-                pending = Some((end, Pending::Bytes { start: off, bytes }));
+                pending = Some((
+                    end,
+                    Pending::Bytes {
+                        start: off,
+                        bytes,
+                        weight: 1,
+                    },
+                ));
             }
             Outcome::Dropped(counts) => {
                 report.repaired += 1;
                 report.fixes.add(&counts);
-                pending = Some((end, Pending::Removed { start: off }));
+                pending = Some((
+                    end,
+                    Pending::Removed {
+                        start: off,
+                        weight: 1,
+                    },
+                ));
             }
             Outcome::Unrepaired(message) => {
                 report.unrepaired += 1;
@@ -638,12 +762,27 @@ fn fix_lines_into(
                 if quarantine.is_none() {
                     pending = Some(copy);
                 } else {
-                    pending = Some((end, Pending::Removed { start: off }));
+                    pending = Some((
+                        end,
+                        Pending::Removed {
+                            start: off,
+                            weight: 0,
+                        },
+                    ));
                 }
             }
         }
     }
-    flush_pending(buf, out, pending.take(), buf.len(), observer)?;
+    flush_pending(
+        buf,
+        out,
+        pending.take(),
+        buf.len(),
+        observer,
+        &mut out_pos,
+        &mut report.touched,
+    )?;
+    report.expected_bytes = out_pos;
     if let Some(p) = progress {
         p.set_done(buf.len());
     }
@@ -651,9 +790,19 @@ fn fix_lines_into(
 }
 
 enum Pending {
-    Copy { start: u64, len: usize },
-    Bytes { start: u64, bytes: Vec<u8> },
-    Removed { start: u64 },
+    Copy {
+        start: u64,
+        len: usize,
+    },
+    Bytes {
+        start: u64,
+        bytes: Vec<u8>,
+        weight: u64,
+    },
+    Removed {
+        start: u64,
+        weight: u64,
+    },
 }
 
 enum Outcome {
@@ -663,12 +812,15 @@ enum Outcome {
     Unrepaired(String),
 }
 
+#[allow(clippy::too_many_arguments)]
 fn flush_pending(
     buf: &TextBuf,
     out: &mut dyn io::Write,
     pending: Option<(u64, Pending)>,
     end: u64,
     observer: &mut dyn FnMut(Edit),
+    out_pos: &mut u64,
+    touched: &mut Vec<TouchedRange>,
 ) -> io::Result<()> {
     let Some((content_end, kind)) = pending else {
         return Ok(());
@@ -680,16 +832,24 @@ fn flush_pending(
                     .read(start..start + len as u64)
                     .ok_or_else(|| io::Error::other("could not read the file"))?;
                 out.write_all(&bytes)?;
+                *out_pos += bytes.len() as u64;
             }
             if content_end < end {
                 let gap = buf
                     .read(content_end..end)
                     .ok_or_else(|| io::Error::other("could not read the file"))?;
                 out.write_all(&gap)?;
+                *out_pos += gap.len() as u64;
             }
         }
-        Pending::Bytes { start, mut bytes } => {
+        Pending::Bytes {
+            start,
+            mut bytes,
+            weight,
+        } => {
+            let out_start = *out_pos;
             out.write_all(&bytes)?;
+            *out_pos += bytes.len() as u64;
             let gap = if content_end < end {
                 buf.read(content_end..end)
                     .ok_or_else(|| io::Error::other("could not read the file"))?
@@ -698,12 +858,20 @@ fn flush_pending(
                 Vec::new()
             };
             out.write_all(&gap)?;
+            *out_pos += gap.len() as u64;
             let mut before = buf
                 .read(start..content_end)
                 .ok_or_else(|| io::Error::other("could not read the file"))?
                 .to_vec();
             before.extend_from_slice(&gap);
             bytes.extend_from_slice(&gap);
+            if weight > 0 {
+                touched.push(TouchedRange {
+                    target: TargetLabel::Line(buf.line_of(start).0 + 1),
+                    range: ExpectedRange::of(out_start, &bytes),
+                    weight,
+                });
+            }
             observer(Edit {
                 at: start,
                 line: buf.line_of(start).0 + 1,
@@ -711,7 +879,14 @@ fn flush_pending(
                 after: bytes,
             });
         }
-        Pending::Removed { start } => {
+        Pending::Removed { start, weight } => {
+            if weight > 0 {
+                touched.push(TouchedRange {
+                    target: TargetLabel::Line(buf.line_of(start).0 + 1),
+                    range: ExpectedRange::empty(*out_pos),
+                    weight,
+                });
+            }
             if start < end {
                 let before = buf
                     .read(start..end)
@@ -11199,6 +11374,66 @@ mod tests {
                 before: b"{\"b\": True}".to_vec(),
                 after: b"{\"b\": true}".to_vec(),
             }]
+        );
+    }
+
+    #[test]
+    fn lost_write_is_unconfirmed_and_never_counted_as_repaired() {
+        let (_f, t) = buf(b"{\"a\": True}\n");
+        let mut out = Vec::new();
+        let mut r = fix_lines(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"{\"a\": true}\n");
+        assert_eq!((r.repaired, r.confirmed, r.unconfirmed), (1, 0, 0));
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.jsonl");
+        std::fs::write(&target, b"{\"a\": True}\n").unwrap();
+        let check = r.apply_proof(&target);
+        assert!(!check.agrees());
+        assert_eq!((r.repaired, r.confirmed, r.unconfirmed), (0, 0, 1));
+        assert_eq!(r.not_confirmed.len(), 1);
+        assert_eq!(r.not_confirmed[0].target, "line 1");
+        assert_eq!(
+            r.not_confirmed[0].status,
+            crate::readback::ProofStatus::Unconfirmed
+        );
+        assert_ne!(r.not_confirmed[0].expected, r.not_confirmed[0].observed);
+        let s = r.summary();
+        assert!(s.contains("1 unconfirmed"), "{s}");
+        assert!(s.contains("line 1"), "{s}");
+        assert!(s.contains(&r.not_confirmed[0].expected), "{s}");
+    }
+
+    #[test]
+    fn landing_write_is_confirmed_on_disk() {
+        let (_f, t) = buf(b"{\"a\": True}\n");
+        let mut out = Vec::new();
+        let mut r = fix_lines(
+            &t,
+            &mut out,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.jsonl");
+        std::fs::write(&target, &out).unwrap();
+        let check = r.apply_proof(&target);
+        assert!(check.agrees(), "{}", check.words());
+        assert_eq!((r.repaired, r.confirmed, r.unconfirmed), (1, 1, 0));
+        assert!(r.not_confirmed.is_empty());
+        assert_eq!(
+            r.summary(),
+            "lines: 1 (already valid 0, repaired 1, unrepaired 0)"
         );
     }
 }

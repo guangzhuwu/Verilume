@@ -11,6 +11,7 @@ use verilume::fix_journal::{
 use verilume::jobs::{CancelToken, Progress};
 use verilume::json_fix::FixOptions;
 use verilume::limits::Skips;
+use verilume::readback::ProofStatus;
 use verilume::repair_workshop::{
     self, CsvOverrides, Discovery, RowStatus, ScanOptions, Totals, WorkshopOptions, WorkshopReport,
 };
@@ -166,6 +167,7 @@ pub struct RowView {
     pub path: String,
     pub state: RowState,
     pub counts: Counts,
+    pub confirmation: ProofStatus,
     pub reason: String,
     pub journal: Option<PathBuf>,
     pub quarantine: Option<PathBuf>,
@@ -203,6 +205,7 @@ impl RunView {
                     path: display_path(&row.path),
                     state,
                     counts,
+                    confirmation: row.confirmation,
                     reason: row.reason.clone(),
                     journal: row.journal.clone(),
                     quarantine: row.quarantine.clone(),
@@ -217,6 +220,28 @@ impl RunView {
             skips,
         }
     }
+}
+
+/// The visible word for a row's read-back status, or none when no write was checked.
+pub(crate) fn confirmation_words(status: ProofStatus) -> Option<&'static str> {
+    match status {
+        ProofStatus::NotChecked => None,
+        ProofStatus::Confirmed => Some(tr("Confirmed")),
+        ProofStatus::Unconfirmed => Some(tr("Unconfirmed")),
+        ProofStatus::Drifted => Some(tr("Drifted")),
+    }
+}
+
+/// The summary line that states the three proof counts of a run.
+pub(crate) fn proof_summary(totals: &Totals) -> String {
+    trf(
+        "Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.",
+        &[
+            ("confirmed", &totals.confirmed.to_string()),
+            ("unconfirmed", &totals.unconfirmed.to_string()),
+            ("drifted", &totals.drifted.to_string()),
+        ],
+    )
 }
 
 /// The inputs and options one background run was started with.
@@ -304,10 +329,21 @@ fn workshop_task(settings: Settings, progress: &Progress, cancel: &CancelToken) 
             repair_workshop::preview_workshop(&discovery, &settings.options, cancel, Some(progress))
                 .map(Outcome::Report)
         }
-        Mode::Apply => {
-            repair_workshop::apply_workshop(&discovery, &settings.options, cancel, Some(progress))
-                .map(Outcome::Report)
-        }
+        Mode::Apply => match verilume::attribution::with_attribution(
+            verilume::attribution::Origin::Window,
+            Some("window workshop"),
+            || {
+                repair_workshop::apply_workshop(
+                    &discovery,
+                    &settings.options,
+                    cancel,
+                    Some(progress),
+                )
+            },
+        ) {
+            Ok(result) => result.map(Outcome::Report),
+            Err(e) => Err(e),
+        },
         Mode::Scan | Mode::Undo => unreachable!(),
     };
     TaskOutcome::Workshop(Box::new(Done { result }))
@@ -373,6 +409,7 @@ pub fn workshop_report(run: &WorkshopReport) -> Report {
     for row in &run.rows {
         out.add_skips(&row.skips);
         let status = match row.status {
+            RowStatus::Changed if row.confirmation == ProofStatus::Unconfirmed => Status::Findings,
             RowStatus::Changed | RowStatus::Clean => Status::Ok,
             RowStatus::WouldChange => Status::Findings,
             RowStatus::Refused => Status::Refused,
@@ -410,6 +447,8 @@ pub fn workshop_report(run: &WorkshopReport) -> Report {
             let already = already_count(&row.counts);
             let (changed, not_taken) = if run.preview {
                 (0, row.counts.repaired + row.counts.unrepaired)
+            } else if row.confirmation == ProofStatus::Unconfirmed {
+                (0, row.counts.unrepaired)
             } else {
                 (row.counts.repaired, row.counts.unrepaired)
             };
@@ -485,6 +524,14 @@ impl VerilumeApp {
     /// Opens the workshop window.
     pub(crate) fn open_repair_workshop(&mut self) {
         self.workshop.open = true;
+    }
+
+    fn cancel_workshop_task(&self) {
+        if let Some(id) = self.workshop.task {
+            if let Some(t) = self.tasks.iter().find(|t| t.id == id) {
+                t.cancel.cancel();
+            }
+        }
     }
 
     fn workshop_refused(&mut self, words: &str) {
@@ -630,6 +677,9 @@ impl VerilumeApp {
 
     pub(super) fn repair_workshop_window(&mut self, ctx: &egui::Context) {
         if !self.workshop.open {
+            if self.workshop.busy.is_some() {
+                self.cancel_workshop_task();
+            }
             return;
         }
         let job_progress = self.workshop.task.and_then(|id| {
@@ -930,6 +980,9 @@ impl VerilumeApp {
                                 ("unrepaired", &view.totals.unrepaired.to_string()),
                             ],
                         ));
+                        if !view.preview {
+                            ui.weak(proof_summary(&view.totals));
+                        }
                         if let Some(notice) = view.skips.notice() {
                             ui.weak(format!("Short of the whole file: {notice}"));
                         }
@@ -948,6 +1001,16 @@ impl VerilumeApp {
                                             }
                                         };
                                         ui.colored_label(color, row.state.word());
+                                        if let Some(words) = confirmation_words(row.confirmation) {
+                                            let proof = match row.confirmation {
+                                                ProofStatus::Confirmed => super::theme::ok_text(ui),
+                                                ProofStatus::Unconfirmed | ProofStatus::Drifted => {
+                                                    ui.visuals().error_fg_color
+                                                }
+                                                ProofStatus::NotChecked => color,
+                                            };
+                                            ui.colored_label(proof, words);
+                                        }
                                         ui.monospace(row.path.as_str());
                                         if row.state.keeps_counts() {
                                             ui.weak(trf(
@@ -1046,6 +1109,9 @@ impl VerilumeApp {
                     }
                 });
         }
+        if !self.workshop.open && self.workshop.busy.is_some() {
+            self.cancel_workshop_task();
+        }
         for action in actions {
             match action {
                 Action::PickFolder => self.pick_workshop_folder(),
@@ -1073,13 +1139,7 @@ impl VerilumeApp {
                 Action::Run(mode) => self.workshop_run(mode),
                 Action::Undo => self.workshop_undo(),
                 Action::SaveReport => self.export_workshop_report(),
-                Action::Cancel => {
-                    if let Some(id) = self.workshop.task {
-                        if let Some(t) = self.tasks.iter().find(|t| t.id == id) {
-                            t.cancel.cancel();
-                        }
-                    }
-                }
+                Action::Cancel => self.cancel_workshop_task(),
             }
         }
     }
@@ -1155,6 +1215,7 @@ mod tests {
     };
     use verilume::jobs::CancelToken;
     use verilume::limits::Skips;
+    use verilume::readback::ProofStatus;
     use verilume::repair_workshop::{
         self, Row, RowStatus, ScanOptions, Totals, WorkshopOptions, WorkshopReport,
     };
@@ -1184,6 +1245,11 @@ mod tests {
             path: PathBuf::from(path),
             status,
             counts,
+            confirmation: if status == RowStatus::Changed {
+                ProofStatus::Confirmed
+            } else {
+                ProofStatus::NotChecked
+            },
             reason: reason.to_string(),
             journal: journal.map(PathBuf::from),
             quarantine: quarantine.map(PathBuf::from),
@@ -1278,6 +1344,9 @@ mod tests {
                 records: 5,
                 repaired: 2,
                 unrepaired: 1,
+                confirmed: 1,
+                unconfirmed: 0,
+                drifted: 0,
             }
         );
     }
@@ -1327,6 +1396,9 @@ mod tests {
                 records: 5,
                 repaired: 3,
                 unrepaired: 1,
+                confirmed: 0,
+                unconfirmed: 0,
+                drifted: 0,
             }
         );
     }
@@ -1373,6 +1445,9 @@ mod tests {
                 records: 1,
                 repaired: 1,
                 unrepaired: 0,
+                confirmed: 1,
+                unconfirmed: 0,
+                drifted: 0,
             }
         );
     }

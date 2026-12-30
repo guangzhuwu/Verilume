@@ -3239,4 +3239,13 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Kept: {reason}", "Сохранено: {reason}", "Saqlab qolindi: {reason}"],
     ["Kept", "Сохранено", "Saqlab qolindi"],
     ["Undo: {restored} restored, {already} already restored, {refused} refused, {skipped} skipped.", "Отмена: восстановлено {restored}, уже восстановлено {already}, отклонено {refused}, пропущено {skipped}.", "Bekor qilish: {restored} tiklandi, {already} allaqachon tiklandi, {refused} rad etildi, {skipped} o'tkazib yuborildi."],
+    ["Origin", "Источник", "Manba"],
+    ["Actor", "Исполнитель", "Ijrochi"],
+    ["Confirmed", "Подтверждено", "Tasdiqlangan"],
+    ["Unconfirmed", "Не подтверждено", "Tasdiqlanmagan"],
+    ["Unknown", "Неизвестно", "Noma'lum"],
+    ["History", "История", "Tarix"],
+    ["Superseded", "Заменено", "Almashtirildi"],
+    ["Drifted", "Изменено после записи", "Yozuvdan keyin o'zgargan"],
+    ["Proof: {confirmed} confirmed, {unconfirmed} unconfirmed, {drifted} drifted.", "Проверка: подтверждено {confirmed}, не подтверждено {unconfirmed}, изменено после записи {drifted}.", "Tekshiruv: {confirmed} tasdiqlangan, {unconfirmed} tasdiqlanmagan, {drifted} o'zgargan."],
 ];

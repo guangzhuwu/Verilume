@@ -43,6 +43,12 @@ pub struct Row {
     /// What the field held before the round and what it left: `None` is the field not being there.
     pub before: Option<String>,
     pub after: Option<String>,
+    /// Entry point, caller label and proof status, absent on entries written before they existed.
+    pub origin: Option<String>,
+    pub actor: Option<String>,
+    pub confirmed: Option<bool>,
+    /// The later entry that changed the same field of the same record, when one exists.
+    pub superseded_by: Option<repair::LedgerSource>,
 }
 
 /// A walk a worker finished: the rows it kept, and what the ledgers say about themselves.
@@ -111,6 +117,13 @@ pub struct LedgerUi {
     pub field: String,
     /// List only the records whose key holds this text.
     pub record: String,
+    /// List only the changes whose records file path holds this text. Empty lists every file.
+    pub file: String,
+    /// List only the changes written through an entry point holding this text.
+    pub origin: String,
+    /// Exact record key of the history question in flight, and the file it was asked about.
+    pub history_key: Option<String>,
+    pub history_file: Option<PathBuf>,
     /// A walk in flight: the filters wait, and the task that owns it frees the window when it ends,
     /// because a run that was cancelled answers nothing about the ledgers it read.
     pub busy: bool,
@@ -156,9 +169,28 @@ impl VerilumeApp {
         ui.ledgers = ledgers;
         ui.field.clear();
         ui.record.clear();
+        ui.file.clear();
+        ui.origin.clear();
+        ui.history_key = None;
+        ui.history_file = None;
         ui.list = None;
         ui.pending = false;
         ui.note = String::new();
+        self.ledger_run();
+    }
+
+    /// Lists the history of one record in one file: every round that touched it, oldest first,
+    /// with the field, both values, origin and confirmation. The filters other than the file and
+    /// key are cleared so the history is the whole of what happened to that record rather than a
+    /// cut of an earlier question.
+    pub(crate) fn ledger_history(&mut self, file: Option<&std::path::Path>, key: &str) {
+        self.ledger.open = true;
+        self.ledger.file = file.map(file_name).unwrap_or_default();
+        self.ledger.record = key.to_string();
+        self.ledger.field.clear();
+        self.ledger.origin.clear();
+        self.ledger.history_key = Some(key.to_string());
+        self.ledger.history_file = file.map(PathBuf::from);
         self.ledger_run();
     }
 
@@ -193,6 +225,13 @@ impl VerilumeApp {
         // A field's name is what the round spelled it, and a person looking for `answer` does not
         // know or care whether the corpus wrote `Answer`.
         let field = ui.field.trim().to_lowercase();
+        let file = ui.file.trim().to_lowercase();
+        let origin = ui.origin.trim().to_lowercase();
+        let exact_key = ui.history_key.clone().filter(|k| *k == record);
+        let exact_file = ui
+            .history_file
+            .clone()
+            .filter(|p| file_name(p).to_lowercase() == file);
         self.ledger.busy = true;
         self.ledger.note = String::new();
         let label = tr("Reading the ledgers").to_string();
@@ -200,11 +239,40 @@ impl VerilumeApp {
             let watch = repair::Watch {
                 progress: None,
                 cancel: Some(cancel),
+                ..Default::default()
             };
             let mut rows: Vec<Row> = Vec::new();
             let found = repair::for_each_entry(&ledgers, &watch, |e| {
-                if !record.is_empty() && !e.key.contains(&record) {
+                if let Some(want) = &exact_key {
+                    if e.key != *want {
+                        return true;
+                    }
+                } else if !record.is_empty() && !e.key.contains(&record) {
                     return true;
+                }
+                if let Some(want) = &exact_file {
+                    if !e.file.as_deref().is_some_and(|p| same_path(p, want)) {
+                        return true;
+                    }
+                } else if !file.is_empty() {
+                    let named = e
+                        .file
+                        .as_ref()
+                        .map(|f| f.to_string_lossy().to_lowercase().contains(&file))
+                        .unwrap_or(false);
+                    if !named {
+                        return true;
+                    }
+                }
+                if !origin.is_empty() {
+                    let from = e
+                        .origin
+                        .as_deref()
+                        .map(|o| o.to_lowercase().contains(&origin))
+                        .unwrap_or(false);
+                    if !from {
+                        return true;
+                    }
                 }
                 for c in &e.changes {
                     if !field.is_empty() && !c.field.to_lowercase().contains(&field) {
@@ -230,6 +298,10 @@ impl VerilumeApp {
                         } else {
                             c.after.as_deref().map(|v| clip(v, WIDTH))
                         },
+                        origin: e.origin.clone(),
+                        actor: e.actor.clone(),
+                        confirmed: e.confirmed,
+                        superseded_by: c.superseded_by.clone(),
                     });
                     if rows.len() >= CAP {
                         break;
@@ -276,6 +348,7 @@ impl VerilumeApp {
         let mut again = false;
         let mut add = false;
         let mut goto: Option<(PathBuf, u64)> = None;
+        let mut history: Option<(Option<PathBuf>, String)> = None;
         // The ledgers are the subject, so they are the title: a window named for what it is called
         // would have to be read together with the line inside it to know what it looked at.
         let title = trf(
@@ -337,6 +410,32 @@ impl VerilumeApp {
                         again = true;
                     }
                 });
+                w.horizontal(|w| {
+                    w.label(tr("File"));
+                    let typed = w
+                        .add(
+                            egui::TextEdit::singleline(&mut ui.file)
+                                .desired_width(180.0)
+                                .hint_text("records.jsonl"),
+                        )
+                        .lost_focus();
+                    if typed && w.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        again = true;
+                    }
+                });
+                w.horizontal(|w| {
+                    w.label(tr("Origin"));
+                    let typed = w
+                        .add(
+                            egui::TextEdit::singleline(&mut ui.origin)
+                                .desired_width(180.0)
+                                .hint_text("command line"),
+                        )
+                        .lost_focus();
+                    if typed && w.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        again = true;
+                    }
+                });
                 w.separator();
                 if ui.busy {
                     w.spinner();
@@ -364,7 +463,7 @@ impl VerilumeApp {
                     // every value. The line number is the button: it is the place the file is
                     // wanted, and it needs no label of its own.
                     egui::Grid::new("ledger-rows")
-                        .num_columns(if many { 7 } else { 6 })
+                        .num_columns(if many { 12 } else { 11 })
                         .striped(true)
                         .spacing([10.0, 2.0])
                         .show(w, |g| {
@@ -374,6 +473,11 @@ impl VerilumeApp {
                             g.label(tr("Field"));
                             g.label(tr("Before"));
                             g.label(tr("After"));
+                            g.label(tr("Origin"));
+                            g.label(tr("Actor"));
+                            g.label(tr("Confirmed"));
+                            g.label(tr("Superseded"));
+                            g.label(tr("History"));
                             if many {
                                 g.label(tr("File"));
                             }
@@ -389,6 +493,14 @@ impl VerilumeApp {
                                 g.label(r.field.clone());
                                 g.label(value(&r.before));
                                 g.label(value(&r.after));
+                                g.label(clip(&dash(&r.origin), 20));
+                                g.label(clip(&dash(&r.actor), 20));
+                                g.label(confirmation(r.confirmed));
+                                g.label(clip(&superseded(&r.superseded_by), 24));
+                                if g.button(tr("History")).clicked() {
+                                    history =
+                                        Some((r.file.clone().or(only.clone()), r.key.clone()));
+                                }
                                 if many {
                                     let named = r
                                         .file
@@ -430,6 +542,9 @@ impl VerilumeApp {
         if again {
             self.ledger_run();
         }
+        if let Some((file, key)) = history {
+            self.ledger_history(file.as_deref(), &key);
+        }
         if add {
             if let Some(more) = self.ledger_picker() {
                 self.add_ledgers(more);
@@ -464,4 +579,31 @@ fn kept(rows: Vec<Row>, got: EntryWalk) -> Read {
 /// A value as the row shows it, with the dash that says the field was not there at all.
 fn value(v: &Option<String>) -> String {
     v.clone().unwrap_or_else(|| "—".into())
+}
+
+fn dash(v: &Option<String>) -> String {
+    v.clone().unwrap_or_else(|| "—".into())
+}
+
+fn confirmation(v: Option<bool>) -> String {
+    match v {
+        Some(true) => tr("Confirmed").to_string(),
+        Some(false) => tr("Unconfirmed").to_string(),
+        None => "—".into(),
+    }
+}
+
+/// The later round that replaced this field's value, named with its ledger line so it can be
+/// looked up, or the dash that says this change still stands.
+fn superseded(by: &Option<repair::LedgerSource>) -> String {
+    match by {
+        Some(s) => format!(
+            "{} {} · {}:{}",
+            tr("Round"),
+            s.round,
+            file_name(&s.ledger),
+            s.line
+        ),
+        None => "—".into(),
+    }
 }

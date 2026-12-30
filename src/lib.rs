@@ -8,6 +8,7 @@
 
 pub mod ai;
 pub mod ansi;
+pub mod attribution;
 pub mod bench_report;
 pub mod bindiff;
 pub mod brackets;
@@ -71,6 +72,7 @@ pub mod pdf;
 pub mod pipe;
 pub mod print;
 pub mod proposal;
+pub mod readback;
 pub mod redact;
 pub mod remote;
 pub mod rename;

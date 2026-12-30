@@ -212,6 +212,7 @@ fn ledger_fixtures_walk_rounds_and_merge_oldest_to_newest() {
     let watch = Watch {
         progress: None,
         cancel: None,
+        ..Default::default()
     };
     let mut seen = Vec::new();
     let walked = repair::for_each_entry(&[one.clone(), two.clone()], &watch, |e| {
@@ -252,6 +253,7 @@ fn ledger_fixtures_walk_rounds_and_merge_oldest_to_newest() {
             after: Some("\"B\"".into()),
             added: false,
             gone: false,
+            superseded_by: None,
         }
     );
     assert_eq!(
@@ -262,6 +264,7 @@ fn ledger_fixtures_walk_rounds_and_merge_oldest_to_newest() {
             after: Some("\"checked\"".into()),
             added: true,
             gone: false,
+            superseded_by: None,
         }
     );
     let removed = &seen[1].changes[0];
@@ -3041,4 +3044,147 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
             "FORMATS.md does not mention {name}"
         );
     }
+}
+
+#[test]
+fn new_journal_and_ledger_records_keep_attribution_and_proof() {
+    let d = tempfile::tempdir().unwrap();
+    let bad = put(d.path(), "bad.jsonl", b"{\"id\":1,}\n{\"id\":2,}\n");
+    let journal = put(d.path(), "fix.jsonl", b"");
+    let (code, out, err) = run(&[
+        "jsonl-fix",
+        &bad,
+        "--in-place",
+        "--ledger",
+        &journal,
+        "--actor",
+        "batch-7",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let lines: Vec<Value> = fs::read_to_string(&journal)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["origin"], "command line");
+    assert_eq!(lines[0]["actor"], "batch-7");
+    assert_eq!(lines[0]["confirmed"], true);
+    let (code, out, err) = run(&["jsonl-fix", "--revert", &journal]);
+    assert_eq!(code, 0, "{out}{err}");
+    let lines: Vec<Value> = fs::read_to_string(&journal)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "a revert appends an undo record");
+    let undo = lines[1].as_object().unwrap();
+    for absent in ["origin", "actor", "confirmed"] {
+        assert!(
+            !undo.contains_key(absent),
+            "undo records stay unaffected: {undo:?}"
+        );
+    }
+    assert_eq!(
+        verilume::fix_journal::encode_undo(
+            undo["at"].as_u64().unwrap(),
+            undo["entry"].as_u64().unwrap(),
+        )
+        .unwrap(),
+        serde_json::to_string(&Value::Object(undo.clone())).unwrap()
+    );
+
+    let rec = put(d.path(), "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+    let patch = put(d.path(), "p.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+    let ledger = put(d.path(), "ledger.jsonl", b"");
+    let (code, out, err) = run(&[
+        "repair",
+        &rec,
+        "--patches",
+        &patch,
+        "--in-place",
+        "--ledger",
+        &ledger,
+        "--actor",
+        "campaign-a",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let entry: Value = serde_json::from_str(fs::read_to_string(&ledger).unwrap().trim()).unwrap();
+    assert_eq!(entry["origin"], "command line");
+    assert_eq!(entry["actor"], "campaign-a");
+    assert_eq!(entry["confirmed"], true);
+}
+
+#[test]
+fn old_journal_and_ledger_records_still_work_without_new_members() {
+    use verilume::fix_journal;
+
+    let d = tempfile::tempdir().unwrap();
+    for entry in fix_journal::parse(LINE_FIX_JOURNAL).unwrap().records {
+        if let fix_journal::LoadedRecord::Fix(fix) = entry {
+            assert_eq!(fix.entry.origin, None);
+            assert_eq!(fix.entry.actor, None);
+            assert_eq!(fix.entry.confirmed, None);
+        }
+    }
+
+    // A journal and ledger in the old shape (without origin, actor or confirmed) still revert,
+    // replay, merge and list; one unknown member is ignored rather than refused.
+    let target = put(d.path(), "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+    let ledger = put(
+        d.path(),
+        "old-ledger.jsonl",
+        format!(
+            concat!(
+                "{{\"at\":1700000000000,\"file\":{},\"line\":1,",
+                "\"key\":{{\"id\":1}},\"changes\":[",
+                "{{\"field\":\"q\",\"before\":\"a\",\"after\":\"A\",",
+                "\"added\":false,\"gone\":false}}],\"x-extra\":true}}\n"
+            ),
+            json!(target)
+        ),
+    );
+    let (code, out, err) = run(&["ledger-entries", &ledger, "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let first: Value = out
+        .lines()
+        .next()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .unwrap();
+    assert!(first["origin"].is_null(), "{first}");
+    assert!(first["actor"].is_null(), "{first}");
+    assert!(first["confirmed"].is_null(), "{first}");
+
+    let merged = d.path().join("merged.jsonl");
+    let (code, out, err) = run(&["ledger", &ledger, "--merge", "-o", merged.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = run(&["repair", &target, "--replay", &ledger, "--in-place"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(fs::read(&target).unwrap(), b"{\"id\":1,\"q\":\"A\"}\n");
+    let (code, out, err) = run(&["repair", &target, "--revert", &ledger, "--in-place"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(fs::read(&target).unwrap(), b"{\"id\":1,\"q\":\"a\"}\n");
+
+    let bad = put(d.path(), "bad.jsonl", b"{\"id\":1,}\n");
+    let journal = put(d.path(), "old-journal.jsonl", b"");
+    let (code, out, err) = run(&[
+        "jsonl-fix",
+        &bad,
+        "--in-place",
+        "--ledger",
+        &journal,
+        "--actor",
+        "seed",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let mut fix: Value =
+        serde_json::from_str(fs::read_to_string(&journal).unwrap().trim()).unwrap();
+    fix.as_object_mut().unwrap().remove("origin");
+    fix.as_object_mut().unwrap().remove("actor");
+    fix.as_object_mut().unwrap().remove("confirmed");
+    fix["x-extra"] = json!(17);
+    fs::write(&journal, format!("{fix}\n")).unwrap();
+    let (code, out, err) = run(&["jsonl-fix", "--revert", &journal]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(fs::read(&bad).unwrap(), b"{\"id\":1,}\n");
 }

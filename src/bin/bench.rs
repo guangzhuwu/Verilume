@@ -18,6 +18,8 @@
 //! name different machines). `bench/run.sh` repeats, medians and judges in one command;
 //! `bench/gate/README.md` records which budgets can fire.
 
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -329,6 +331,109 @@ fn first_screen(buf: &TextBuf, top: u64, rows_n: usize) -> usize {
         }
     }
     chars
+}
+
+/// Writes a records file of about 231 MiB and repairs 64 records in fresh copies, timing the run
+/// without read-back ("before") and with it ("after"). The run-to-run fsync spread is larger than
+/// the read-back itself, so the overhead is the time of one fresh-open read-back pass — the same
+/// work the pre- and post-publication proofs do — doubled and divided by the run without read-back.
+/// Returns milliseconds: off, on, one proof pass, and fixture bytes.
+fn repair_bench() -> Result<(f64, f64, f64, u64), String> {
+    const RECORDS: u64 = 1_250_000;
+    const PATCHES: u64 = 64;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "verilume-repair-bench-{}-{stamp}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("creating the repair fixture folder: {e}"))?;
+    let result = (|| -> Result<(f64, f64, f64, u64), String> {
+        let template = dir.join("template.jsonl");
+        let filler = "0123456789abcdef".repeat(10);
+        let mut w = verilume::decompress::create_guarded(&template, 1 << 20)
+            .map_err(|e| format!("creating the repair fixture: {e}"))?;
+        for id in 0..RECORDS {
+            writeln!(w, "{{\"id\":{id},\"q\":\"old\",\"note\":\"{filler}\"}}")
+                .map_err(|e| format!("writing the repair fixture: {e}"))?;
+        }
+        w.flush()
+            .map_err(|e| format!("writing the repair fixture: {e}"))?;
+        drop(w);
+        let bytes = std::fs::metadata(&template)
+            .map_err(|e| format!("measuring the repair fixture: {e}"))?
+            .len();
+        let fixes: Vec<verilume::repair::Fix> = (0..PATCHES)
+            .map(|i| {
+                let id = i * (RECORDS / PATCHES) + 7;
+                verilume::repair::Fix {
+                    line: i + 1,
+                    from: None,
+                    key: vec![format!("n{id}")],
+                    key_json: format!("{{\"id\":{id}}}"),
+                    present: false,
+                    fields: vec![(
+                        "q".into(),
+                        verilume::repair::Value::Set(b"\"new\"".to_vec()),
+                    )],
+                    spoke: BTreeMap::new(),
+                }
+            })
+            .collect();
+        let key = vec!["id".to_string()];
+        let rule = verilume::repair::Rule::default();
+        let repair =
+            |mode: verilume::repair::Proof, name: &str| -> Result<(f64, Option<f64>), String> {
+                let target = dir.join(format!("{name}.jsonl"));
+                std::fs::copy(&template, &target)
+                    .map_err(|e| format!("copying the repair fixture: {e}"))?;
+                let watch = verilume::repair::Watch {
+                    proof: mode,
+                    ..Default::default()
+                };
+                let t = Instant::now();
+                let out = verilume::repair::in_place(
+                    &target,
+                    &fixes,
+                    &key,
+                    rule,
+                    None,
+                    false,
+                    &watch,
+                    || None,
+                )?;
+                let repair_s = t.elapsed().as_secs_f64();
+                let proof_s = if mode == verilume::repair::Proof::On {
+                    let p = Instant::now();
+                    let check = out.proof_on_disk(&target);
+                    let s = p.elapsed().as_secs_f64();
+                    if !check.agrees() {
+                        return Err(format!("the benchmark read-back failed: {}", check.words()));
+                    }
+                    Some(s)
+                } else {
+                    None
+                };
+                let _ = std::fs::remove_file(&target);
+                if out.applied.len() != fixes.len() {
+                    return Err(format!(
+                        "the repair applied {} of {} fixes",
+                        out.applied.len(),
+                        fixes.len()
+                    ));
+                }
+                Ok((repair_s * 1000.0, proof_s.map(|s| s * 1000.0)))
+            };
+        let _ = repair(verilume::repair::Proof::Off, "warm")?;
+        let (off_ms, _) = repair(verilume::repair::Proof::Off, "off")?;
+        let (on_ms, proof_ms) = repair(verilume::repair::Proof::On, "on")?;
+        Ok((off_ms, on_ms, proof_ms.unwrap_or(0.0), bytes))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
 }
 
 fn goto_bench(buf: &TextBuf, n: usize, max_line: u64, seed: u64) -> (f64, f64, bool) {
@@ -671,6 +776,32 @@ fn main() {
             }
             Err(e) => println!("replace failed: {e}"),
         }
+    }
+    // 9. In-place repair read-back overhead, measured on a temporary records file so the fixture is
+    // never modified: the same repair runs with its written bytes proven and with that proof off.
+    if do_replace {
+        let (off_ms, on_ms, proof_ms, bytes) = match repair_bench() {
+            Ok(times) => times,
+            Err(e) => {
+                eprintln!("repair verification benchmark failed: {e}");
+                std::process::exit(2);
+            }
+        };
+        let pct = if off_ms > 0.0 {
+            2.0 * proof_ms / off_ms * 100.0
+        } else {
+            0.0
+        };
+        println!(
+            "repair verification ({} MiB JSONL, 64 fixes): off {:.1} ms, on {:.1} ms, \
+             one read-back {:.2} ms, overhead {:.2}% (two passes over the off run)",
+            bytes / 1048576,
+            off_ms,
+            on_ms,
+            proof_ms,
+            pct
+        );
+        metric!("repair_verify_overhead_pct", pct);
     }
     println!("private memory at end (file open, idle): {}", mem());
     metric!("idle_bytes", mem_bytes());
