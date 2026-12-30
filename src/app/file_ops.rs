@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use egui::Key;
 use verilume::file::display_path;
-use verilume::fsops::{Action, Done};
+use verilume::fsops::{Action, Conflict, Done};
 use verilume::rename;
 
 use super::i18n::{tr, trf};
@@ -83,10 +83,22 @@ pub struct NameDialog {
     pub name: String,
     pub error: Option<String>,
     focus: bool,
+    /// Items to move into the new folder for New Folder with Selection; empty otherwise.
+    into_new: Vec<PathBuf>,
+}
+
+/// A paste or drop waiting on the person to choose Keep Both or Replace for a taken destination.
+pub struct ConflictAsk {
+    job: Job,
+    dir: PathBuf,
+    paths: Vec<PathBuf>,
+    clears_clip: bool,
 }
 
 pub struct FileOps {
     pub dialog: Option<NameDialog>,
+    pub conflict: Option<ConflictAsk>,
+    pub info: Option<super::file_info::InfoDialog>,
     tx: Sender<(PathBuf, Result<(), String>)>,
     rx: Receiver<(PathBuf, Result<(), String>)>,
     /// Moves to the trash still running.
@@ -103,12 +115,21 @@ impl Default for FileOps {
         let (tx, rx) = channel();
         FileOps {
             dialog: None,
+            conflict: None,
+            info: None,
             tx,
             rx,
             trashing: 0,
             clip: None,
             busy: None,
         }
+    }
+}
+
+impl FileOps {
+    /// Whether one of the side bar's own dialogs is open and the frame must treat it as modal.
+    pub fn asking(&self) -> bool {
+        self.dialog.is_some() || self.conflict.is_some() || self.info.is_some()
     }
 }
 
@@ -162,7 +183,7 @@ fn refused_text(r: &verilume::fsops::Refused) -> String {
 }
 
 /// `p` is `root` or inside it (with or without the long-path prefix).
-fn under(p: &Path, root: &Path) -> bool {
+pub(crate) fn under(p: &Path, root: &Path) -> bool {
     let (p, root) = (
         PathBuf::from(display_path(p)),
         PathBuf::from(display_path(root)),
@@ -185,7 +206,46 @@ impl VerilumeApp {
             name,
             error: None,
             focus: true,
+            into_new: Vec::new(),
         });
+    }
+
+    /// New Folder with Selection: asks for a folder name in the first item's folder, pre-filled
+    /// with the localized "New folder".
+    pub(crate) fn ask_new_folder_with(&mut self, paths: Vec<PathBuf>) {
+        let Some(first) = paths.first() else {
+            return;
+        };
+        let Some(parent) = first.parent().map(Path::to_path_buf) else {
+            self.error = Some(trf(
+                "“{name}” is not a folder any more.",
+                &[("name", &name_of(first))],
+            ));
+            return;
+        };
+        if !parent.is_dir() {
+            self.error = Some(trf(
+                "“{name}” is not a folder any more.",
+                &[("name", &name_of(&parent))],
+            ));
+            return;
+        }
+        self.file_ops.dialog = Some(NameDialog {
+            kind: NameKind::NewFolder,
+            base: parent,
+            name: tr("New folder").to_string(),
+            error: None,
+            focus: true,
+            into_new: paths,
+        });
+    }
+
+    /// Get Info for one item.
+    pub(crate) fn ask_info(&mut self, path: PathBuf) {
+        match super::file_info::InfoDialog::read(&path) {
+            Ok(info) => self.file_ops.info = Some(info),
+            Err(e) => self.error = Some(e),
+        }
     }
 
     /// The tabs of files at or under `path`; an error naming one with unsaved changes.
@@ -259,7 +319,12 @@ impl VerilumeApp {
         let Some(d) = &self.file_ops.dialog else {
             return Ok(());
         };
-        let (kind, base, name) = (d.kind, d.base.clone(), d.name.trim().to_string());
+        let (kind, base, name, into_new) = (
+            d.kind,
+            d.base.clone(),
+            d.name.trim().to_string(),
+            d.into_new.clone(),
+        );
         if let Some(e) = bad_name(&name) {
             return Err(tr(e).into());
         }
@@ -289,9 +354,29 @@ impl VerilumeApp {
                 self.open_path(target);
             }
             NameKind::NewFolder => {
-                std::fs::create_dir(&target).map_err(io)?;
-                self.reread(&parent);
-                self.folder.expanded.insert(target);
+                if into_new.is_empty() {
+                    std::fs::create_dir(&target).map_err(io)?;
+                    self.reread(&parent);
+                    self.folder.expanded.insert(target);
+                } else {
+                    if self.file_ops.busy.is_some() || self.file_ops.trashing > 0 {
+                        return Err(tr("Wait for the current file operation to finish.").into());
+                    }
+                    for p in &into_new {
+                        if std::fs::symlink_metadata(p).is_err() {
+                            return Err(refused_text(&verilume::fsops::Refused::Gone(p.clone())));
+                        }
+                        self.tabs_under(p)?;
+                    }
+                    std::fs::create_dir(&target).map_err(io)?;
+                    if let Err(r) = verilume::fsops::plan(&into_new, &target, Action::Move) {
+                        let _ = std::fs::remove_dir(&target);
+                        return Err(refused_text(&r));
+                    }
+                    self.reread(&parent);
+                    self.folder.expanded.insert(target.clone());
+                    self.file_job(Job::Move, Some(target), into_new, false);
+                }
             }
             NameKind::Rename => {
                 let tabs = self.tabs_under(&base)?;
@@ -356,6 +441,24 @@ impl VerilumeApp {
         );
     }
 
+    /// Move Here: when the clipboard holds copied or cut items, put them into `dir` and move them
+    /// there, clearing the clipboard once the run succeeds. Items already in `dir` are left alone.
+    pub(crate) fn move_clip_here(&mut self, dir: PathBuf) {
+        let Some(clip) = &self.file_ops.clip else {
+            return;
+        };
+        let paths: Vec<PathBuf> = clip
+            .paths
+            .iter()
+            .filter(|p| p.parent().is_none_or(|par| !super::same_path(par, &dir)))
+            .cloned()
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        self.file_job(Job::Move, Some(dir), paths, true);
+    }
+
     /// Duplicate: a copy of every path next to itself, which is the one job whose items do not
     /// share a folder — a mixed selection copies each file where it lives.
     pub(crate) fn duplicate(&mut self, paths: Vec<PathBuf>) {
@@ -367,7 +470,7 @@ impl VerilumeApp {
     /// A move closes the tabs of the files it takes, which is also where it asks permission: a tab
     /// with unsaved changes would go on showing text whose file is somewhere else now, so the
     /// whole run is refused before a byte is written. A copy touches no tab, since the file it
-    /// reads stays exactly where it was.
+    /// reads stays exactly where it was. A taken plain name asks Keep Both or Replace first.
     pub(crate) fn file_job(
         &mut self,
         job: Job,
@@ -380,6 +483,39 @@ impl VerilumeApp {
         }
         let pairs = match dir.as_deref() {
             Some(d) => verilume::fsops::plan(&paths, d, job.action()),
+            None => verilume::fsops::plan_dupes(&paths),
+        };
+        if let Err(r) = pairs {
+            self.error = Some(refused_text(&r));
+            return;
+        }
+        if let Some(d) = dir.as_deref() {
+            if job != Job::Dupe && !verilume::fsops::conflicts(&paths, d).is_empty() {
+                self.file_ops.conflict = Some(ConflictAsk {
+                    job,
+                    dir: d.to_path_buf(),
+                    paths,
+                    clears_clip,
+                });
+                return;
+            }
+        }
+        self.start_file_job(job, dir, paths, clears_clip, Conflict::KeepBoth);
+    }
+
+    fn start_file_job(
+        &mut self,
+        job: Job,
+        dir: Option<PathBuf>,
+        paths: Vec<PathBuf>,
+        clears_clip: bool,
+        conflict: Conflict,
+    ) {
+        if paths.is_empty() || self.file_ops.busy.is_some() {
+            return;
+        }
+        let pairs = match dir.as_deref() {
+            Some(d) => verilume::fsops::plan_with(&paths, d, job.action(), conflict),
             None => verilume::fsops::plan_dupes(&paths),
         };
         let pairs = match pairs {
@@ -413,14 +549,16 @@ impl VerilumeApp {
         }
         let action = job.action();
         let label = job.label().to_string();
+        let replace = conflict == Conflict::Replace && job != Job::Dupe;
         let id = self.spawn_task(label, move |progress, cancel| {
-            let (done, failed) = match verilume::fsops::run(action, &pairs, progress, cancel) {
-                Ok(d) => (d, None),
-                Err(f) => {
-                    let e = super::friendly_io(&f.cause, &f.item);
-                    (f.done, Some((f.item, e)))
-                }
-            };
+            let (done, failed) =
+                match verilume::fsops::run_with(action, &pairs, replace, progress, cancel) {
+                    Ok(d) => (d, None),
+                    Err(f) => {
+                        let e = super::friendly_io(&f.cause, &f.item);
+                        (f.done, Some((f.item, e)))
+                    }
+                };
             super::tasks::TaskOutcome::FileJob(Box::new(FileJob {
                 job,
                 dir,
@@ -431,6 +569,66 @@ impl VerilumeApp {
                 failed,
             }))
         });
+        self.file_ops.busy = Some(id);
+    }
+
+    /// Compress: writes the chosen items into a new free-named zip beside the first one, on a
+    /// worker. One item names the archive after itself; several use Archive.zip.
+    pub(crate) fn compress_paths(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() || self.file_ops.busy.is_some() || self.file_ops.trashing > 0 {
+            return;
+        }
+        let Some(first) = paths.first() else {
+            return;
+        };
+        let Some(parent) = first.parent().map(Path::to_path_buf) else {
+            self.error = Some(trf(
+                "“{name}” is not a folder any more.",
+                &[("name", &name_of(first))],
+            ));
+            return;
+        };
+        if !parent.is_dir() {
+            self.error = Some(trf(
+                "“{name}” is not a folder any more.",
+                &[("name", &name_of(&parent))],
+            ));
+            return;
+        }
+        let base = if paths.len() == 1 {
+            format!("{}.zip", name_of(first))
+        } else {
+            "Archive.zip".to_string()
+        };
+        let target = verilume::fsops::free_name(&parent, &base);
+        let label = tr("Compress").to_string();
+        let id = self.spawn_task(
+            label,
+            move |progress, cancel| match verilume::fsops::compress(
+                &paths, &target, progress, cancel,
+            ) {
+                Ok(z) if z.cancelled => super::tasks::TaskOutcome::Cancelled,
+                Ok(_) => {
+                    let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+                    let message = trf(
+                        "Compressed to {size}.",
+                        &[("size", &verilume::jobs::human_bytes(size))],
+                    );
+                    super::tasks::TaskOutcome::Compressed {
+                        archive: target,
+                        message,
+                    }
+                }
+                Err(f) => {
+                    let name = name_of(&f.item);
+                    let head = trf("Could not compress {name}", &[("name", &name)]);
+                    super::tasks::TaskOutcome::Failed(format!(
+                        "{head}: {}",
+                        super::friendly_io(&f.cause, &f.item)
+                    ))
+                }
+            },
+        );
         self.file_ops.busy = Some(id);
     }
 
@@ -519,53 +717,99 @@ impl VerilumeApp {
         }
     }
 
-    /// Asks before moving `path` to the trash.
-    pub(crate) fn ask_trash(&mut self, path: PathBuf) {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| display_path(&path));
-        let message = if cfg!(windows) {
-            trf(
-                "Move “{name}” to the Recycle Bin? It can be restored from there.",
-                &[("name", &name)],
-            )
+    /// Asks before moving `paths` to the trash after one confirmation; nested paths are dropped
+    /// so a folder and something inside it are not moved twice.
+    pub(crate) fn ask_trash(&mut self, paths: Vec<PathBuf>) {
+        let mut unique: Vec<PathBuf> = Vec::new();
+        for p in paths {
+            if !unique.iter().any(|q| super::same_path(q, &p)) {
+                unique.push(p);
+            }
+        }
+        let paths: Vec<PathBuf> = unique
+            .iter()
+            .filter(|p| {
+                !unique
+                    .iter()
+                    .any(|q| !super::same_path(p, q) && under(p, q))
+            })
+            .cloned()
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let message = if paths.len() == 1 {
+            let name = name_of(&paths[0]);
+            if cfg!(windows) {
+                trf(
+                    "Move “{name}” to the Recycle Bin? It can be restored from there.",
+                    &[("name", &name)],
+                )
+            } else {
+                trf(
+                    "Move “{name}” to the Trash? It can be put back from there.",
+                    &[("name", &name)],
+                )
+            }
         } else {
-            trf(
-                "Move “{name}” to the Trash? It can be put back from there.",
-                &[("name", &name)],
-            )
+            let n = paths.len().to_string();
+            if cfg!(windows) {
+                trf(
+                    "Move {n} items to the Recycle Bin? They can be restored from there.",
+                    &[("n", &n)],
+                )
+            } else {
+                trf(
+                    "Move {n} items to the Trash? They can be put back from there.",
+                    &[("n", &n)],
+                )
+            }
         };
         self.confirm = Some(super::Confirm {
             title: trash_label().into(),
             message,
-            action: super::ConfirmAction::Trash(path),
+            action: super::ConfirmAction::Trash(paths),
             checkbox: None,
         });
     }
 
-    /// Moves `path` to the trash on a worker, its tabs closed first.
-    pub(crate) fn trash_now(&mut self, path: PathBuf) {
-        let tabs = match self.tabs_under(&path) {
-            Ok(t) => t,
-            Err(e) => {
-                self.error = Some(e);
-                return;
+    /// Moves `paths` to the trash on workers, after checking every tab and closing them first.
+    pub(crate) fn trash_now(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut tabs_all: Vec<(u64, PathBuf)> = Vec::new();
+        for p in &paths {
+            match self.tabs_under(p) {
+                Ok(t) => {
+                    for (id, path) in t {
+                        if !tabs_all.iter().any(|(i, _)| *i == id) {
+                            tabs_all.push((id, path));
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.error = Some(e);
+                    return;
+                }
             }
-        };
-        for (id, _) in tabs {
-            self.close_tab(id, true);
         }
         let (tx, waker) = (self.file_ops.tx.clone(), self.waker.clone());
-        self.file_ops.trashing += 1;
-        verilume::jobs::spawn("trash", move || {
-            let r = super::shell::move_to_trash(&path);
-            let _ = tx.send((path, r));
-            waker();
-        });
+        for (id, _) in tabs_all {
+            self.close_tab(id, true);
+        }
+        for path in paths {
+            let (tx, waker) = (tx.clone(), waker.clone());
+            self.file_ops.trashing += 1;
+            verilume::jobs::spawn("trash", move || {
+                let r = super::shell::move_to_trash(&path);
+                let _ = tx.send((path, r));
+                waker();
+            });
+        }
     }
 
-    /// Takes finished moves to the trash; draws the name dialog.
+    /// Takes finished moves to the trash; draws the side bar's dialogs.
     pub(super) fn file_ops_window(&mut self, ctx: &egui::Context) {
         while let Ok((path, r)) = self.file_ops.rx.try_recv() {
             self.file_ops.trashing = self.file_ops.trashing.saturating_sub(1);
@@ -581,7 +825,7 @@ impl VerilumeApp {
                         trf("Moved {name} to the Trash.", &[("name", &name)])
                     };
                     self.notify(text, None);
-                    self.folder.expanded.retain(|p| !under(p, &path));
+                    self.folder.forget_path(&path);
                     if let Some(parent) = path.parent() {
                         self.reread(parent);
                     }
@@ -594,13 +838,89 @@ impl VerilumeApp {
                 }
             }
         }
+        self.conflict_modal(ctx);
+        self.info_modal(ctx);
+        self.name_modal(ctx);
+    }
+
+    /// Self-test: whether a paste or drop is waiting on the Keep Both / Replace question.
+    pub(crate) fn test_has_conflict(&self) -> bool {
+        self.file_ops.conflict.is_some()
+    }
+
+    /// Self-test: answers the open conflict question as its buttons do.
+    pub(crate) fn test_resolve_conflict(&mut self, conflict: Conflict) -> bool {
+        let Some(c) = self.file_ops.conflict.take() else {
+            return false;
+        };
+        self.start_file_job(c.job, Some(c.dir), c.paths, c.clears_clip, conflict);
+        true
+    }
+
+    fn conflict_modal(&mut self, ctx: &egui::Context) {
+        let Some(c) = &self.file_ops.conflict else {
+            return;
+        };
+        let folder = name_of(&c.dir);
+        let path = display_path(&c.dir);
+        let (mut keep, mut replace, mut cancel) = (false, false, false);
+        egui::Modal::new(egui::Id::new("conflict-dialog")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading(tr("Replace or keep both?"));
+            ui.label(trf(
+                "Some names already exist in “{folder}”.",
+                &[("folder", &folder)],
+            ));
+            ui.weak(path);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                keep = ui.button(tr("Keep Both")).clicked();
+                replace = ui.button(tr("Replace")).clicked();
+                cancel =
+                    ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+            });
+        });
+        if cancel {
+            self.file_ops.conflict = None;
+            return;
+        }
+        let choice = if keep {
+            Some(Conflict::KeepBoth)
+        } else if replace {
+            Some(Conflict::Replace)
+        } else {
+            None
+        };
+        if let Some(conflict) = choice {
+            if let Some(c) = self.file_ops.conflict.take() {
+                self.start_file_job(c.job, Some(c.dir), c.paths, c.clears_clip, conflict);
+            }
+        }
+    }
+
+    fn info_modal(&mut self, ctx: &egui::Context) {
+        let close = self
+            .file_ops
+            .info
+            .as_ref()
+            .is_some_and(|info| info.show(ctx));
+        if close {
+            self.file_ops.info = None;
+        }
+    }
+
+    fn name_modal(&mut self, ctx: &egui::Context) {
         let Some(d) = &mut self.file_ops.dialog else {
             return;
         };
-        let title = match d.kind {
-            NameKind::NewFile => tr("New file"),
-            NameKind::NewFolder => tr("New folder"),
-            NameKind::Rename => tr("Rename"),
+        let title = if d.kind == NameKind::NewFolder && !d.into_new.is_empty() {
+            tr("New Folder with Selection")
+        } else {
+            match d.kind {
+                NameKind::NewFile => tr("New file"),
+                NameKind::NewFolder => tr("New folder"),
+                NameKind::Rename => tr("Rename"),
+            }
         };
         let (mut ok, mut cancel) = (false, false);
         egui::Modal::new(egui::Id::new("name-dialog")).show(ctx, |ui| {

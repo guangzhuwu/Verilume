@@ -15,6 +15,7 @@ use verilume::jobs::{self, human_bytes, Waker};
 
 use super::i18n::{tr, trf};
 use super::shell::ShellAction;
+use super::side_keys::{self, SideAct};
 use super::toolbar::icons::regular as icon;
 use super::VerilumeApp;
 use crate::menus;
@@ -101,6 +102,12 @@ pub struct FolderUi {
     anchor: Option<PathBuf>,
     /// The paths a drag is carrying, from the frame it started in until the pointer is let go.
     drag: Option<Vec<PathBuf>>,
+    /// The side bar had the last pointer press, so its keyboard shortcuts act on the selection.
+    pub key_focus: bool,
+    /// Where the side bar was drawn last frame, used to tell clicks inside from clicks outside.
+    panel_rect: egui::Rect,
+    /// Keeps the row the arrow keys chose in view of the virtualised list.
+    reveal: super::keynav::RowReveal,
 }
 
 impl Default for FolderUi {
@@ -123,6 +130,9 @@ impl Default for FolderUi {
             selected: Vec::new(),
             anchor: None,
             drag: None,
+            key_focus: false,
+            panel_rect: egui::Rect::NOTHING,
+            reveal: Default::default(),
         }
     }
 }
@@ -428,11 +438,38 @@ impl FolderUi {
         }
     }
 
+    /// Chooses every row currently shown (Select All), as a person switching to the side bar and
+    /// pressing Command+A expects. Folders and files below them are chosen together; the top row is
+    /// the anchor for a later Shift+click.
+    pub(crate) fn select_all(&mut self) {
+        let paths: Vec<PathBuf> = self
+            .rows()
+            .iter()
+            .filter_map(|r| row_path(r).map(PathBuf::from))
+            .collect();
+        self.anchor = paths.first().cloned();
+        self.selected = paths;
+        self.drag = None;
+    }
+
     /// Forgets the chosen rows (a folder closed, or opened again somewhere else).
     pub fn clear_selection(&mut self) {
         self.selected.clear();
         self.anchor = None;
         self.drag = None;
+    }
+
+    /// Drops a trashed path from the selection, expanded folders and anchor.
+    pub(crate) fn forget_path(&mut self, path: &Path) {
+        self.selected.retain(|p| !super::file_ops::under(p, path));
+        self.expanded.retain(|p| !super::file_ops::under(p, path));
+        if self
+            .anchor
+            .as_deref()
+            .is_some_and(|a| super::file_ops::under(a, path))
+        {
+            self.anchor = None;
+        }
     }
 }
 
@@ -549,15 +586,25 @@ enum Act {
     NewFile(PathBuf),
     NewFolder(PathBuf),
     Rename(PathBuf),
-    Trash(PathBuf),
+    Trash(Vec<PathBuf>),
+    /// Get Info for one chosen file or folder.
+    Info(PathBuf),
+    /// Compress the chosen rows into a zip beside the first one.
+    Compress(Vec<PathBuf>),
+    /// Ask for a folder name and move the chosen rows into it.
+    NewFolderWith(Vec<PathBuf>),
     /// Cut / Copy: the side bar's own clipboard, of one row or of the whole choice.
     Cut(Vec<PathBuf>),
     Copy(Vec<PathBuf>),
     Duplicate(Vec<PathBuf>),
     PasteInto(PathBuf),
+    /// Move the clipboard's items into this folder, even when they were only copied.
+    MoveClipInto(PathBuf),
     /// A drag let go over a folder, which takes the rows there — or copies them, with Alt held.
     MoveTo(Vec<PathBuf>, PathBuf),
     CopyTo(Vec<PathBuf>, PathBuf),
+    /// Move: ask for the destination folder and move the chosen rows there.
+    MoveDialog(Vec<PathBuf>),
 }
 
 impl VerilumeApp {
@@ -633,6 +680,161 @@ impl VerilumeApp {
         self.persist_state();
     }
 
+    /// Opens or closes `dir` in the tree, reading it on a worker the first time it is opened.
+    pub(crate) fn set_folder_open(&mut self, dir: PathBuf, open: bool) {
+        let f = &mut self.folder;
+        let changed = if open {
+            if f.expanded.insert(dir.clone()) {
+                if !f.listings.contains_key(&dir) {
+                    f.request(dir, &self.waker);
+                }
+                true
+            } else {
+                false
+            }
+        } else {
+            f.expanded.remove(&dir)
+        };
+        if changed {
+            f.dirty = true;
+            self.persist_state();
+        }
+    }
+
+    /// F6: asks for a destination folder and moves the chosen rows there.
+    pub(crate) fn move_dialog(&mut self, paths: Vec<PathBuf>) {
+        let root = self.folder.root.clone();
+        let paths: Vec<PathBuf> = paths
+            .into_iter()
+            .filter(|p| root.as_deref().is_none_or(|r| !super::same_path(p, r)))
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let mut dlg = crate::app::native_dialog::file().set_title(tr("Move"));
+        if let Some(dir) = paths
+            .first()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .or_else(|| self.folder.root.clone())
+        {
+            dlg = dlg.set_directory(dir);
+        }
+        if let Some(dir) = dlg.pick_folder() {
+            self.file_job(super::file_ops::Job::Move, Some(dir), paths, false);
+        }
+    }
+
+    /// Arrow, Home/End and PageUp/PageDown navigation in the side bar tree. Up and Down walk
+    /// the drawn rows, Left collapses an open folder or steps to its parent, Right opens a
+    /// closed folder or steps to its first child, and Shift extends the choice from the anchor.
+    pub(crate) fn folder_nav(&mut self, key: egui::Key, shift: bool) {
+        self.folder.rows();
+        let rows = std::mem::take(&mut self.folder.rows);
+        let selectable: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| row_path(r).map(|_| i))
+            .collect();
+        if selectable.is_empty() {
+            self.folder.rows = rows;
+            return;
+        }
+        let cur_path = self.folder.selected.last().cloned();
+        let cur_row = cur_path.as_deref().and_then(|p| row_at(&rows, p));
+        let cur_pos = cur_row.and_then(|i| selectable.iter().position(|&r| r == i));
+        let last_pos = selectable.len() - 1;
+        let mut expand: Option<PathBuf> = None;
+        let mut collapse: Option<PathBuf> = None;
+        let mut target: Option<PathBuf> = None;
+        match key {
+            egui::Key::ArrowDown | egui::Key::ArrowUp => {
+                let down = key == egui::Key::ArrowDown;
+                let next = match cur_pos {
+                    Some(k) if down => (k + 1).min(last_pos),
+                    Some(k) => k.saturating_sub(1),
+                    None if down => 0,
+                    None => last_pos,
+                };
+                target = row_path(&rows[selectable[next]]).map(Path::to_path_buf);
+            }
+            egui::Key::Home => {
+                target = row_path(&rows[selectable[0]]).map(Path::to_path_buf);
+            }
+            egui::Key::End => {
+                target = row_path(&rows[selectable[last_pos]]).map(Path::to_path_buf);
+            }
+            egui::Key::PageDown | egui::Key::PageUp => {
+                let shown = self.folder.reveal.shown();
+                let page = if shown.is_empty() {
+                    10
+                } else {
+                    shown.len().max(1)
+                };
+                let pos = cur_pos.unwrap_or(0);
+                let next = if key == egui::Key::PageDown {
+                    (pos + page).min(last_pos)
+                } else {
+                    pos.saturating_sub(page)
+                };
+                target = row_path(&rows[selectable[next]]).map(Path::to_path_buf);
+            }
+            egui::Key::ArrowRight => {
+                if let Some(i) = cur_row {
+                    if let Row::Entry { depth, entry, open } = &rows[i] {
+                        if entry.dir {
+                            if !open {
+                                expand = Some(entry.path.clone());
+                            } else {
+                                let d = *depth;
+                                for (j, r) in rows.iter().enumerate().skip(i + 1) {
+                                    match r {
+                                        Row::Entry { depth, .. } if *depth > d => {
+                                            target = row_path(&rows[j]).map(Path::to_path_buf);
+                                            break;
+                                        }
+                                        Row::Entry { .. } => break,
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            egui::Key::ArrowLeft => {
+                if let Some(i) = cur_row {
+                    if let Row::Entry { entry, open, .. } = &rows[i] {
+                        if entry.dir && *open {
+                            collapse = Some(entry.path.clone());
+                        } else if let Some(parent) = entry.path.parent() {
+                            if row_at(&rows, parent).is_some() {
+                                target = Some(parent.to_path_buf());
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(p) = target {
+            if shift {
+                if self.folder.anchor.is_none() {
+                    self.folder.anchor = cur_path;
+                }
+                self.folder.pick(&p, How::Range, &rows);
+            } else {
+                self.folder.pick(&p, How::One, &rows);
+            }
+        }
+        self.folder.rows = rows;
+        if let Some(dir) = expand {
+            self.set_folder_open(dir, true);
+        }
+        if let Some(dir) = collapse {
+            self.set_folder_open(dir, false);
+        }
+    }
+
     /// View → Side bar.
     pub(crate) fn toggle_sidebar(&mut self) {
         if self.folder.root.is_none() {
@@ -662,12 +864,20 @@ impl VerilumeApp {
             self.refresh_folder();
         }
         self.folder.was_focused = focused;
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            let inside = ctx
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|p| self.folder.panel_rect.contains(p));
+            self.folder.key_focus = inside && self.folder.visible && self.folder.root.is_some();
+        }
     }
 
     pub(super) fn folder_panel(&mut self, ui: &mut egui::Ui) {
         let Some(root) = self.folder.root.clone() else {
+            self.folder.key_focus = false;
             return;
         };
+        self.folder.panel_rect = ui.max_rect();
         let mut act = None;
         // What the clipboard holds and whether a paste is running decide which menu items mean
         // anything this frame.
@@ -780,176 +990,178 @@ impl VerilumeApp {
         if rows.is_empty() && !self.folder.filter.trim().is_empty() {
             ui.weak(tr("No names match the filter in the folders read so far."));
         }
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show_rows(ui, row_h, rows.len(), |ui, range| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for row in &rows[range] {
-                    let depth = match row {
-                        Row::Entry { depth, .. }
-                        | Row::Loading(depth)
-                        | Row::Failed(depth, _)
-                        | Row::Empty(depth) => *depth,
-                    };
-                    ui.horizontal(|ui| {
-                        ui.add_space(depth as f32 * INDENT);
-                        match row {
-                            Row::Entry { entry, open, .. } => {
-                                super::fonts::note_ui(ui, &entry.name);
-                                // A folder's triangle (drawn: the fonts lack ▾), pointing down when open.
-                                let (icon, icon_r) = ui.allocate_exact_size(
-                                    egui::vec2(INDENT, row_h),
-                                    egui::Sense::click(),
-                                );
-                                if entry.dir {
-                                    let c = icon.center();
-                                    let s = 3.5;
-                                    let points = if *open {
-                                        vec![
-                                            c + egui::vec2(-s, -s * 0.6),
-                                            c + egui::vec2(s, -s * 0.6),
-                                            c + egui::vec2(0.0, s * 0.8),
-                                        ]
-                                    } else {
-                                        vec![
-                                            c + egui::vec2(-s * 0.6, -s),
-                                            c + egui::vec2(s * 0.8, 0.0),
-                                            c + egui::vec2(-s * 0.6, s),
-                                        ]
-                                    };
-                                    ui.painter().add(egui::Shape::convex_polygon(
-                                        points,
-                                        ui.visuals().weak_text_color(),
-                                        egui::Stroke::NONE,
-                                    ));
-                                    if icon_r.clicked() {
-                                        act = Some(Act::Toggle(entry.path.clone()));
-                                    }
-                                }
-                                // The system's icon of the file's kind, where the platform has them.
-                                let slot = ui.allocate_exact_size(
-                                    egui::vec2(super::file_icons::BOX, row_h),
-                                    egui::Sense::hover(),
-                                );
-                                if let Some(t) = icons.row(ui, entry.dir, &entry.name, &entry.path)
-                                {
-                                    let edge = super::file_icons::BOX.min(row_h - 2.0);
-                                    let r = egui::Rect::from_center_size(
-                                        slot.0.center(),
-                                        egui::vec2(edge, edge),
-                                    );
-                                    ui.painter().image(
-                                        t.id(),
-                                        r,
-                                        egui::Rect::from_min_max(
-                                            egui::pos2(0.0, 0.0),
-                                            egui::pos2(1.0, 1.0),
-                                        ),
-                                        egui::Color32::WHITE,
-                                    );
-                                }
-                                let width = ui.available_width();
-                                let in_sel =
-                                    chosen.iter().any(|q| super::same_path(q, &entry.path));
-                                // The file this tab is showing keeps its mark; so does every row
-                                // the person chose, which is what a paste will take.
-                                let on_tab = !entry.dir
-                                    && active
-                                        .as_deref()
-                                        .is_some_and(|a| super::same_path(a, &entry.path));
-                                let b =
-                                    egui::Button::selectable(in_sel || on_tab, entry.name.as_str())
-                                        .truncate()
-                                        .min_size(egui::vec2(width, row_h));
-                                // The size on the right (and, for a folder, nothing: the name stays on the left).
-                                let b = b.shortcut_text(if entry.dir {
-                                    String::new()
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let cur = chosen.last().and_then(|p| row_at(&rows, p));
+        let mut list = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if let Some(y) = self.folder.reveal.offset(cur, row_h) {
+            list = list.vertical_scroll_offset(y);
+        }
+        let mut drawn_rows = 0..0;
+        let out = list.show_rows(ui, row_h, rows.len(), |ui, range| {
+            drawn_rows = range.clone();
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for row in &rows[range] {
+                let depth = match row {
+                    Row::Entry { depth, .. }
+                    | Row::Loading(depth)
+                    | Row::Failed(depth, _)
+                    | Row::Empty(depth) => *depth,
+                };
+                ui.horizontal(|ui| {
+                    ui.add_space(depth as f32 * INDENT);
+                    match row {
+                        Row::Entry { entry, open, .. } => {
+                            super::fonts::note_ui(ui, &entry.name);
+                            // A folder's triangle (drawn: the fonts lack ▾), pointing down when open.
+                            let (icon, icon_r) = ui.allocate_exact_size(
+                                egui::vec2(INDENT, row_h),
+                                egui::Sense::click(),
+                            );
+                            if entry.dir {
+                                let c = icon.center();
+                                let s = 3.5;
+                                let points = if *open {
+                                    vec![
+                                        c + egui::vec2(-s, -s * 0.6),
+                                        c + egui::vec2(s, -s * 0.6),
+                                        c + egui::vec2(0.0, s * 0.8),
+                                    ]
                                 } else {
-                                    human_bytes(entry.size)
-                                });
-                                let r = ui.add(b).on_hover_text(display_path(&entry.path));
-                                // The same rectangle asked for a drag as well, so that a row can be
-                                // both clicked and carried.
-                                let d = ui.interact(r.rect, r.id, egui::Sense::DRAG);
-                                let (cmd, shift) =
-                                    ui.input(|i| (i.modifiers.command, i.modifiers.shift));
-                                if d.drag_started() {
-                                    // A row outside the choice is chosen by the drag that takes it,
-                                    // as it is before a paste; the rows already chosen ride along.
-                                    if in_sel {
-                                        drag = Some(chosen.clone());
-                                    } else {
-                                        pick = Some((entry.path.clone(), How::One));
-                                        drag = Some(vec![entry.path.clone()]);
-                                    }
+                                    vec![
+                                        c + egui::vec2(-s * 0.6, -s),
+                                        c + egui::vec2(s * 0.8, 0.0),
+                                        c + egui::vec2(-s * 0.6, s),
+                                    ]
+                                };
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    points,
+                                    ui.visuals().weak_text_color(),
+                                    egui::Stroke::NONE,
+                                ));
+                                if icon_r.clicked() {
+                                    act = Some(Act::Toggle(entry.path.clone()));
                                 }
-                                if entry.dir {
-                                    drops.push((entry.path.clone(), r.rect));
-                                }
-                                if r.clicked() && drag.is_none() {
-                                    if cmd {
-                                        pick = Some((entry.path.clone(), How::Add));
-                                    } else if shift {
-                                        pick = Some((entry.path.clone(), How::Range));
-                                    } else {
-                                        pick = Some((entry.path.clone(), How::One));
-                                        act = Some(if entry.dir {
-                                            Act::Toggle(entry.path.clone())
-                                        } else {
-                                            Act::Open(entry.path.clone())
-                                        });
-                                    }
-                                }
-                                // A right-click on one of the chosen rows keeps the choice, which is
-                                // what the menu then works on; anywhere else it chooses that row.
-                                if r.secondary_clicked() && !in_sel {
+                            }
+                            // The system's icon of the file's kind, where the platform has them.
+                            let slot = ui.allocate_exact_size(
+                                egui::vec2(super::file_icons::BOX, row_h),
+                                egui::Sense::hover(),
+                            );
+                            if let Some(t) = icons.row(ui, entry.dir, &entry.name, &entry.path) {
+                                let edge = super::file_icons::BOX.min(row_h - 2.0);
+                                let r = egui::Rect::from_center_size(
+                                    slot.0.center(),
+                                    egui::vec2(edge, edge),
+                                );
+                                ui.painter().image(
+                                    t.id(),
+                                    r,
+                                    egui::Rect::from_min_max(
+                                        egui::pos2(0.0, 0.0),
+                                        egui::pos2(1.0, 1.0),
+                                    ),
+                                    egui::Color32::WHITE,
+                                );
+                            }
+                            let width = ui.available_width();
+                            let in_sel = chosen.iter().any(|q| super::same_path(q, &entry.path));
+                            // The file this tab is showing keeps its mark; so does every row
+                            // the person chose, which is what a paste will take.
+                            let on_tab = !entry.dir
+                                && active
+                                    .as_deref()
+                                    .is_some_and(|a| super::same_path(a, &entry.path));
+                            let b = egui::Button::selectable(in_sel || on_tab, entry.name.as_str())
+                                .truncate()
+                                .min_size(egui::vec2(width, row_h));
+                            // The size on the right (and, for a folder, nothing: the name stays on the left).
+                            let b = b.shortcut_text(if entry.dir {
+                                String::new()
+                            } else {
+                                human_bytes(entry.size)
+                            });
+                            let r = ui.add(b).on_hover_text(display_path(&entry.path));
+                            // The same rectangle asked for a drag as well, so that a row can be
+                            // both clicked and carried.
+                            let d = ui.interact(r.rect, r.id, egui::Sense::DRAG);
+                            let (cmd, shift) =
+                                ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                            if d.drag_started() {
+                                // A row outside the choice is chosen by the drag that takes it,
+                                // as it is before a paste; the rows already chosen ride along.
+                                if in_sel {
+                                    drag = Some(chosen.clone());
+                                } else {
                                     pick = Some((entry.path.clone(), How::One));
+                                    drag = Some(vec![entry.path.clone()]);
                                 }
-                                let paths: Vec<PathBuf> = if in_sel && chosen.len() > 1 {
-                                    chosen.clone()
+                            }
+                            if entry.dir {
+                                drops.push((entry.path.clone(), r.rect));
+                            }
+                            if r.clicked() && drag.is_none() {
+                                if cmd {
+                                    pick = Some((entry.path.clone(), How::Add));
+                                } else if shift {
+                                    pick = Some((entry.path.clone(), How::Range));
                                 } else {
-                                    vec![entry.path.clone()]
-                                };
-                                let at = entry.path.clone();
-                                menus::context(&r, |ui| {
-                                    if entry.dir {
-                                        folder_menu(ui, &at, false, &paths, &clip, busy, &mut act);
+                                    pick = Some((entry.path.clone(), How::One));
+                                    act = Some(if entry.dir {
+                                        Act::Toggle(entry.path.clone())
                                     } else {
-                                        file_menu(ui, &at, &paths, &clip, busy, &mut act);
-                                    }
-                                });
-                                drawn.push((entry.path.clone(), r.rect));
+                                        Act::Open(entry.path.clone())
+                                    });
+                                }
                             }
-                            Row::Loading(_) | Row::Empty(_) | Row::Failed(..) => {
-                                ui.add_space(INDENT + super::file_icons::BOX);
-                                let (text, color) = match row {
-                                    Row::Loading(_) => {
-                                        (tr("Reading…").to_string(), ui.visuals().weak_text_color())
-                                    }
-                                    Row::Empty(_) => {
-                                        (tr("(empty)").to_string(), ui.visuals().weak_text_color())
-                                    }
-                                    Row::Failed(_, e) => (e.clone(), ui.visuals().error_fg_color),
-                                    _ => unreachable!(),
-                                };
-                                let r = ui.allocate_ui_with_layout(
-                                    egui::vec2(ui.available_width(), row_h),
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(&text).color(color),
-                                            )
-                                            .truncate(),
-                                        );
-                                    },
-                                );
-                                r.response.on_hover_text(text);
+                            // A right-click on one of the chosen rows keeps the choice, which is
+                            // what the menu then works on; anywhere else it chooses that row.
+                            if r.secondary_clicked() && !in_sel {
+                                pick = Some((entry.path.clone(), How::One));
                             }
+                            let paths: Vec<PathBuf> = if in_sel && chosen.len() > 1 {
+                                chosen.clone()
+                            } else {
+                                vec![entry.path.clone()]
+                            };
+                            let at = entry.path.clone();
+                            menus::context(&r, |ui| {
+                                if entry.dir {
+                                    folder_menu(ui, &at, false, &paths, &clip, busy, &mut act);
+                                } else {
+                                    file_menu(ui, &at, &paths, &clip, busy, &mut act);
+                                }
+                            });
+                            drawn.push((entry.path.clone(), r.rect));
                         }
-                    });
-                }
-            });
+                        Row::Loading(_) | Row::Empty(_) | Row::Failed(..) => {
+                            ui.add_space(INDENT + super::file_icons::BOX);
+                            let (text, color) = match row {
+                                Row::Loading(_) => {
+                                    (tr("Reading…").to_string(), ui.visuals().weak_text_color())
+                                }
+                                Row::Empty(_) => {
+                                    (tr("(empty)").to_string(), ui.visuals().weak_text_color())
+                                }
+                                Row::Failed(_, e) => (e.clone(), ui.visuals().error_fg_color),
+                                _ => unreachable!(),
+                            };
+                            let r = ui.allocate_ui_with_layout(
+                                egui::vec2(ui.available_width(), row_h),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(egui::RichText::new(&text).color(color))
+                                            .truncate(),
+                                    );
+                                },
+                            );
+                            r.response.on_hover_text(text);
+                        }
+                    }
+                });
+            }
+        });
+        self.folder.reveal.seen(drawn_rows, out.inner_rect.height());
         self.folder.rows = rows;
         // The folder the pointer is over is where a drag goes, whether the button is still down or
         // came up this frame. Asking the rows themselves would miss the release: egui reports a
@@ -1008,15 +1220,8 @@ impl VerilumeApp {
         self.folder.drawn = drawn;
         match act {
             Some(Act::Toggle(dir)) => {
-                let f = &mut self.folder;
-                if !f.expanded.remove(&dir) {
-                    f.expanded.insert(dir.clone());
-                    if !f.listings.contains_key(&dir) {
-                        f.request(dir, &self.waker);
-                    }
-                }
-                f.dirty = true;
-                self.persist_state();
+                let open = !self.folder.expanded.contains(&dir);
+                self.set_folder_open(dir, open);
             }
             Some(Act::Open(p)) => self.open_path(p),
             Some(Act::Shell(p, a)) => self.shell_file(&p, a),
@@ -1062,15 +1267,43 @@ impl VerilumeApp {
             Some(Act::NewFolder(dir)) => self.ask_name(super::file_ops::NameKind::NewFolder, dir),
             Some(Act::Rename(p)) => self.ask_name(super::file_ops::NameKind::Rename, p),
             Some(Act::Trash(p)) => self.ask_trash(p),
+            Some(Act::Info(p)) => self.ask_info(p),
+            Some(Act::Compress(p)) => self.compress_paths(p),
+            Some(Act::NewFolderWith(p)) => self.ask_new_folder_with(p),
             Some(Act::Cut(p)) => self.set_clip(p, true),
             Some(Act::Copy(p)) => self.set_clip(p, false),
             Some(Act::Duplicate(p)) => self.duplicate(p),
             Some(Act::PasteInto(d)) => self.paste_files(d),
+            Some(Act::MoveClipInto(d)) => self.move_clip_here(d),
             Some(Act::MoveTo(p, d)) => self.file_job(super::file_ops::Job::Move, Some(d), p, false),
             Some(Act::CopyTo(p, d)) => self.file_job(super::file_ops::Job::Copy, Some(d), p, false),
+            Some(Act::MoveDialog(p)) => self.move_dialog(p),
             None => {}
         }
     }
+}
+
+/// A menu button that also shows the side bar's chord for `act`, when this platform has one.
+fn side_button(ui: &mut egui::Ui, label: &str, act: SideAct) -> egui::Response {
+    let mut b = egui::Button::new(label);
+    if let Some(h) = side_keys::hint(act) {
+        b = b.shortcut_text(h);
+    }
+    ui.add(b)
+}
+
+/// A side bar menu button that greys out while another run holds the choice.
+fn side_button_enabled(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    label: &str,
+    act: SideAct,
+) -> egui::Response {
+    let mut b = egui::Button::new(label);
+    if let Some(h) = side_keys::hint(act) {
+        b = b.shortcut_text(h);
+    }
+    ui.add_enabled(enabled, b)
 }
 
 /// The right-click menu of a folder in the side bar. `paths` are the rows it works on — the whole
@@ -1087,8 +1320,20 @@ fn folder_menu(
     if ui.button(tr("New file…")).clicked() {
         *act = Some(Act::NewFile(dir.to_path_buf()));
     }
-    if ui.button(tr("New folder…")).clicked() {
+    if side_button(ui, tr("New folder…"), SideAct::NewFolder).clicked() {
         *act = Some(Act::NewFolder(dir.to_path_buf()));
+    }
+    if !root
+        && !paths.is_empty()
+        && side_button_enabled(
+            ui,
+            !busy,
+            tr("New Folder with Selection"),
+            SideAct::NewFolderWith,
+        )
+        .clicked()
+    {
+        *act = Some(Act::NewFolderWith(paths.to_vec()));
     }
     ui.separator();
     // Cutting the open folder would move it out from under the side bar that shows it, so the root
@@ -1097,12 +1342,24 @@ fn folder_menu(
     clip_items(ui, own, dir, paths, clip, busy, act);
     if !root {
         ui.separator();
-        if ui.button(tr("Rename…")).clicked() {
+        if side_button(ui, tr("Rename…"), SideAct::Rename).clicked() {
             *act = Some(Act::Rename(dir.to_path_buf()));
         }
-        if ui.button(super::file_ops::trash_label()).clicked() {
-            *act = Some(Act::Trash(dir.to_path_buf()));
+        if side_button_enabled(ui, !busy, tr("Move"), SideAct::Move).clicked() {
+            *act = Some(Act::MoveDialog(paths.to_vec()));
         }
+        if ui
+            .add_enabled(!busy, egui::Button::new(tr("Compress")))
+            .clicked()
+        {
+            *act = Some(Act::Compress(paths.to_vec()));
+        }
+        if side_button(ui, super::file_ops::trash_label(), SideAct::Trash).clicked() {
+            *act = Some(Act::Trash(paths.to_vec()));
+        }
+    }
+    if paths.len() == 1 && side_button(ui, tr("Get Info"), SideAct::GetInfo).clicked() {
+        *act = Some(Act::Info(paths[0].clone()));
     }
     ui.separator();
     if ui.button(tr("Find in files…")).clicked() {
@@ -1119,8 +1376,7 @@ fn folder_menu(
     }
     // One name has a Rename… of its own; a rule is only worth a window once there is more than one.
     if paths.len() > 1
-        && ui
-            .button(tr("Rename these…"))
+        && side_button(ui, tr("Rename these…"), SideAct::Rename)
             .on_hover_text(trf(
                 "{n} names are chosen.",
                 &[("n", &paths.len().to_string())],
@@ -1162,26 +1418,35 @@ fn clip_items(
 ) {
     ui.add_enabled_ui(!busy, |ui| {
         if !paths.is_empty() {
-            if ui.button(tr("Cut")).clicked() {
+            if side_button(ui, tr("Cut"), SideAct::Cut).clicked() {
                 *act = Some(Act::Cut(paths.to_vec()));
                 ui.close();
             }
-            if ui.button(tr("Copy")).clicked() {
+            if side_button(ui, tr("Copy"), SideAct::Copy).clicked() {
                 *act = Some(Act::Copy(paths.to_vec()));
                 ui.close();
             }
-            if ui.button(tr("Duplicate")).clicked() {
+            if side_button(ui, tr("Duplicate"), SideAct::Duplicate).clicked() {
                 *act = Some(Act::Duplicate(paths.to_vec()));
                 ui.close();
             }
-        } else if ui.button(tr("Copy")).clicked() {
+        } else if side_button(ui, tr("Copy"), SideAct::Copy).clicked() {
             // The open folder itself: only ever something to copy elsewhere.
             *act = Some(Act::Copy(all.to_vec()));
             ui.close();
         }
-        if clip.is_some() && ui.button(tr("Paste")).clicked() {
+        if clip.is_some() && side_button(ui, tr("Paste"), SideAct::Paste).clicked() {
             *act = Some(Act::PasteInto(into.to_path_buf()));
             ui.close();
+        }
+        if let Some((paths, _)) = clip {
+            let elsewhere = paths
+                .iter()
+                .any(|p| p.parent().is_none_or(|par| !super::same_path(par, into)));
+            if elsewhere && side_button(ui, tr("Move Here"), SideAct::MoveHere).clicked() {
+                *act = Some(Act::MoveClipInto(into.to_path_buf()));
+                ui.close();
+            }
         }
     });
 }
@@ -1195,7 +1460,7 @@ fn file_menu(
     busy: bool,
     act: &mut Option<Act>,
 ) {
-    if ui.button(tr("Open")).clicked() {
+    if side_button(ui, tr("Open"), SideAct::Open).clicked() {
         *act = Some(Act::Open(file.to_path_buf()));
     }
     if ui.button(tr("Open with the default app")).clicked() {
@@ -1210,17 +1475,36 @@ fn file_menu(
     if ui.button(tr("Copy path")).clicked() {
         *act = Some(Act::CopyPath(file.to_path_buf()));
     }
+    if paths.len() == 1 && side_button(ui, tr("Get Info"), SideAct::GetInfo).clicked() {
+        *act = Some(Act::Info(file.to_path_buf()));
+    }
+    if ui
+        .add_enabled(!busy, egui::Button::new(tr("Compress")))
+        .clicked()
+    {
+        *act = Some(Act::Compress(paths.to_vec()));
+    }
+    if !paths.is_empty()
+        && side_button_enabled(
+            ui,
+            !busy,
+            tr("New Folder with Selection"),
+            SideAct::NewFolderWith,
+        )
+        .clicked()
+    {
+        *act = Some(Act::NewFolderWith(paths.to_vec()));
+    }
     ui.separator();
     // A file has no folder of its own to paste into, so its own is the place.
     let into = file.parent().unwrap_or(file).to_path_buf();
     clip_items(ui, paths, &into, paths, clip, busy, act);
     ui.separator();
-    if ui.button(tr("Rename…")).clicked() {
+    if side_button(ui, tr("Rename…"), SideAct::Rename).clicked() {
         *act = Some(Act::Rename(file.to_path_buf()));
     }
     if paths.len() > 1
-        && ui
-            .button(tr("Rename these…"))
+        && side_button(ui, tr("Rename these…"), SideAct::Rename)
             .on_hover_text(trf(
                 "{n} names are chosen.",
                 &[("n", &paths.len().to_string())],
@@ -1229,8 +1513,11 @@ fn file_menu(
     {
         *act = Some(Act::RenameAll(paths.to_vec()));
     }
-    if ui.button(super::file_ops::trash_label()).clicked() {
-        *act = Some(Act::Trash(file.to_path_buf()));
+    if side_button_enabled(ui, !busy, tr("Move"), SideAct::Move).clicked() {
+        *act = Some(Act::MoveDialog(paths.to_vec()));
+    }
+    if side_button(ui, super::file_ops::trash_label(), SideAct::Trash).clicked() {
+        *act = Some(Act::Trash(paths.to_vec()));
     }
 }
 

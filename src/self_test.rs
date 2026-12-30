@@ -16,7 +16,7 @@ use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhas
 
 use crate::app::commands::Cmd;
 use crate::app::document::{Banner, Document};
-use crate::app::folder_tree::{Order, Sort};
+use crate::app::folder_tree::{Order, Row, Sort};
 use crate::app::match_values::{SendTo, ValuesTo};
 use crate::app::VerilumeApp;
 
@@ -13814,7 +13814,12 @@ r-2
                             return Step::Fail("the clipboard did not take the choice".into());
                         }
                         app.paste_files(dest.clone());
+                        let asked = app.test_has_conflict();
+                        let chosen = app.test_resolve_conflict(verilume::fsops::Conflict::KeepBoth);
                         c.mark = 4;
+                        if !asked || !chosen {
+                            return Step::Fail(format!("conflict asked {asked}, chosen {chosen}"));
+                        }
                         Step::Wait
                     }
                     4 => {
@@ -13829,8 +13834,8 @@ r-2
                                 Step::Wait
                             };
                         }
-                        // The name it landed on was taken, so it went to the next free one, and the
-                        // file already there was left exactly as it was.
+                        // The question was answered Keep Both, so the taken name went to the next
+                        // free one, and the file already there was left exactly as it was.
                         let kept = read(&dest.join("a.txt")) == "old\n"
                             && read(&inb) == "bravo\n"
                             && !a.exists();
@@ -14336,7 +14341,7 @@ r-2
                         // Freeing a copy asks the same question the side bar asks, and a refusal
                         // writes nothing.
                         let gone = root.join("b.bin");
-                        app.ask_trash(gone.clone());
+                        app.ask_trash(vec![gone.clone()]);
                         let asks = app.test_confirm_title();
                         app.test_cancel_confirm();
                         let still = std::fs::read(&gone).is_ok_and(|b| b.len() == big);
@@ -18888,7 +18893,7 @@ r-2
                     Step::Wait
                 }
                 4 if app.file_ops.dialog.is_none() && tree.join("renamed.txt").is_file() && !tree.join("new.txt").exists() && tab_ends(app, "renamed.txt") => {
-                    app.ask_trash(tree.join("renamed.txt"));
+                    app.ask_trash(vec![tree.join("renamed.txt")]);
                     let asks = app.test_confirm_title();
                     app.test_cancel_confirm();
                     let tabs = app.docs.iter().filter(|d| d.path.as_deref().is_some_and(|p| p.ends_with("renamed.txt"))).count();
@@ -18904,6 +18909,730 @@ r-2
                 _ => Step::Wait,
             }
         }));
+        s(
+            "side bar Finder: keyboard copy and paste, Keep Both, Get Info, Compress and New Folder with Selection",
+            Box::new(|app, c| {
+                use crate::app::file_ops::NameKind;
+                let root = c.file("findertree");
+                let a = root.join("a.txt");
+                let dest = root.join("dest");
+                let copied = dest.join("a.txt");
+                let second = dest.join("a 2.txt");
+                let zip = root.join("a.txt.zip");
+                let batch = root.join("batch");
+                let moved = batch.join("a.txt");
+                let late = c.waited() > Duration::from_secs(12);
+                let rect = |app: &VerilumeApp, p: &Path| {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&dest)
+                            .and_then(|_| std::fs::write(&a, "alpha\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(ra) = rect(app, &a) else {
+                            return if late {
+                                Step::Fail("the side bar rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(ra.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.folder.selected != vec![a.clone()] {
+                            return if late {
+                                Step::Fail(format!("choice {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::C, CTRL);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let held = app
+                            .file_ops
+                            .clip
+                            .as_ref()
+                            .is_some_and(|cl| !cl.cut && cl.paths == [a.clone()]);
+                        if !held {
+                            return if late {
+                                Step::Fail("Ctrl+C did not copy the chosen row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let Some(rd) = rect(app, &dest) else {
+                            return Step::Wait;
+                        };
+                        c.click(rd.center(), NONE);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if app.folder.selected != vec![dest.clone()] {
+                            return if late {
+                                Step::Fail(format!("folder choice {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::V, CTRL);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        let done = copied.is_file() && app.file_ops.busy.is_none();
+                        if !done {
+                            return if late {
+                                Step::Fail("Ctrl+V did not copy into the chosen folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if std::fs::read_to_string(&copied).ok().as_deref() != Some("alpha\n") {
+                            return Step::Fail("the pasted file differs".into());
+                        }
+                        c.key(Key::V, CTRL);
+                        c.mark = 6;
+                        Step::Wait
+                    }
+                    6 => {
+                        if !app.test_has_conflict() {
+                            return if late {
+                                Step::Fail("a taken name did not ask Keep Both".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        app.test_resolve_conflict(verilume::fsops::Conflict::KeepBoth);
+                        c.mark = 7;
+                        Step::Wait
+                    }
+                    7 => {
+                        let done = second.is_file() && app.file_ops.busy.is_none();
+                        if !done {
+                            return if late {
+                                Step::Fail("Keep Both did not write the numbered copy".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let kept = std::fs::read_to_string(&copied).ok().as_deref()
+                            == Some("alpha\n")
+                            && std::fs::read_to_string(&second).ok().as_deref() == Some("alpha\n");
+                        if !kept {
+                            return Step::Fail("Keep Both changed an existing file".into());
+                        }
+                        c.key(Key::I, CTRL);
+                        c.mark = 8;
+                        Step::Wait
+                    }
+                    8 => {
+                        if app.file_ops.info.is_none() {
+                            return if late {
+                                Step::Fail("Ctrl+I did not open Get Info".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 9;
+                        Step::Wait
+                    }
+                    9 => {
+                        if app.file_ops.info.is_some() {
+                            return if late {
+                                Step::Fail("Escape did not close Get Info".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::N, CTRL_SHIFT);
+                        c.mark = 10;
+                        Step::Wait
+                    }
+                    10 => {
+                        let asked = app
+                            .file_ops
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.kind == NameKind::NewFolder);
+                        if !asked {
+                            return if late {
+                                Step::Fail("Ctrl+Shift+N did not ask for a folder name".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 11;
+                        Step::Wait
+                    }
+                    11 => {
+                        if app.file_ops.dialog.is_some() {
+                            return if late {
+                                Step::Fail("Escape did not close the name dialog".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        app.compress_paths(vec![a.clone()]);
+                        c.mark = 12;
+                        Step::Wait
+                    }
+                    12 => {
+                        let done = zip.is_file() && app.file_ops.busy.is_none();
+                        if !done {
+                            return if late {
+                                Step::Fail("Compress did not write a.txt.zip".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let bytes = std::fs::metadata(&zip).map(|m| m.len()).unwrap_or(0);
+                        if bytes == 0 {
+                            return Step::Fail("the zip archive is empty".into());
+                        }
+                        app.ask_new_folder_with(vec![a.clone()]);
+                        c.mark = 13;
+                        Step::Wait
+                    }
+                    13 => {
+                        let asked = app
+                            .file_ops
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.kind == NameKind::NewFolder);
+                        if !asked {
+                            return if late {
+                                Step::Fail("New Folder with Selection did not ask a name".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if let Some(d) = app.file_ops.dialog.as_mut() {
+                            d.name = "batch".into();
+                        }
+                        c.key(Key::Enter, NONE);
+                        c.mark = 14;
+                        Step::Wait
+                    }
+                    14 => {
+                        let done = moved.is_file() && !a.exists() && app.file_ops.busy.is_none();
+                        if !done {
+                            return if late {
+                                Step::Fail("New Folder with Selection did not move the file".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let ready = app.active_doc().is_some_and(|d| {
+                            d.path.as_deref() == Some(moved.as_path()) && d.is_ready()
+                        });
+                        if !ready {
+                            return if late {
+                                Step::Fail("the tab did not follow into the new folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        doc(app).insert_text(" edited");
+                        app.ask_trash(vec![moved.clone(), dest.clone()]);
+                        app.test_accept_confirm();
+                        let refused =
+                            app.test_error().is_some() && moved.is_file() && dest.is_dir();
+                        app.test_dismiss();
+                        let ids: Vec<u64> = app.docs.iter().map(|d| d.id).collect();
+                        for id in ids {
+                            app.close_tab(id, true);
+                        }
+                        app.close_folder();
+                        let _ = std::fs::remove_dir_all(&root);
+                        if refused {
+                            Step::Next
+                        } else {
+                            Step::Fail("an unsaved tab did not stop the batch Trash".into())
+                        }
+                    }
+                    _ => Step::Next,
+                }
+            }),
+        );
+        s(
+            "side bar Finder: IDEA keys walk the tree, rename, duplicate, open, delete and move",
+            Box::new(|app, c| {
+                use crate::app::file_ops::NameKind;
+                let root = c.file("idtree");
+                let sub = root.join("sub");
+                let a = root.join("a.txt");
+                let b = root.join("b.txt");
+                let cfile = sub.join("c.txt");
+                let dupe = root.join("a 2.txt");
+                let dest = root.join("dest");
+                let moved = dest.join("a.txt");
+                let late = c.waited() > Duration::from_secs(15);
+                let rect = |app: &VerilumeApp, p: &Path| {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                let row_shown = |app: &mut VerilumeApp, p: &Path| {
+                    app.folder
+                        .rows()
+                        .iter()
+                        .any(|r| matches!(r, Row::Entry { entry, .. } if entry.path == p))
+                };
+                // IDEA's New in This Directory is Control+Option+N on a Mac (raw Control),
+                // while Cmd+Option+N is the Finder's New Folder with Selection.
+                let idea_new = if cfg!(target_os = "macos") {
+                    Modifiers {
+                        alt: true,
+                        ctrl: true,
+                        shift: false,
+                        mac_cmd: false,
+                        command: false,
+                    }
+                } else {
+                    Modifiers { alt: true, ..CTRL }
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&sub)
+                            .and_then(|_| std::fs::write(&a, "alpha\n"))
+                            .and_then(|_| std::fs::write(&b, "beta\n"))
+                            .and_then(|_| std::fs::write(&cfile, "gamma\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(ra) = rect(app, &a) else {
+                            return if late {
+                                Step::Fail("the side bar rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(ra.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.folder.selected != vec![a.clone()] || !app.folder.key_focus {
+                            return if late {
+                                Step::Fail(format!(
+                                    "choice {:?}, focus {}",
+                                    app.folder.selected, app.folder.key_focus
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowDown, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if app.folder.selected != vec![b.clone()] {
+                            return if late {
+                                Step::Fail(format!("Down chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowUp, SHIFT);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if app.folder.selected != vec![a.clone(), b.clone()] {
+                            return if late {
+                                Step::Fail(format!("Shift+Up chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::A, CTRL);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        if app.folder.selected != vec![sub.clone(), a.clone(), b.clone()] {
+                            return if late {
+                                Step::Fail(format!("Ctrl+A chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Home, NONE);
+                        c.mark = 6;
+                        Step::Wait
+                    }
+                    6 => {
+                        if app.folder.selected != vec![sub.clone()] {
+                            return if late {
+                                Step::Fail(format!("Home chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::End, NONE);
+                        c.mark = 7;
+                        Step::Wait
+                    }
+                    7 => {
+                        if app.folder.selected != vec![b.clone()] {
+                            return if late {
+                                Step::Fail(format!("End chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowUp, NONE);
+                        c.mark = 8;
+                        Step::Wait
+                    }
+                    8 => {
+                        if app.folder.selected != vec![a.clone()] {
+                            return if late {
+                                Step::Fail(format!("Up chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowUp, NONE);
+                        c.mark = 9;
+                        Step::Wait
+                    }
+                    9 => {
+                        if app.folder.selected != vec![sub.clone()] {
+                            return if late {
+                                Step::Fail(format!("Up chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowRight, NONE);
+                        c.mark = 10;
+                        Step::Wait
+                    }
+                    10 => {
+                        let ready = app.folder.expanded.contains(&sub) && row_shown(app, &cfile);
+                        if !ready {
+                            return if late {
+                                Step::Fail("Right did not open the folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowRight, NONE);
+                        c.mark = 11;
+                        Step::Wait
+                    }
+                    11 => {
+                        if app.folder.selected != vec![cfile.clone()] {
+                            return if late {
+                                Step::Fail(format!(
+                                    "Right did not step to the child: {:?}",
+                                    app.folder.selected
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowLeft, NONE);
+                        c.mark = 12;
+                        Step::Wait
+                    }
+                    12 => {
+                        if app.folder.selected != vec![sub.clone()] {
+                            return if late {
+                                Step::Fail(format!(
+                                    "Left did not step to the parent: {:?}",
+                                    app.folder.selected
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowLeft, NONE);
+                        c.mark = 13;
+                        Step::Wait
+                    }
+                    13 => {
+                        let closed = !app.folder.expanded.contains(&sub) && !row_shown(app, &cfile);
+                        if !closed {
+                            return if late {
+                                Step::Fail("Left did not close the folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::ArrowDown, NONE);
+                        c.mark = 14;
+                        Step::Wait
+                    }
+                    14 => {
+                        if app.folder.selected != vec![a.clone()] {
+                            return if late {
+                                Step::Fail(format!("Down chose {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F6, SHIFT);
+                        c.mark = 15;
+                        Step::Wait
+                    }
+                    15 => {
+                        let asked = app
+                            .file_ops
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.kind == NameKind::Rename && d.base == a);
+                        if !asked {
+                            return if late {
+                                Step::Fail("Shift+F6 did not ask to rename".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 16;
+                        Step::Wait
+                    }
+                    16 => {
+                        if app.file_ops.dialog.is_some() {
+                            return if late {
+                                Step::Fail("Escape did not close the rename dialog".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F5, NONE);
+                        c.mark = 17;
+                        Step::Wait
+                    }
+                    17 => {
+                        let done = dupe.is_file() && app.file_ops.busy.is_none();
+                        if !done {
+                            return if late {
+                                Step::Fail("F5 did not duplicate the file".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if std::fs::read_to_string(&dupe).ok().as_deref() != Some("alpha\n") {
+                            return Step::Fail("the duplicate differs".into());
+                        }
+                        c.key(Key::F4, NONE);
+                        c.mark = 18;
+                        Step::Wait
+                    }
+                    18 => {
+                        let Some(i) = app
+                            .docs
+                            .iter()
+                            .position(|d| d.path.as_deref() == Some(a.as_path()) && d.is_ready())
+                        else {
+                            return if late {
+                                Step::Fail("F4 did not open the file".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                        c.key(Key::Delete, NONE);
+                        c.mark = 19;
+                        Step::Wait
+                    }
+                    19 => {
+                        let title = app.test_confirm_title();
+                        if title.as_deref() != Some(crate::app::file_ops::trash_label()) {
+                            return if late {
+                                Step::Fail(format!("Delete did not ask first: {title:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        app.test_cancel_confirm();
+                        c.mark = 20;
+                        Step::Wait
+                    }
+                    20 => {
+                        if app.test_has_confirm() || !a.is_file() {
+                            return if late {
+                                Step::Fail("cancelled Delete changed the file".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::N, idea_new);
+                        c.mark = 21;
+                        Step::Wait
+                    }
+                    21 => {
+                        let asked = app
+                            .file_ops
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.kind == NameKind::NewFolder);
+                        if !asked {
+                            return if late {
+                                Step::Fail("Ctrl+Alt+N did not ask for a folder name".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if let Some(d) = app.file_ops.dialog.as_mut() {
+                            d.name = "dest".into();
+                        }
+                        c.key(Key::Enter, NONE);
+                        c.mark = 22;
+                        Step::Wait
+                    }
+                    22 => {
+                        let ready = dest.is_dir()
+                            && app.file_ops.dialog.is_none()
+                            && rect(app, &dest).is_some()
+                            && rect(app, &a).is_some();
+                        if !ready {
+                            return if late {
+                                Step::Fail("the new folder did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let ra = rect(app, &a).expect("checked above");
+                        c.click(ra.center(), NONE);
+                        c.mark = 23;
+                        Step::Wait
+                    }
+                    23 => {
+                        if app.folder.selected != vec![a.clone()] {
+                            return if late {
+                                Step::Fail(format!("choice {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F2, NONE);
+                        c.mark = 24;
+                        Step::Wait
+                    }
+                    24 => {
+                        let asked = app
+                            .file_ops
+                            .dialog
+                            .as_ref()
+                            .is_some_and(|d| d.kind == NameKind::Rename && d.base == a);
+                        if !asked {
+                            return if late {
+                                Step::Fail("F2 did not ask to rename".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 25;
+                        Step::Wait
+                    }
+                    25 => {
+                        if app.file_ops.dialog.is_some() {
+                            return if late {
+                                Step::Fail("Escape did not close the rename dialog".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::X, CTRL);
+                        c.mark = 26;
+                        Step::Wait
+                    }
+                    26 => {
+                        let cut = app
+                            .file_ops
+                            .clip
+                            .as_ref()
+                            .is_some_and(|cl| cl.cut && cl.paths == [a.clone()]);
+                        if !cut {
+                            return if late {
+                                Step::Fail("Ctrl+X did not cut the chosen row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let Some(rd) = rect(app, &dest) else {
+                            return if late {
+                                Step::Fail("the new folder row was not drawn".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(rd.center(), NONE);
+                        c.mark = 27;
+                        Step::Wait
+                    }
+                    27 => {
+                        if app.folder.selected != vec![dest.clone()] {
+                            return if late {
+                                Step::Fail(format!("folder choice {:?}", app.folder.selected))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::V, CTRL_ALT);
+                        c.mark = 28;
+                        Step::Wait
+                    }
+                    28 => {
+                        let done = moved.is_file() && !a.exists() && app.file_ops.busy.is_none();
+                        if !done {
+                            return if late {
+                                Step::Fail("Move Here did not move the file".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if std::fs::read_to_string(&moved).ok().as_deref() != Some("alpha\n") {
+                            return Step::Fail("the moved file differs".into());
+                        }
+                        let ids: Vec<u64> = app.docs.iter().map(|d| d.id).collect();
+                        for id in ids {
+                            app.close_tab(id, true);
+                        }
+                        app.close_folder();
+                        let _ = std::fs::remove_dir_all(&root);
+                        Step::Next
+                    }
+                    _ => Step::Next,
+                }
+            }),
+        );
         s(
             "open remote: a web address downloads as a task and opens read-only",
             Box::new(|app, c| {

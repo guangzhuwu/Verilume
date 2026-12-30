@@ -534,7 +534,7 @@ impl VerilumeApp {
             Some(Act::Open(p)) => self.open_path(p),
             Some(Act::Both(x, y)) => self.open_pair(&x, &y),
             Some(Act::Reveal(p)) => self.shell_file(&p, shell::ShellAction::Reveal),
-            Some(Act::Trash(p)) => self.ask_trash(p),
+            Some(Act::Trash(p)) => self.ask_trash(vec![p]),
             None => {}
         }
     }

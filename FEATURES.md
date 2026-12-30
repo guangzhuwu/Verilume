@@ -1838,29 +1838,56 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   the first one), Find duplicate files here (this folder is the one that gets walked), **Rename these…**
   (the chosen rows, from two of them up), Open terminal
   here, Show in folder, Copy
-  path, Open with the default app, and **New file…**, **New folder…**, **Rename…** (the name is
-  selected without its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux,
-  after asking), so a mistake can be undone there. A new file opens in a tab; the tabs of renamed
+  path, Open with the default app, **New file…**, **New folder…**,
+  **New Folder with Selection**,
+  **Get Info**, **Compress**, **Rename…** (the name is selected without its extension), **Move
+  Here** (when the clipboard holds items from another folder) and **Move to the Recycle Bin** (the
+  Trash on macOS and Linux, after asking for the whole choice), so a mistake can be undone there.
+  A new file opens in a tab; the tabs of renamed
   files move with them; a file with unsaved changes stops a rename or a move until it is saved or
   closed.
 - **Working on the files themselves, in the side bar**: **Cut**, **Copy**, **Duplicate** and
-  **Paste** on the right-click menu, and a **drag** of one row or of the whole choice onto a folder
-  to move it there — hold Alt (Option) and the same drag copies instead. Several rows are chosen
-  with Command/Ctrl-click (add one) or Shift-click (the run of rows to the last one clicked). A
-  name already in the folder is stepped over — `report.txt` lands as `report 2.txt`, and the file
-  that was there is not touched — and a folder refuses to go inside itself or inside one of its own
-  folders. A move onto another disk or a share copies the file and then removes it, which is what
-  the system's own move does there. The tabs of moved or renamed files follow them to the new path
-  and are read again there; a tab with unsaved changes refuses the whole run before anything is
-  written, rather than leaving an edit behind on a path that no longer exists. A large move or copy
-  runs as a task with the count of files, the bytes and **Cancel**; cancelling stops between the
-  items, says how much was done, and leaves a cut still in the clipboard to be pasted again. The
-  file clipboard is Verilume's own: a list of files cannot be carried in the system's text
-  clipboard. `verilume FOLDER`, dropping a folder on the window or opening one from another
-  launch shows it there; the folder, the expanded folders and whether the side bar shows are
-  kept with the session, and the folders are read again when Verilume comes back to the front.
-  Find in files starts in the open folder. `.git`, `.svn`, `.hg`, `.DS_Store` and `Thumbs.db`
-  are hidden.
+  **Paste** on the right-click menu, **Move Here** for copied clipboard items, and a **drag** of
+  one row or of the whole choice onto a folder to move it there — hold Alt (Option) and the same
+  drag copies instead. Several rows are chosen with Command/Ctrl-click (add one) or Shift-click
+  (the run of rows to the last one clicked). A taken plain name asks **Keep Both** or **Replace**
+  before anything is written: Keep Both steps over the name — `report.txt` lands as `report 2.txt`
+  and the file that was there is not touched — Replace takes the existing name, and Cancel leaves
+  both places untouched. Copying a file into its own folder never replaces it. A folder refuses to
+  go inside itself or inside one of its own folders. A move onto another disk or a share copies the
+  file and then removes it, which is what the system's own move does there. The tabs of moved or
+  renamed files follow them to the new path and are read again there; a tab with unsaved changes
+  refuses the whole run before anything is written, rather than leaving an edit behind on a path
+  that no longer exists. A large move or copy runs as a task with the count of files, the bytes and
+  **Cancel**; cancelling stops between the items, says how much was done, and leaves a cut still in
+  the clipboard to be pasted again. The file clipboard is Verilume's own: a list of files cannot be
+  carried in the system's text clipboard. `verilume FOLDER`, dropping a folder on the window or
+  opening one from another launch shows it there; the folder, the expanded folders and whether the
+  side bar shows are kept with the session, and the folders are read again when Verilume comes
+  back to the front. Find in files starts in the open folder. `.git`, `.svn`, `.hg`, `.DS_Store`
+  and `Thumbs.db` are hidden.
+- **Finder-style file management in the side bar**: while a side bar row was clicked last and no
+  text field has focus, the shortcuts follow IntelliJ IDEA's keymap where it has the action and
+  Finder's where it does not, and the right-click menus show the primary chord for the current
+  platform. Arrows, Home/End and PageUp/PageDown walk the tree; Shift+Arrow extends the choice;
+  Right opens a folder or steps to its first child; Left closes a folder or steps to its parent.
+  F4 (or Ctrl/Cmd+Down) opens a file or folder; Shift+F6, F2 or Return renames one row; F6 moves
+  the choice to a folder picked in the system dialog; Ctrl/Cmd+Delete, Ctrl/Cmd+Backspace or
+  Delete moves the whole choice to the Recycle Bin / Trash after one confirmation; Ctrl/Cmd+D or
+  F5 duplicates; Ctrl/Cmd+C/X/V copy, cut and paste; Alt/Option+Ctrl/Cmd+V moves the clipboard into
+  the chosen folder (**Move Here**); Ctrl/Cmd+A selects every row shown; Ctrl/Cmd+Shift+N or
+  Ctrl+Alt+N (Control+Option+N on macOS) makes a folder; Control+Command+N on macOS makes a **New
+  Folder with Selection**; and Ctrl/Cmd+I opens **Get Info**. Batch Trash checks every open tab
+  first and refuses the whole batch if any has unsaved changes; successful items leave the
+  selection and expanded folders clean and the folders are read again. Get Info shows name, kind,
+  file size for a file, modified time and containing folder without walking a folder for a
+  recursive size. **Compress** writes a free-named zip beside the first chosen item
+  (`report.txt.zip` for one, `Archive.zip` for several) on a worker with progress and Cancel,
+  keeping nested relative paths and empty directories and deleting a partial archive on cancel or
+  failure. **New Folder with Selection** asks for a name, creates the folder beside the first item
+  and moves the choice inside. Out of scope, so the side bar is not a replacement for Finder:
+  Quick Look previews, Finder tags, Share/AirDrop, the system's "Open With…" chooser, aliases,
+  undoing copy, move or trash beyond the OS Trash and external Finder drag sources.
 - **Remote files and URLs** (File → Open in another way → Open remote file or URL…, Ctrl+Shift+U, or on the command
   line): `user@server:/var/log/app.log` or `ssh://user@server:2222/path` is read with the
   system's `ssh` and your keys or agent (no password prompts); `https://…` addresses over the

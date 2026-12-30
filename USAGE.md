@@ -1264,9 +1264,21 @@ outline, scroll to a heading and click it to jump to that section.
 | Page, End or its bar (Markdown preview) | Moves the rendering, and stands back at its last block instead of blanking at the end of a file |
 | Alt+drag, Shift+Alt+arrows | Column (block) selection |
 | Right click | Menu for the text, a line number, a table cell or a row number |
-| Right click (side bar) | Menu of the file or folder: New file / New folder, Cut, Copy, Duplicate, Paste, Rename, Move to the Recycle Bin |
+| Right click (side bar) | Menu of the file or folder: New file / New folder, New Folder with Selection, Cut, Copy, Duplicate, Paste, Move Here, Get Info, Compress, Rename, Move to the Recycle Bin, plus Find in files, Find duplicates, Open terminal here, Show in folder, Copy path and Open |
 | Ctrl/Cmd+click, Shift+click (side bar) | Add a row to the choice / take the rows down to it |
-| Drag onto a folder (side bar) | Move the row, or the whole choice; Alt+drag copies instead of moving |
+| Drag onto a folder (side bar) | Move the row, or the whole choice; Alt/Option+drag copies instead |
+| Arrows, Home, End, PageUp, PageDown (side bar) | Walk the visible rows; Shift+Arrow extends the choice from the anchor |
+| Right / Left (side bar) | Open a folder and step into its first child / close a folder or step to its parent |
+| F4, Ctrl/Cmd+↓ (side bar) | Open the chosen file in a tab, or open and close the chosen folder |
+| Ctrl/Cmd+C / Ctrl/Cmd+X / Ctrl/Cmd+V (side bar) | Copy, cut or paste the chosen rows; paste goes into the chosen folder, or the open folder, and asks before replacing a name |
+| Alt/Option+Ctrl/Cmd+V (side bar) | Move Here: move the clipboard's files into the chosen folder |
+| Ctrl/Cmd+D, F5 (side bar) | Duplicate the chosen rows |
+| Shift+F6, F2, Return (side bar) | Rename one chosen row (two or more rows: Rename these… in the menu) |
+| F6 (side bar) | Move the chosen rows to a folder picked in the system folder dialog |
+| Ctrl/Cmd+Delete, Ctrl/Cmd+Backspace, Delete (side bar) | Move every chosen row to the Recycle Bin / Trash after one confirmation |
+| Ctrl/Cmd+Shift+N, Ctrl+Alt+N (Ctrl+Option+N on macOS) (side bar) | New folder in the open or chosen folder |
+| Control+Command+N (macOS side bar) | New Folder with Selection |
+| Ctrl/Cmd+I / Ctrl/Cmd+A (side bar) | Get Info for one chosen row / select every row shown |
 | F12 | Performance overlay (frame time, private memory, index size) |
 
 View → View mode → Hex view (File → Open in another way → Open in hex view… opens a file in it; there Shift+arrows or a drag
@@ -1519,6 +1531,31 @@ back up to where it stopped, and a refusal leaves the batch on the list, so the 
 the same command tried again. There is deliberately no shortcut for it, and it is not folded into
 Ctrl+Z: undoing text cannot reach the names a folder holds, and a stray keystroke that returned half of
 a large batch would leave a person reading a folder they no longer recognise.
+
+**Working on files in the side bar** keeps its keys apart from the editor's and follows the habits
+people bring from IntelliJ IDEA and Finder. While a side bar row was clicked last and no text field
+has focus, the arrows, Home/End and PageUp/PageDown walk the visible rows, Shift+Arrow extends the
+choice from the anchor, Right opens a folder or steps to its first child, and Left closes a folder
+or steps to its parent. The action keys borrow IDEA's keymap where it has the action — F4 opens,
+Shift+F6 renames (with F2 and Return beside it), F6 moves to a folder picked in the system dialog,
+Ctrl/Cmd+Delete moves to the Trash, F5 duplicates, and Ctrl+Alt+N (Control+Option+N on macOS)
+makes a folder — and Finder's where IDEA does not: Ctrl/Cmd+C, X and V copy, cut and paste;
+Alt/Option+Ctrl/Cmd+V moves the clipboard into the chosen folder (**Move Here**); Ctrl/Cmd+D
+duplicates; Ctrl/Cmd+Backspace (or Delete) moves to the Trash; Ctrl/Cmd+A selects the rows shown;
+Ctrl/Cmd+Shift+N makes a folder; Ctrl/Cmd+I opens **Get Info**; and Control+Command+N on macOS
+makes a **New Folder with Selection**. Delete and the Trash shortcuts ask once before moving the
+choice. Right-click menus show the primary chord for each item on the current platform. Paste,
+drag and drop ask before a name is replaced: **Keep Both** gives the incoming item the next free
+numbered name, **Replace** takes the existing name, and **Cancel** leaves both places as they
+were; copying an item into its own folder never replaces the original. **Get Info** shows one
+item's name, kind, file size, modified time and folder, without walking a folder for its size.
+**Compress** writes a zip beside the first chosen item (`report.txt.zip` for one item,
+`Archive.zip` for several) on a task with progress and Cancel, and removes a partial archive when
+cancelled or failed. **New Folder with Selection** asks for a name, creates the folder beside the
+first item and moves the choice inside. Out of scope, so the side bar does not pretend to be
+Finder: Quick Look previews, Finder tags, Share/AirDrop, the system's "Open With…" chooser,
+aliases, undoing copy, move or trash beyond the operating system's Trash and external Finder drag
+sources.
 
 **Replace in this column…** (right-click a table header) rewrites one column's values and leaves the
 rest of the table as it stands. The pattern is the find bar's, and the cell is the whole text it is:

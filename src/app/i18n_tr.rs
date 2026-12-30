@@ -2836,4 +2836,17 @@ pub static TR: &[(&str, &str)] = &[
     ("Candidate build", "Aday derleme"),
     ("Candidate build available", "Aday derleme mevcut"),
     ("This is a candidate build, not a stable release.", "Bu bir aday derlemedir, kararlı bir sürüm değildir."),
+    // The side bar's Finder-style file operations.
+    ("Compress", "Sıkıştır"),
+    ("Could not compress {name}", "{name} sıkıştırılamadı"),
+    ("Get Info", "Bilgi Al"),
+    ("Keep Both", "İkisini de sakla"),
+    ("Location", "Konum"),
+    ("Move Here", "Buraya taşı"),
+    ("Move {n} items to the Recycle Bin? They can be restored from there.", "{n} öğe Geri Dönüşüm Kutusu'na taşınsın mı? Oradan geri yüklenebilirler."),
+    ("Move {n} items to the Trash? They can be put back from there.", "{n} öğe Çöp Kutusu'na taşınsın mı? Oradan geri konabilirler."),
+    ("New Folder with Selection", "Seçimle yeni klasör"),
+    ("Replace or keep both?", "Değiştirilsin mi yoksa ikisi de saklansın mı?"),
+    ("Some names already exist in “{folder}”.", "Bazı adlar “{folder}” klasöründe zaten var."),
+    ("Wait for the current file operation to finish.", "Geçerli dosya işleminin bitmesini bekleyin."),
 ];

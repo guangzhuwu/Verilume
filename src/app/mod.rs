@@ -31,6 +31,7 @@ pub mod export;
 pub mod extras;
 pub mod fields_panel;
 pub mod file_icons;
+pub mod file_info;
 pub mod file_ops;
 pub mod filter_panel;
 pub mod find_in_files;
@@ -110,6 +111,7 @@ pub mod search_panel;
 pub mod sessions;
 pub mod share;
 pub mod shell;
+pub mod side_keys;
 pub mod sort_column;
 pub mod sql_dump;
 pub mod sqlite_window;
@@ -473,8 +475,8 @@ enum ConfirmAction {
         spec: verilume::textops::AffixSpec,
         range: std::ops::Range<u64>,
     },
-    /// A file or folder of the side bar to the Recycle Bin.
-    Trash(PathBuf),
+    /// Files or folders of the side bar to the Recycle Bin.
+    Trash(Vec<PathBuf>),
 }
 
 /// How wide the error dialog is, and how tall its text at most: a report longer than this scrolls.
@@ -3611,7 +3613,7 @@ impl eframe::App for VerilumeApp {
             || self.csv.rename.is_some()
             || self.palette.is_some()
             || self.quick_open.is_some()
-            || self.file_ops.dialog.is_some()
+            || self.file_ops.asking()
             || self.remote.open
             || self.symbols_open()
             || self.shortcuts_ui.capturing.is_some()

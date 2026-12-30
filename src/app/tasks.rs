@@ -69,6 +69,11 @@ pub enum TaskOutcome {
     /// A paste of files and folders into a folder: what it did, and which tabs and listings the
     /// side bar still owes their new places.
     FileJob(Box<super::file_ops::FileJob>),
+    /// A zip archive the side bar's Compress wrote, and the notice saying how large it is.
+    Compressed {
+        archive: PathBuf,
+        message: String,
+    },
     /// A batch of names written to a folder by Rename All or by its undo: which names the folder
     /// took, which one it refused, and which tabs the run closed on the way.
     Renamed(Box<super::rename_all::Renaming>),
@@ -265,6 +270,9 @@ impl VerilumeApp {
             self.workshop.saving = false;
             self.workshop.task = None;
         }
+        if self.file_ops.busy == Some(id) {
+            self.file_ops.busy = None;
+        }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
             TaskOutcome::Cancelled => {
@@ -300,6 +308,12 @@ impl VerilumeApp {
             TaskOutcome::Ledger(r) => self.on_ledger_done(*r),
             TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
             TaskOutcome::FileJob(j) => self.on_file_job(*j),
+            TaskOutcome::Compressed { archive, message } => {
+                if let Some(parent) = archive.parent() {
+                    self.reread(parent);
+                }
+                self.notify(message, Some(archive));
+            }
             TaskOutcome::Renamed(r) => self.on_renamed(*r),
             TaskOutcome::SweepFound(f) => self.on_sweep_found(*f),
             TaskOutcome::SweepWritten(s) => self.on_sweep_written(*s),

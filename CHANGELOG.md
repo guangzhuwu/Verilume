@@ -10,6 +10,25 @@ Current release notes and downloads live in
 
 ### Added
 
+- **The side bar works like a Finder for everyday files**: while a row was clicked last and no
+  text field has focus, its keys follow IntelliJ IDEA's keymap where it has the action and
+  Finder's where it does not. Arrows, Home/End and PageUp/PageDown walk the tree, Right/Left opens
+  or closes a folder or steps to the child or parent, and Shift+Arrow extends the choice. F4 (or
+  Ctrl/Cmd+Down) opens; Shift+F6, F2 or Return renames; F6 moves to a folder picked in the system
+  dialog; Ctrl/Cmd+Delete, Ctrl/Cmd+Backspace or Delete moves the whole choice to the Trash after
+  one confirmation; Ctrl/Cmd+D or F5 duplicates; Ctrl/Cmd+C/X/V copy, cut and paste;
+  Alt/Option+Ctrl/Cmd+V moves clipboard items into the chosen folder; Ctrl/Cmd+A selects all;
+  Ctrl/Cmd+Shift+N or Ctrl+Alt+N (Control+Option+N on macOS) makes a folder; Control+Command+N on
+  macOS makes a New Folder with Selection; and Ctrl/Cmd+I opens Get Info. Menus show the primary
+  chord for the current platform. Paste and drag/drop ask Keep Both, Replace or Cancel when a
+  plain name is taken, never replacing a file copied into its own folder; Replace removes the
+  destination explicitly while Keep Both keeps both names. The context menu gains Get Info,
+  Compress, Move Here and New Folder with Selection, and Trash moves the whole choice after one
+  confirmation, refusing the batch before any tab closes when one file has unsaved edits.
+  Compress writes a free-named zip on a worker with progress and Cancel, keeping nested folders
+  and empty directories and removing a partial archive on cancel or failure. Explicitly out of
+  scope: Quick Look previews, Finder tags, Share/AirDrop, the system's "Open With…" chooser,
+  aliases, undoing copy, move or trash beyond the OS Trash and external Finder drag sources.
 - **One command runs the benchmark gate**: `bench/run.sh` warms up, repeats a suite, takes the
   median and judges it against `bench/gate/baseline-<class>.json`, with the window half behind
   `--suite gui` against its own `baseline-gui-<class>.json`. It refuses to measure anything on a

@@ -2127,8 +2127,155 @@ impl VerilumeApp {
         }
     }
 
+    /// Where a keyboard paste or new folder goes: the chosen folder when one folder row is chosen,
+    /// otherwise the open root folder.
+    fn sidebar_dir(&self) -> Option<std::path::PathBuf> {
+        let root = self.folder.root.clone()?;
+        if self.folder.selected.len() == 1 && self.folder.selected[0].is_dir() {
+            Some(self.folder.selected[0].clone())
+        } else {
+            Some(root)
+        }
+    }
+
+    /// Keys that act on the side bar's selection while the side bar has focus (no text field).
+    fn sidebar_shortcuts(&mut self, ctx: &egui::Context) {
+        self.sidebar_tree_keys(ctx);
+        let Some(act) = super::side_keys::pressed(ctx) else {
+            return;
+        };
+        let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
+        let root = self.folder.root.clone();
+        let chosen: Vec<std::path::PathBuf> = self
+            .folder
+            .selected
+            .iter()
+            .filter(|p| root.as_deref().is_none_or(|r| !super::same_path(p, r)))
+            .cloned()
+            .collect();
+        use super::side_keys::SideAct;
+        match act {
+            SideAct::Open => {
+                if let [p] = chosen.as_slice() {
+                    if p.is_dir() {
+                        let open = !self.folder.expanded.contains(p);
+                        self.set_folder_open(p.clone(), open);
+                    } else {
+                        self.open_path(p.clone());
+                    }
+                }
+            }
+            SideAct::Cut => {
+                if !busy && !chosen.is_empty() {
+                    self.set_clip(chosen, true);
+                }
+            }
+            SideAct::Copy => {
+                if !busy && !chosen.is_empty() {
+                    self.set_clip(chosen, false);
+                }
+            }
+            SideAct::Paste => {
+                if !busy {
+                    if let Some(dir) = self.sidebar_dir() {
+                        self.paste_files(dir);
+                    }
+                }
+            }
+            SideAct::MoveHere => {
+                if !busy {
+                    if let Some(dir) = self.sidebar_dir() {
+                        self.move_clip_here(dir);
+                    }
+                }
+            }
+            SideAct::Duplicate => {
+                if !busy && !chosen.is_empty() {
+                    self.duplicate(chosen);
+                }
+            }
+            SideAct::Trash => {
+                if !chosen.is_empty() {
+                    self.ask_trash(chosen);
+                }
+            }
+            SideAct::Rename => {
+                if chosen.len() > 1 {
+                    self.open_rename_all(chosen);
+                } else if let [p] = chosen.as_slice() {
+                    self.ask_name(super::file_ops::NameKind::Rename, p.clone());
+                }
+            }
+            SideAct::Move => {
+                if !busy && !chosen.is_empty() {
+                    self.move_dialog(chosen);
+                }
+            }
+            SideAct::NewFolder => {
+                if let Some(dir) = self.sidebar_dir() {
+                    self.ask_name(super::file_ops::NameKind::NewFolder, dir);
+                }
+            }
+            SideAct::NewFolderWith => {
+                if !busy && !chosen.is_empty() {
+                    self.ask_new_folder_with(chosen);
+                }
+            }
+            SideAct::GetInfo => {
+                if let [p] = chosen.as_slice() {
+                    self.ask_info(p.clone());
+                }
+            }
+            SideAct::SelectAll => self.folder.select_all(),
+        }
+    }
+
+    /// Plain arrows, Home/End and PageUp/PageDown move through the side bar's rows while it has
+    /// focus; Shift extends the choice from the anchor. Any other modifier belongs to the editor
+    /// or the global commands, so those keys are left untouched.
+    fn sidebar_tree_keys(&mut self, ctx: &egui::Context) {
+        let held = ctx.input(|i| i.modifiers);
+        if held.alt || held.ctrl || held.command || held.mac_cmd {
+            return;
+        }
+        let shift = held.shift;
+        let mods = if shift {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        for key in [
+            Key::ArrowDown,
+            Key::ArrowUp,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::Home,
+            Key::End,
+            Key::PageDown,
+            Key::PageUp,
+        ] {
+            if ctx.input_mut(|i| i.consume_key(mods, key)) {
+                self.folder_nav(key, shift);
+                return;
+            }
+        }
+    }
+
     /// Keyboard shortcuts of all commands (when no dialog is open).
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        // The side bar comes first: its keys act on the files chosen there, and a text field that
+        // holds the keyboard keeps every key for itself.
+        let text_focused = ctx
+            .memory(|m| m.focused())
+            .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        if self.folder.key_focus
+            && self.folder.visible
+            && self.folder.root.is_some()
+            && !text_focused
+            && !ctx.any_popup_open()
+        {
+            self.sidebar_shortcuts(ctx);
+        }
         for (cmd, k) in self.keymap.bound() {
             // Alt+arrows move by words in a text field.
             if matches!(cmd, Cmd::NavBack | Cmd::NavForward)

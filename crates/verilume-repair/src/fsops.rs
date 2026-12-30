@@ -7,9 +7,10 @@
 //! the task is cancelled. Like the rest of the library this module answers in types; the
 //! sentences the window shows, translated, are the app's.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::decompress::create_new_guarded;
 use crate::file::display_path;
 use crate::progress::{Cancel, Progress};
 #[cfg(test)]
@@ -22,6 +23,16 @@ pub enum Action {
     Move,
     /// Leave them where they are and make another copy of each.
     Copy,
+}
+
+/// What to do when a paste meets a name already taken in the destination.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Conflict {
+    /// Keep what is there and give the incoming item a free numbered name.
+    #[default]
+    KeepBoth,
+    /// Write the incoming item over what is there.
+    Replace,
 }
 
 /// A paste the file system would not allow, or would not mean anything.
@@ -129,11 +140,25 @@ fn free_among(dir: &Path, name: &str, taken: &[PathBuf]) -> PathBuf {
 
 /// Where each of `paths` would go when pasted into `dir`, as (from, to) pairs in the order the
 /// user chose them. Names are settled one after another, so pasting two files whose names are the
-/// same does not put them both at one place.
+/// same does not put them both at one place. Taken names get the next free numbered name; see
+/// [`plan_with`] for the Replace policy.
 pub fn plan(
     paths: &[PathBuf],
     dir: &Path,
     action: Action,
+) -> Result<Vec<(PathBuf, PathBuf)>, Refused> {
+    plan_with(paths, dir, action, Conflict::KeepBoth)
+}
+
+/// [`plan`] with an explicit collision policy. With [`Conflict::Replace`] an incoming item takes
+/// the plain name even when something else is there; the source itself is never replaced (copying
+/// a file into its own folder still keeps both) and a second incoming item of the same name in one
+/// batch takes the next free numbered name rather than overwriting the first.
+pub fn plan_with(
+    paths: &[PathBuf],
+    dir: &Path,
+    action: Action,
+    conflict: Conflict,
 ) -> Result<Vec<(PathBuf, PathBuf)>, Refused> {
     if !dir.is_dir() {
         return Err(Refused::NoFolder(dir.to_path_buf()));
@@ -157,11 +182,37 @@ pub fn plan(
                 });
             }
         }
-        let to = free_among(dir, &name, &taken);
+        let natural = dir.join(&name);
+        let replace = conflict == Conflict::Replace
+            && std::fs::symlink_metadata(&natural).is_ok()
+            && key(&natural) != key(p)
+            && !taken.iter().any(|t| key(t) == key(&natural));
+        let to = if replace {
+            natural
+        } else {
+            free_among(dir, &name, &taken)
+        };
         taken.push(to.clone());
         v.push((p.clone(), to));
     }
     Ok(v)
+}
+
+/// The incoming items whose plain name in `dir` is already taken by something other than the item
+/// itself, as (from, existing). The window asks Replace / Keep Both before starting a job whose
+/// list is not empty.
+pub fn conflicts(paths: &[PathBuf], dir: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut out = Vec::new();
+    for p in paths {
+        let Some(name) = p.file_name() else {
+            continue;
+        };
+        let target = dir.join(name);
+        if std::fs::symlink_metadata(&target).is_ok() && key(&target) != key(p) {
+            out.push((p.clone(), target));
+        }
+    }
+    out
 }
 
 /// The regular files at or under `paths`, with their sizes.
@@ -335,6 +386,19 @@ pub fn run(
     progress: &dyn Progress,
     cancel: &dyn Cancel,
 ) -> Result<Done, Failed> {
+    run_with(action, pairs, false, progress, cancel)
+}
+
+/// [`run`] with an explicit replacement switch. Only a Replace plan passes `true`: it removes an
+/// existing destination (never the source itself) immediately before writing. A KeepBoth plan
+/// passes `false`, so a name that became taken after planning is never deleted by a race.
+pub fn run_with(
+    action: Action,
+    pairs: &[(PathBuf, PathBuf)],
+    replace: bool,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> Result<Done, Failed> {
     progress.set_total(0);
     let mut done = Done::default();
     for (from, to) in pairs {
@@ -344,6 +408,25 @@ pub fn run(
         if cancel.is_cancelled() {
             done.cancelled = true;
             break;
+        }
+        if std::fs::symlink_metadata(to).is_ok() && key(from) != key(to) {
+            if !replace {
+                return Err(Failed {
+                    item: from.clone(),
+                    cause: io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "the destination name was taken",
+                    ),
+                    done,
+                });
+            }
+            if let Err(cause) = remove_tree(to) {
+                return Err(Failed {
+                    item: from.clone(),
+                    cause,
+                    done,
+                });
+            }
         }
         let r = match action {
             Action::Copy => copy_one(from, to, progress, cancel),
@@ -365,6 +448,183 @@ pub fn run(
         }
     }
     Ok(done)
+}
+
+/// How many files and bytes a zip archive holds once [`compress`] finishes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Zipped {
+    pub files: usize,
+    pub bytes: u64,
+    pub cancelled: bool,
+}
+
+/// The item and reason that stopped [`compress`]; anything it wrote at the target is removed.
+#[derive(Debug)]
+pub struct ZipFailed {
+    pub item: PathBuf,
+    pub cause: io::Error,
+}
+
+fn zip_err(e: zip::result::ZipError) -> io::Error {
+    match e {
+        zip::result::ZipError::Io(e) => e,
+        other => io::Error::other(other),
+    }
+}
+
+fn zip_name(name: &str) -> String {
+    name.replace('\\', "/")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_to_zip<W: Write + io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    src: &Path,
+    name: &str,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+    files: &mut usize,
+    bytes: &mut u64,
+) -> Result<bool, (PathBuf, io::Error)> {
+    if cancel.is_cancelled() {
+        return Ok(true);
+    }
+    let md = std::fs::metadata(src).map_err(|e| (src.to_path_buf(), e))?;
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    if md.is_dir() {
+        let dir_name = format!("{}/", zip_name(name));
+        zip.add_directory(dir_name.as_str(), opts)
+            .map_err(|e| (src.to_path_buf(), zip_err(e)))?;
+        let rd = std::fs::read_dir(src).map_err(|e| (src.to_path_buf(), e))?;
+        let mut children: Vec<PathBuf> = Vec::new();
+        for e in rd {
+            let e = e.map_err(|e| (src.to_path_buf(), e))?;
+            let t = e.file_type().map_err(|e| (src.to_path_buf(), e))?;
+            if t.is_symlink() {
+                continue;
+            }
+            children.push(e.path());
+        }
+        children.sort();
+        for child in children {
+            if cancel.is_cancelled() {
+                return Ok(true);
+            }
+            let child_name = child
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if child_name.is_empty() {
+                continue;
+            }
+            let next = format!("{}/{}", zip_name(name), zip_name(&child_name));
+            if add_to_zip(zip, &child, &next, progress, cancel, files, bytes)? {
+                return Ok(true);
+            }
+        }
+    } else if md.is_file() {
+        zip.start_file(zip_name(name), opts)
+            .map_err(|e| (src.to_path_buf(), zip_err(e)))?;
+        let mut f = std::fs::File::open(src).map_err(|e| (src.to_path_buf(), e))?;
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            if cancel.is_cancelled() {
+                return Ok(true);
+            }
+            let n = f.read(&mut buf).map_err(|e| (src.to_path_buf(), e))?;
+            if n == 0 {
+                break;
+            }
+            zip.write_all(&buf[..n])
+                .map_err(|e| (src.to_path_buf(), e))?;
+            progress.add(n as u64);
+            *bytes += n as u64;
+        }
+        *files += 1;
+    }
+    Ok(false)
+}
+
+/// Writes the chosen files and folders into a new zip at `target`, preserving their names and
+/// nested relative paths, including empty folders, and leaving out links met inside a tree. The
+/// archive is created only when `target` is free (through the space guard), on a worker. Cancel or
+/// any failure removes the partial archive and returns why instead of leaving half a file behind.
+pub fn compress(
+    paths: &[PathBuf],
+    target: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> Result<Zipped, ZipFailed> {
+    let items = contents(paths);
+    progress.set_total(items.iter().map(|(_, b)| *b).sum());
+    progress.set_done(0);
+    let guard = create_new_guarded(target, 1 << 20).map_err(|cause| ZipFailed {
+        item: target.to_path_buf(),
+        cause,
+    })?;
+    let mut zip = zip::ZipWriter::new(guard);
+    let mut out = Zipped::default();
+    let mut problem: Option<ZipFailed> = None;
+    for p in paths {
+        let Some(name) = p.file_name() else {
+            problem = Some(ZipFailed {
+                item: p.clone(),
+                cause: io::Error::new(io::ErrorKind::InvalidInput, "a path needs a name to zip"),
+            });
+            break;
+        };
+        let name = name.to_string_lossy().into_owned();
+        match add_to_zip(
+            &mut zip,
+            p,
+            &name,
+            progress,
+            cancel,
+            &mut out.files,
+            &mut out.bytes,
+        ) {
+            Ok(true) => {
+                out.cancelled = true;
+                break;
+            }
+            Ok(false) => {}
+            Err((item, cause)) => {
+                problem = Some(ZipFailed { item, cause });
+                break;
+            }
+        }
+    }
+    if problem.is_some() || out.cancelled {
+        drop(zip);
+    } else {
+        let finished = zip.finish().map_err(|e| ZipFailed {
+            item: target.to_path_buf(),
+            cause: zip_err(e),
+        });
+        match finished {
+            Ok(mut guard) => {
+                let sync = guard
+                    .flush()
+                    .and_then(|_| guard.inner().get_ref().sync_all());
+                drop(guard);
+                if let Err(cause) = sync {
+                    problem = Some(ZipFailed {
+                        item: target.to_path_buf(),
+                        cause,
+                    });
+                }
+            }
+            Err(f) => problem = Some(f),
+        }
+    }
+    if problem.is_some() || out.cancelled {
+        let _ = std::fs::remove_file(target);
+    }
+    if let Some(f) = problem {
+        return Err(f);
+    }
+    Ok(out)
 }
 
 /// Writes a batch of names the caller already settled, each pair read as `(where it stands, where
@@ -735,5 +995,214 @@ mod tests {
         assert_eq!((done.files, done.bytes), (1, 4));
         assert!(into.join("src").join("real.txt").exists());
         assert!(!into.join("src").join("link.txt").exists());
+    }
+
+    #[test]
+    fn replace_overwrites_but_keep_both_and_self_copy_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.txt");
+        write(&a, "new");
+        write(&into.join("a.txt"), "old");
+        assert_eq!(
+            conflicts(std::slice::from_ref(&a), &into),
+            vec![(a.clone(), into.join("a.txt"))]
+        );
+        assert!(
+            conflicts(std::slice::from_ref(&a), &src).is_empty(),
+            "a file's own place is not a conflict"
+        );
+        assert_eq!(
+            plan_with(
+                std::slice::from_ref(&a),
+                &into,
+                Action::Copy,
+                Conflict::KeepBoth
+            )
+            .unwrap(),
+            vec![(a.clone(), into.join("a 2.txt"))]
+        );
+        let pairs =
+            plan_with(std::slice::from_ref(&a), &into, Action::Copy, Conflict::Replace).unwrap();
+        assert_eq!(pairs, vec![(a.clone(), into.join("a.txt"))]);
+        run_with(
+            Action::Copy,
+            &pairs,
+            true,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(fs::read(into.join("a.txt")).unwrap(), b"new");
+        assert_eq!(fs::read(&a).unwrap(), b"new");
+
+        // Copying into the same folder keeps both even under Replace.
+        let pairs =
+            plan_with(std::slice::from_ref(&a), &src, Action::Copy, Conflict::Replace).unwrap();
+        assert_eq!(pairs, vec![(a.clone(), src.join("a 2.txt"))]);
+        run_with(
+            Action::Copy,
+            &pairs,
+            true,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&a).unwrap(), b"new");
+        assert_eq!(fs::read(src.join("a 2.txt")).unwrap(), b"new");
+
+        // A second item of the same name in one batch takes the next free name.
+        let other = p.join("other");
+        fs::create_dir(&other).unwrap();
+        write(&other.join("a.txt"), "later");
+        let pairs = plan_with(
+            &[a.clone(), other.join("a.txt")],
+            &into,
+            Action::Copy,
+            Conflict::Replace,
+        )
+        .unwrap();
+        assert_eq!(
+            pairs,
+            vec![
+                (a.clone(), into.join("a.txt")),
+                (other.join("a.txt"), into.join("a 2.txt"))
+            ]
+        );
+
+        // Moving a folder over a taken folder replaces it wholly.
+        write(&src.join("box").join("in.txt"), "fresh");
+        write(&into.join("box").join("stale.txt"), "stale");
+        let pairs = plan_with(&[src.join("box")], &into, Action::Move, Conflict::Replace).unwrap();
+        run_with(
+            Action::Move,
+            &pairs,
+            true,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(into.join("box").join("in.txt")).unwrap(),
+            b"fresh"
+        );
+        assert!(!into.join("box").join("stale.txt").exists());
+        assert!(!src.join("box").exists());
+
+        // A KeepBoth run refuses a destination that appeared after planning.
+        write(&src.join("race.txt"), "mine");
+        write(&into.join("race.txt"), "theirs");
+        let race = vec![(src.join("race.txt"), into.join("race.txt"))];
+        let failed = run(
+            Action::Copy,
+            &race,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap_err();
+        assert_eq!(failed.cause.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(into.join("race.txt")).unwrap(), b"theirs");
+    }
+
+    struct StopProgress(Counter, CancelFlag);
+
+    impl Progress for StopProgress {
+        fn set_total(&self, total: u64) {
+            self.0.set_total(total);
+        }
+        fn set_done(&self, done: u64) {
+            self.0.set_done(done);
+        }
+        fn add(&self, n: u64) {
+            self.0.add(n);
+            self.1.cancel();
+        }
+        fn done(&self) -> u64 {
+            self.0.done()
+        }
+        fn total(&self) -> u64 {
+            self.0.total()
+        }
+    }
+
+    fn read_zip(p: &Path) -> zip::ZipArchive<fs::File> {
+        zip::ZipArchive::new(fs::File::open(p).unwrap()).unwrap()
+    }
+
+    fn zip_text(z: &mut zip::ZipArchive<fs::File>, name: &str) -> String {
+        let mut f = z.by_name(name).unwrap();
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn compress_keeps_nested_names_empty_folders_and_leaves_links_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let tree = p.join("tree");
+        write(&tree.join("a.txt"), "hello");
+        write(&tree.join("sub").join("b.txt"), "world");
+        fs::create_dir_all(tree.join("sub").join("empty")).unwrap();
+        let link = tree.join("link.txt");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(tree.join("a.txt"), &link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(tree.join("a.txt"), &link).unwrap();
+        let target = p.join("tree.zip");
+        let (pr, cancel) = (Counter::default(), CancelFlag::new());
+        let done = compress(std::slice::from_ref(&tree), &target, &pr, &cancel).unwrap();
+        assert_eq!(
+            (done.files, done.bytes, done.cancelled),
+            (2, 10, false)
+        );
+        assert_eq!((pr.done(), pr.total()), (10, 10));
+        let mut z = read_zip(&target);
+        assert!(z.by_name("tree/").is_ok());
+        assert!(z.by_name("tree/sub/empty/").is_ok());
+        assert!(z.by_name("tree/link.txt").is_err());
+        assert_eq!(zip_text(&mut z, "tree/a.txt"), "hello");
+        assert_eq!(zip_text(&mut z, "tree/sub/b.txt"), "world");
+
+        // A single file is stored under its own name.
+        let target = p.join("one.zip");
+        let done = compress(
+            std::slice::from_ref(&tree.join("a.txt")),
+            &target,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!((done.files, done.bytes), (1, 5));
+        assert_eq!(zip_text(&mut read_zip(&target), "a.txt"), "hello");
+    }
+
+    #[test]
+    fn a_cancelled_or_failed_compress_removes_the_partial_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let a = p.join("a.txt");
+        write(&a, "hello");
+        let flag = CancelFlag::new();
+        let stop = StopProgress(Counter::default(), flag.clone());
+        let target = p.join("stop.zip");
+        let done = compress(std::slice::from_ref(&a), &target, &stop, &flag).unwrap();
+        assert!(done.cancelled);
+        assert!(!target.exists(), "a cancelled archive is not left behind");
+
+        let before = p.join("taken.zip");
+        write(&before, "keep");
+        let failed = compress(
+            std::slice::from_ref(&a),
+            &before,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap_err();
+        assert_eq!(failed.item, before);
+        assert_eq!(fs::read(p.join("taken.zip")).unwrap(), b"keep");
     }
 }

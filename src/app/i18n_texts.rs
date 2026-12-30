@@ -3254,4 +3254,17 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Candidate build", "Кандидатная сборка", "Nomzod nusxasi"],
     ["Candidate build available", "Доступна кандидатная сборка", "Nomzod nusxasi mavjud"],
     ["This is a candidate build, not a stable release.", "Это кандидатная сборка, а не стабильный выпуск.", "Bu nomzod nusxasi, barqaror reliz emas."],
+    // The side bar's Finder-style file operations.
+    ["Compress", "Сжать", "Siqish"],
+    ["Could not compress {name}", "Не удалось сжать {name}", "{name} ni siqib bo'lmadi"],
+    ["Get Info", "Сведения", "Ma'lumot"],
+    ["Keep Both", "Сохранить оба", "Ikkalasini saqlash"],
+    ["Location", "Расположение", "Joylashuvi"],
+    ["Move Here", "Переместить сюда", "Bu yerga ko'chirish"],
+    ["Move {n} items to the Recycle Bin? They can be restored from there.", "Переместить {n} элементов в корзину? Оттуда их можно восстановить.", "{n} ta element savatchaga o'tkazilsinmi? Ularni u yerdan tiklash mumkin."],
+    ["Move {n} items to the Trash? They can be put back from there.", "Переместить {n} элементов в корзину? Оттуда их можно вернуть.", "{n} ta element savatchaga o'tkazilsinmi? Ularni u yerdan qaytarish mumkin."],
+    ["New Folder with Selection", "Новая папка с выбранным", "Tanlanganlar bilan yangi papka"],
+    ["Replace or keep both?", "Заменить или сохранить оба?", "Almashtirilsinmi yoki ikkalasi saqlansinmi?"],
+    ["Some names already exist in “{folder}”.", "Некоторые имена уже есть в «{folder}».", "Ba'zi nomlar “{folder}” papkasida allaqachon mavjud."],
+    ["Wait for the current file operation to finish.", "Дождитесь завершения текущей файловой операции.", "Joriy fayl amali tugashini kuting."],
 ];

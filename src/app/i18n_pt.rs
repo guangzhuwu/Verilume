@@ -2835,4 +2835,17 @@ pub static PT: &[(&str, &str)] = &[
     ("Candidate build", "Compilação candidata"),
     ("Candidate build available", "Compilação candidata disponível"),
     ("This is a candidate build, not a stable release.", "Esta é uma compilação candidata, não uma versão estável."),
+    // The side bar's Finder-style file operations.
+    ("Compress", "Comprimir"),
+    ("Could not compress {name}", "Não foi possível comprimir {name}"),
+    ("Get Info", "Obter informações"),
+    ("Keep Both", "Manter ambos"),
+    ("Location", "Localização"),
+    ("Move Here", "Mover para cá"),
+    ("Move {n} items to the Recycle Bin? They can be restored from there.", "Mover {n} itens para a Lixeira? Eles podem ser restaurados de lá."),
+    ("Move {n} items to the Trash? They can be put back from there.", "Mover {n} itens para o Lixo? Eles podem ser recuperados de lá."),
+    ("New Folder with Selection", "Nova pasta com a seleção"),
+    ("Replace or keep both?", "Substituir ou manter ambos?"),
+    ("Some names already exist in “{folder}”.", "Alguns nomes já existem em “{folder}”."),
+    ("Wait for the current file operation to finish.", "Aguarde a operação de arquivos atual terminar."),
 ];

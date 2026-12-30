@@ -2823,4 +2823,17 @@ pub static ZH: &[(&str, &str)] = &[
     ("Candidate build", "候选版构建"),
     ("Candidate build available", "有候选版可用"),
     ("This is a candidate build, not a stable release.", "这是候选版构建，不是稳定版。"),
+    // The side bar's Finder-style file operations.
+    ("Compress", "压缩"),
+    ("Could not compress {name}", "无法压缩 {name}"),
+    ("Get Info", "显示简介"),
+    ("Keep Both", "保留两者"),
+    ("Location", "位置"),
+    ("Move Here", "移到此处"),
+    ("Move {n} items to the Recycle Bin? They can be restored from there.", "将 {n} 个项目移到回收站吗？之后可从回收站还原。"),
+    ("Move {n} items to the Trash? They can be put back from there.", "将 {n} 个项目移到废纸篓吗？之后可从废纸篓放回。"),
+    ("New Folder with Selection", "用所选项目新建文件夹"),
+    ("Replace or keep both?", "替换还是保留两者？"),
+    ("Some names already exist in “{folder}”.", "“{folder}”中已存在部分同名项目。"),
+    ("Wait for the current file operation to finish.", "请等待当前文件操作完成。"),
 ];
