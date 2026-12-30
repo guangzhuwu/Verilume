@@ -1252,12 +1252,14 @@ pub static TEXTS: &[[&str; 3]] = &[
     // XML structure.
     ["Structure (JSON / XML)", "Структура (JSON / XML)", "Tuzilma (JSON / XML)"],
     // Markdown rendering.
+    ["Markdown source", "Исходный текст Markdown", "Markdown manba matni"],
     ["Markdown preview", "Просмотр Markdown", "Markdown ko'rinishi"],
     [
         "Markdown preview beside the text",
         "Просмотр Markdown рядом с текстом",
         "Matn yonida Markdown ko'rinishi",
     ],
+    ["Split", "Рядом", "Yonma-yon"],
     [
         "Nothing to render in this file.",
         "В этом файле нечего отображать.",

@@ -7565,6 +7565,251 @@ impl SelfTest {
                 }
             }),
         );
+        s(
+            "Markdown views: the bar marks the view in force, a segment sets it, chords flip",
+            Box::new({
+                let mut ids: Vec<u64> = Vec::new();
+                let mut back = 0u64;
+                let mut bar_was_on = false;
+                let mut size = egui::Vec2::ZERO;
+                let mut reads = 0u64;
+                // Frames let pass after the file in front, or the window's width, changed: a
+                // step runs before the frame's panels draw, so the bar it reads is the one the
+                // frame before drew.
+                let mut calm = 0u32;
+                let mut settled = [false; 2];
+                move |app, c| {
+                    use crate::app::commands::Cmd;
+                    use crate::app::md_panel::MdMode;
+                    if calm > 0 {
+                        calm -= 1;
+                        return Step::Wait;
+                    }
+                    let Some(ctx) = app.test_ctx() else {
+                        return Step::Fail("no context".into());
+                    };
+                    let dir = c.dir.join("mdviews");
+                    let next = |c: &mut Ctx, mark: u64| {
+                        c.mark = mark;
+                        c.mark_now();
+                        Step::Wait
+                    };
+                    let late = |c: &Ctx, what: String| {
+                        if c.over(Duration::from_secs(3)) {
+                            Step::Fail(what)
+                        } else {
+                            Step::Wait
+                        }
+                    };
+                    let step = 'step: {
+                        match c.mark {
+                            0 => {
+                                back = doc(app).id;
+                                bar_was_on = app.settings.toolbar;
+                                settled = [false; 2];
+                                if !bar_was_on {
+                                    app.run(&ctx, Cmd::Toolbar);
+                                }
+                                let made = std::fs::create_dir_all(&dir).and_then(|()| {
+                                    std::fs::write(dir.join("modes.txt"), "plain text\n")?;
+                                    std::fs::write(dir.join("modes.md"), "# Views\n\nA line.\n")
+                                });
+                                if let Err(e) = made {
+                                    break 'step Step::Fail(format!("{e}"));
+                                }
+                                app.open_path(dir.join("modes.txt"));
+                                ids.push(doc(app).id);
+                                break 'step next(c, 1);
+                            }
+                            1 => {
+                                if !wait_ready(app) {
+                                    break 'step late(c, "modes.txt did not open".into());
+                                }
+                                if !settled[0] {
+                                    settled[0] = true;
+                                    calm = 2;
+                                    break 'step Step::Wait;
+                                }
+                                if app.md.bar.is_some() {
+                                    break 'step Step::Fail(
+                                        "a file that is not Markdown has the views".into(),
+                                    );
+                                }
+                                app.open_path(dir.join("modes.md"));
+                                ids.push(doc(app).id);
+                                break 'step next(c, 2);
+                            }
+                            2 => {
+                                if !wait_ready(app) {
+                                    break 'step late(c, "modes.md did not open".into());
+                                }
+                                let Some((mode, rects)) = app.md.bar else {
+                                    break 'step late(c, "no views for a Markdown file".into());
+                                };
+                                let panel = egui::PanelState::load(&ctx, egui::Id::new("toolbar"))
+                                    .map(|p| p.outer_rect);
+                                let Some(panel) = panel else {
+                                    break 'step late(c, "no toolbar".into());
+                                };
+                                let inside = rects.iter().all(|r| panel.contains_rect(*r));
+                                let joined = (rects[0].right() - rects[1].left()).abs() <= 1.0
+                                    && (rects[1].right() - rects[2].left()).abs() <= 1.0;
+                                // The editor's own split stands a line away, so the two cannot be
+                                // read as one control.
+                                let apart = bar_buttons(&ctx, "toolbar")
+                                    .iter()
+                                    .find(|r| r.left() > rects[2].right())
+                                    .is_some_and(|r| r.left() - rects[2].right() >= 10.0);
+                                let got = (mode, doc(app).md_mode);
+                                if got != (MdMode::Off, MdMode::Off) || !inside || !joined || !apart
+                                {
+                                    break 'step Step::Fail(format!(
+                                        "{got:?} inside {inside} joined {joined} apart {apart} \
+                                         {rects:?}"
+                                    ));
+                                }
+                                c.click(rects[2].center(), NONE);
+                                break 'step next(c, 3);
+                            }
+                            3 => {
+                                let got = (doc(app).md_mode, app.md.bar.map(|b| b.0));
+                                if got != (MdMode::Rendered, Some(MdMode::Rendered)) {
+                                    break 'step late(c, format!("{got:?} after Preview"));
+                                }
+                                reads = app.md.reads;
+                                let Some((_, rects)) = app.md.bar else {
+                                    break 'step Step::Fail("the views went away".into());
+                                };
+                                c.click(rects[2].center(), NONE);
+                                break 'step next(c, 4);
+                            }
+                            4 => {
+                                let got = (doc(app).md_mode, app.md.reads);
+                                if got != (MdMode::Rendered, reads) {
+                                    break 'step late(
+                                        c,
+                                        format!(
+                                        "{got:?} after pressing the view in force, {reads} reads \
+                                         before"
+                                    ),
+                                    );
+                                }
+                                let Some((_, rects)) = app.md.bar else {
+                                    break 'step Step::Fail("the views went away".into());
+                                };
+                                c.click(rects[1].center(), NONE);
+                                break 'step next(c, 5);
+                            }
+                            5 => {
+                                let got = (
+                                    doc(app).md_mode,
+                                    app.md.bar.map(|b| b.0),
+                                    doc(app).split.is_none(),
+                                );
+                                if got != (MdMode::Split, Some(MdMode::Split), true) {
+                                    break 'step late(c, format!("{got:?} after Split"));
+                                }
+                                let Some((_, rects)) = app.md.bar else {
+                                    break 'step Step::Fail("the views went away".into());
+                                };
+                                c.click(rects[0].center(), NONE);
+                                break 'step next(c, 6);
+                            }
+                            6 => {
+                                let got = (doc(app).md_mode, app.md.bar.map(|b| b.0));
+                                if got != (MdMode::Off, Some(MdMode::Off)) {
+                                    break 'step late(c, format!("{got:?} after Edit"));
+                                }
+                                c.press(app, Cmd::MarkdownPreview);
+                                break 'step next(c, 7);
+                            }
+                            7 => {
+                                if doc(app).md_mode != MdMode::Rendered {
+                                    break 'step late(
+                                        c,
+                                        format!("{:?} after the preview chord", doc(app).md_mode),
+                                    );
+                                }
+                                c.press(app, Cmd::MarkdownPreview);
+                                break 'step next(c, 8);
+                            }
+                            8 => {
+                                if doc(app).md_mode != MdMode::Off {
+                                    break 'step late(
+                                        c,
+                                        format!(
+                                            "{:?} after the preview chord again",
+                                            doc(app).md_mode
+                                        ),
+                                    );
+                                }
+                                size = ctx.content_rect().size();
+                                let narrow = egui::vec2(360.0, size.y);
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(narrow));
+                                break 'step next(c, 9);
+                            }
+                            9 => {
+                                let width = ctx.content_rect().width();
+                                if width > 400.0 {
+                                    break 'step late(c, format!("still {width} wide"));
+                                }
+                                if !settled[1] {
+                                    settled[1] = true;
+                                    calm = 2;
+                                    break 'step Step::Wait;
+                                }
+                                if app.md.bar.is_some() {
+                                    break 'step Step::Fail(
+                                        "the views were drawn in a window too narrow for them"
+                                            .into(),
+                                    );
+                                }
+                                app.run(&ctx, Cmd::MarkdownPreview);
+                                break 'step next(c, 10);
+                            }
+                            10 => {
+                                if doc(app).md_mode != MdMode::Rendered {
+                                    break 'step late(
+                                        c,
+                                        format!("{:?} in the narrow window", doc(app).md_mode),
+                                    );
+                                }
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                                break 'step next(c, 11);
+                            }
+                            _ => {
+                                let width = ctx.content_rect().width();
+                                if width < size.x - 2.0 {
+                                    break 'step late(c, format!("{width} wide, not {size:?}"));
+                                }
+                                if app.md.bar.is_none() {
+                                    break 'step late(c, "the views did not come back".into());
+                                }
+                                Step::Next
+                            }
+                        }
+                    };
+                    if !matches!(step, Step::Wait) {
+                        leave_md(app);
+                        for id in ids.drain(..) {
+                            app.test_close(id);
+                        }
+                        if let Some(i) = app.docs.iter().position(|d| d.id == back) {
+                            app.active = i;
+                        }
+                        if !bar_was_on && app.settings.toolbar {
+                            app.run(&ctx, Cmd::Toolbar);
+                        }
+                        if size != egui::Vec2::ZERO {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                        }
+                        let _ = std::fs::remove_dir_all(&dir);
+                        c.mark = 0;
+                    }
+                    step
+                }
+            }),
+        );
         s("code look: taller rows and indent guides; whitespace marks stay off in code while text shows them", Box::new(|app, c| {
             use crate::app::commands::Cmd;
             let Some(ctx) = app.test_ctx() else { return Step::Fail("no context".into()) };

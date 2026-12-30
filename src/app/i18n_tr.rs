@@ -1018,8 +1018,10 @@ pub static TR: &[(&str, &str)] = &[
     ("Similarity must be between 0 and 1.", "Benzerlik 0 ile 1 arasında olmalıdır."),
     ("byte {n}", "bayt {n}"),
     ("Structure (JSON / XML)", "Yapı (JSON / XML)"),
+    ("Markdown source", "Markdown kaynak metni"),
     ("Markdown preview", "Markdown önizleme"),
     ("Markdown preview beside the text", "Metnin yanında Markdown önizleme"),
+    ("Split", "Bölünmüş"),
     ("Nothing to render in this file.", "Bu dosyada oluşturulacak bir şey yok."),
     (
         "Showing the document as it was before the last change.",

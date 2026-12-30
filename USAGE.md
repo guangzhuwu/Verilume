@@ -1247,6 +1247,7 @@ outline, scroll to a heading and click it to jump to that section.
 | Ctrl+Shift+F2 | Note on this line (bookmarks it; Edit → Bookmarks… lists them) |
 | Ctrl+Alt+F2 | Add the line (or the selected lines) to the investigation case |
 | Ctrl+\\ | Split view |
+| Edit / Split / Preview (toolbar, Markdown file) | Sets the view: the file's own text, the text beside the rendering, or the rendering alone. The view in force is pressed and clicking it again changes nothing; a narrow window keeps the three in the toolbar's » menu (also View → View mode → Markdown source / Markdown preview beside the text / Markdown preview) |
 | Double / triple click | Select word / line |
 | Click a word (Markdown preview) | Puts the caret on its byte, in a table's cell as in prose |
 | Click an address (Markdown preview) | Opens http, https or mailto; other schemes place the caret |

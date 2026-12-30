@@ -1008,8 +1008,10 @@ pub static ZH: &[(&str, &str)] = &[
     ("Similarity must be between 0 and 1.", "相似度必须在 0 到 1 之间。"),
     ("byte {n}", "第 {n} 字节"),
     ("Structure (JSON / XML)", "结构（JSON / XML）"),
+    ("Markdown source", "Markdown 源码"),
     ("Markdown preview", "Markdown 预览"),
     ("Markdown preview beside the text", "文本旁显示 Markdown 预览"),
+    ("Split", "分栏"),
     ("Nothing to render in this file.", "此文件中没有可渲染的内容。"),
     (
         "Showing the document as it was before the last change.",

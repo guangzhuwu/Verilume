@@ -491,6 +491,10 @@ mod tests {
         // prints them, because the same word is in the list, the report and the terminal.
         "All",
         "Problems",
+        // The three views of a Markdown file on the toolbar (`toolbar::MD_MODES`).
+        "Edit",
+        "Split",
+        "Preview",
     ];
 
     /// String literals in `span` (escapes resolved).

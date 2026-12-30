@@ -221,6 +221,7 @@ pub enum Cmd {
     HexView,
     TableView,
     JsonStructure,
+    MarkdownSource,
     MarkdownPreview,
     MarkdownSplit,
     LogFields,
@@ -369,7 +370,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 198] = [
+    pub const ALL: [Cmd; 199] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -509,6 +510,7 @@ impl Cmd {
         Cmd::HexView,
         Cmd::TableView,
         Cmd::JsonStructure,
+        Cmd::MarkdownSource,
         Cmd::MarkdownPreview,
         Cmd::MarkdownSplit,
         Cmd::LogFields,
@@ -763,6 +765,7 @@ impl Cmd {
             Cmd::HexView => "Hex view",
             Cmd::TableView => "Table view (CSV / TSV)",
             Cmd::JsonStructure => "Structure (JSON / XML)",
+            Cmd::MarkdownSource => "Markdown source",
             Cmd::MarkdownPreview => "Markdown preview",
             Cmd::MarkdownSplit => "Markdown preview beside the text",
             Cmd::LogFields => "Log fields",
@@ -1817,6 +1820,7 @@ impl VerilumeApp {
                 self.persist_state();
             }
             Cmd::JsonStructure => self.toggle_json_panel(),
+            Cmd::MarkdownSource => self.set_md_mode(super::md_panel::MdMode::Off),
             Cmd::MarkdownPreview => self.toggle_md(false),
             Cmd::MarkdownSplit => self.toggle_md(true),
             Cmd::LogFields => self.fields.open = !self.fields.open,
@@ -1978,6 +1982,7 @@ impl VerilumeApp {
             Cmd::HexView => d.is_some_and(|d| d.hex),
             Cmd::TableView => d.is_some_and(|d| d.table),
             Cmd::JsonStructure => self.json_open,
+            Cmd::MarkdownSource => d.is_some_and(|d| d.md_mode == super::md_panel::MdMode::Off),
             Cmd::MarkdownPreview => {
                 d.is_some_and(|d| d.md_mode == super::md_panel::MdMode::Rendered)
             }
@@ -2088,6 +2093,7 @@ impl VerilumeApp {
                 | Cmd::HexView
                 | Cmd::TableView
                 | Cmd::JsonStructure
+                | Cmd::MarkdownSource
                 | Cmd::MarkdownPreview
                 | Cmd::MarkdownSplit
                 | Cmd::LogFields
@@ -2168,7 +2174,7 @@ impl VerilumeApp {
             Cmd::CheckRows => d.is_some_and(|d| d.table),
             // The preview is for a file written in Markdown. Once it is on the row stays live
             // whatever the file turned out to be: a view the person cannot leave is a trap.
-            Cmd::MarkdownPreview | Cmd::MarkdownSplit => d.is_some_and(|d| {
+            Cmd::MarkdownSource | Cmd::MarkdownPreview | Cmd::MarkdownSplit => d.is_some_and(|d| {
                 d.is_ready()
                     && (super::md_panel::is_markdown(d)
                         || d.md_mode != super::md_panel::MdMode::Off)
@@ -2843,6 +2849,7 @@ impl VerilumeApp {
                         Cmd::TableView,
                         Cmd::CheckRows,
                         Cmd::JsonStructure,
+                        Cmd::MarkdownSource,
                         Cmd::MarkdownPreview,
                         Cmd::MarkdownSplit,
                         Cmd::JsonFields,

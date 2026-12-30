@@ -1019,8 +1019,10 @@ pub static ES: &[(&str, &str)] = &[
     ("Similarity must be between 0 and 1.", "La similitud debe estar entre 0 y 1."),
     ("byte {n}", "byte {n}"),
     ("Structure (JSON / XML)", "Estructura (JSON / XML)"),
+    ("Markdown source", "Texto Markdown"),
     ("Markdown preview", "Vista previa de Markdown"),
     ("Markdown preview beside the text", "Vista previa de Markdown junto al texto"),
+    ("Split", "Dividido"),
     ("Nothing to render in this file.", "No hay nada que mostrar en este archivo."),
     (
         "Showing the document as it was before the last change.",

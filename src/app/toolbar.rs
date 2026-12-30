@@ -10,7 +10,7 @@ egui_phosphor::subset! {
         use regular::{
             ARROW_CLOCKWISE, ARROW_COUNTER_CLOCKWISE, ARROW_LINE_DOWN, ARROW_U_DOWN_LEFT, BINARY,
             CARET_DOWN, CARET_UP, CHART_BAR_HORIZONTAL, CHECK_SQUARE, CLIPBOARD_TEXT, COLUMNS,
-            COMMAND, COPY, DOTS_THREE, EXPORT, EYE, FILE_ARROW_DOWN, FILE_MAGNIFYING_GLASS, FILE_PLUS,
+            COMMAND, COPY, DOTS_THREE, EXPORT, FILE_ARROW_DOWN, FILE_MAGNIFYING_GLASS, FILE_PLUS,
             FLOPPY_DISK, FOLDER_OPEN, FUNNEL, GIT_DIFF, HASH, INTERSECT, KEY_RETURN, LIST_NUMBERS,
             LOCK_SIMPLE, MAGNIFYING_GLASS, RULER, SCISSORS, SORT_ASCENDING, SORT_DESCENDING,
             SQUARE_SPLIT_VERTICAL, STACK_MINUS, SWAP, TABLE, TEXT_AA, TRASH,
@@ -25,18 +25,21 @@ use verilume::textops::Op;
 use super::commands::{key_text, Cmd};
 use super::document::Document;
 use super::i18n::{tr, trf};
+use super::md_panel::{is_markdown, MdMode};
 use super::VerilumeApp;
 use crate::menus;
 use crate::view::table_view::{self, TableAction};
 
-/// A button, or the line between two groups of them.
+/// A button, the line between two groups of them, or the views of a Markdown file.
 #[derive(Clone, Copy)]
 pub(super) enum Item {
     Button(Cmd, &'static str),
     Gap,
+    /// The three views of the file in front, drawn only while it is a Markdown one.
+    MdModes,
 }
 
-use Item::{Button, Gap};
+use Item::{Button, Gap, MdModes};
 
 const MAIN: &[Item] = &[
     Button(Cmd::New, icon::FILE_PLUS),
@@ -71,7 +74,7 @@ const MAIN: &[Item] = &[
     Gap,
     Button(Cmd::TableView, icon::TABLE),
     Button(Cmd::HexView, icon::BINARY),
-    Button(Cmd::MarkdownPreview, icon::EYE),
+    MdModes,
     Button(Cmd::SplitView, icon::SQUARE_SPLIT_VERTICAL),
     Gap,
     Button(Cmd::ReadOnly, icon::LOCK_SIMPLE),
@@ -85,6 +88,14 @@ const GAP_W: f32 = 15.0;
 const ICON_SIZE: f32 = 17.0;
 const TEXT_PAD: f32 = 12.0;
 
+/// The three views of a Markdown file as the toolbar offers them: the command each segment runs
+/// and the word it shows.
+const MD_MODES: [(Cmd, &str); 3] = [
+    (Cmd::MarkdownSource, "Edit"),
+    (Cmd::MarkdownSplit, "Split"),
+    (Cmd::MarkdownPreview, "Preview"),
+];
+
 impl VerilumeApp {
     pub(super) fn toolbar(&mut self, ui: &mut Ui) {
         let run = ui.horizontal(|ui| self.button_row(ui, MAIN)).inner;
@@ -95,11 +106,14 @@ impl VerilumeApp {
     }
 
     /// The buttons that fit, then a » menu with the rest; returns the command clicked.
-    pub(super) fn button_row(&self, ui: &mut Ui, items: &[Item]) -> Option<Cmd> {
+    pub(super) fn button_row(&mut self, ui: &mut Ui, items: &[Item]) -> Option<Cmd> {
         ui.spacing_mut().item_spacing.x = 0.0;
+        let views = self.md_modes_shown();
         let width = |i: &Item| match i {
             Button(..) => BUTTON.x,
             Gap => GAP_W,
+            MdModes if views => md_modes_width(ui),
+            MdModes => 0.0,
         };
         let room = ui.available_width();
         let fit = if items.iter().map(width).sum::<f32>() <= room {
@@ -123,27 +137,88 @@ impl VerilumeApp {
                         run = Some(cmd);
                     }
                 }
+                MdModes if views => self.md_modes(ui, &mut run),
+                MdModes => {}
             }
         }
         if fit < items.len() {
             menus::button(ui, "»", |ui| {
                 for item in &items[fit..] {
-                    if let Button(cmd, glyph) = *item {
-                        let on = self.is_on(cmd);
-                        let b =
-                            egui::Button::new(format!("{glyph}  {}", tr(cmd.label()))).selected(on);
-                        if ui
-                            .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
-                            .clicked()
-                        {
-                            run = Some(cmd);
-                            ui.close();
+                    match *item {
+                        Button(cmd, glyph) => {
+                            let on = self.is_on(cmd);
+                            let b = egui::Button::new(format!("{glyph}  {}", tr(cmd.label())))
+                                .selected(on);
+                            if ui
+                                .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
+                                .clicked()
+                            {
+                                run = Some(cmd);
+                                ui.close();
+                            }
+                        }
+                        Gap => {}
+                        MdModes => {
+                            if !views {
+                                continue;
+                            }
+                            for &(cmd, _) in &MD_MODES {
+                                let on = self.is_on(cmd);
+                                let b = egui::Button::new(tr(cmd.label())).selected(on);
+                                let clicked = ui
+                                    .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
+                                    .clicked();
+                                if clicked && !on {
+                                    run = Some(cmd);
+                                    ui.close();
+                                }
+                            }
                         }
                     }
                 }
             });
         }
         run
+    }
+
+    /// Whether the toolbar offers the three views: the file in front is written in Markdown, or
+    /// it already shows a view that has to be put back.
+    fn md_modes_shown(&self) -> bool {
+        self.docs
+            .get(self.active)
+            .is_some_and(|d| is_markdown(d) || d.md_mode != MdMode::Off)
+    }
+
+    /// The views of the file in front, between two lines: each segment runs its command unless
+    /// that view is the one in force, so a segment sets a view rather than turning one off. What
+    /// was drawn is kept for the self-test, which has no widget of this bar to ask.
+    fn md_modes(&mut self, ui: &mut Ui, run: &mut Option<Cmd>) {
+        let mode = self.md_mode();
+        gap(ui);
+        let mut rects = [egui::Rect::NOTHING; 3];
+        for (n, &(cmd, word)) in MD_MODES.iter().enumerate() {
+            let on = self.is_on(cmd);
+            let (clicked, rect) = tool_rect(
+                ui,
+                tr(word),
+                &self.tip(cmd),
+                self.button_enabled(ui.ctx(), cmd),
+                on,
+            );
+            rects[n] = rect;
+            if clicked && !on {
+                *run = Some(cmd);
+            }
+        }
+        gap(ui);
+        self.md.bar = Some((mode, rects));
+    }
+
+    /// The view of the document in front.
+    fn md_mode(&self) -> MdMode {
+        self.docs
+            .get(self.active)
+            .map_or(MdMode::Off, |d| d.md_mode)
     }
 
     /// Save waits for an edit, as in other editors' toolbars; the rest follow the menu.
@@ -699,6 +774,15 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
         .x
 }
 
+/// How wide the views of a Markdown file are on the bar: a line, the three segments, a line.
+fn md_modes_width(ui: &Ui) -> f32 {
+    2.0 * GAP_W
+        + MD_MODES
+            .iter()
+            .map(|&(_, word)| (text_width(ui, tr(word)) + TEXT_PAD).max(BUTTON.x))
+            .sum::<f32>()
+}
+
 /// A Custom delimiter: a character one can type that is not a quote.
 pub(super) fn valid_delim(c: u32) -> bool {
     u8::try_from(c).is_ok_and(|b| b.is_ascii_graphic() && b != b'"' && b != b'\'')
@@ -711,6 +795,11 @@ fn with_column(tip: &'static str) -> String {
 /// A flat toolbar button: an icon or a short text, pressed while `on`. Not focusable: a click
 /// leaves the keyboard focus in the text, where Copy and Paste act.
 fn tool(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> bool {
+    tool_rect(ui, content, tip, enabled, on).0
+}
+
+/// [`tool`], also saying where it drew, for a bar that keeps what it drew for the self-test.
+fn tool_rect(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> (bool, egui::Rect) {
     let enabled = enabled && ui.is_enabled();
     let icon = content.chars().count() == 1;
     let font = if icon {
@@ -766,7 +855,7 @@ fn tool(ui: &mut Ui, content: &str, tip: &str, enabled: bool, on: bool) -> bool 
         }
     });
     let resp = resp.on_hover_text(tip);
-    enabled && resp.clicked()
+    (enabled && resp.clicked(), rect)
 }
 
 fn gap(ui: &mut Ui) {
@@ -777,4 +866,25 @@ fn gap(ui: &mut Ui) {
         rect.shrink2(vec2(0.0, 4.0)).y_range(),
         Stroke::new(1.0, pal.border),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bar offers the three views as three different commands the menu and the palette know,
+    /// each under a word of its own.
+    #[test]
+    fn the_three_views_are_three_commands_with_their_own_words() {
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut words: Vec<&str> = Vec::new();
+        for &(cmd, word) in &MD_MODES {
+            assert!(Cmd::ALL.contains(&cmd), "{} is not a command", cmd.label());
+            assert!(!seen.contains(&cmd), "{} is offered twice", cmd.label());
+            assert!(!words.contains(&word), "{word} is used twice");
+            seen.push(cmd);
+            words.push(word);
+        }
+        assert_eq!(seen.len(), 3);
+    }
 }

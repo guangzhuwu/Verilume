@@ -55,6 +55,11 @@ pub struct MdUi {
     /// How many times the reader was set going, which is how turning the view off and on again can be
     /// shown to cost nothing while an edit can be shown to cost one pass over the file.
     pub reads: u64,
+    /// Where the toolbar drew the three views of the file in front in the last frame, and the view
+    /// it drew pressed; `None` when it drew nothing, which is every frame without a Markdown file
+    /// in front and every frame with the toolbar put away. Cleared at the start of each frame, so
+    /// it never answers for a bar that is no longer there.
+    pub bar: Option<(MdMode, [egui::Rect; 3])>,
 }
 
 /// Frames a changed document waits before its preview is read again: a keystroke in the middle of a word
@@ -81,18 +86,17 @@ pub(crate) fn is_markdown(d: &super::document::Document) -> bool {
 }
 
 impl VerilumeApp {
-    /// Turns the rendered view on or off, the `split` kinds asking for the source beside the document.
-    pub(crate) fn toggle_md(&mut self, split: bool) {
+    /// Sets the view of the active Markdown file. A view already in force is left alone, so
+    /// pressing the view on screen changes nothing and reads nothing.
+    pub(crate) fn set_md_mode(&mut self, mode: MdMode) {
         let Some(d) = self.docs.get_mut(self.active) else {
             return;
         };
-        let want = if split {
-            MdMode::Split
-        } else {
-            MdMode::Rendered
-        };
-        d.md_mode = if d.md_mode == want { MdMode::Off } else { want };
-        if d.md_mode == MdMode::Off {
+        if d.md_mode == mode {
+            return;
+        }
+        d.md_mode = mode;
+        if mode == MdMode::Off {
             self.md.wait = 0;
             return;
         }
@@ -102,6 +106,21 @@ impl VerilumeApp {
         if stale {
             self.start_md();
         }
+    }
+
+    /// Turns the rendered view on or off, the `split` kinds asking for the source beside the
+    /// document.
+    pub(crate) fn toggle_md(&mut self, split: bool) {
+        let want = if split {
+            MdMode::Split
+        } else {
+            MdMode::Rendered
+        };
+        let Some(d) = self.docs.get(self.active) else {
+            return;
+        };
+        let next = if d.md_mode == want { MdMode::Off } else { want };
+        self.set_md_mode(next);
     }
 
     /// Reads the active document's blocks on a worker thread, cancelling whatever read it replaced.
@@ -147,8 +166,10 @@ impl VerilumeApp {
 
     /// Keeps the preview of a document being edited honest: after the typing pauses, the blocks are
     /// read again, so the rendered pane shows the words on screen rather than the ones from before the
-    /// last keystroke. Called once a frame whether a preview is open or not.
+    /// last keystroke. Called once a frame whether a preview is open or not, which is also where
+    /// what the toolbar drew last frame is let go of.
     pub(crate) fn md_live(&mut self, ctx: &egui::Context) {
+        self.md.bar = None;
         let Some(d) = self.docs.get_mut(self.active) else {
             self.md.wait = 0;
             return;
@@ -177,6 +198,43 @@ impl VerilumeApp {
             self.start_md();
         } else {
             ctx.request_repaint_after(LIVE_WAKE);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::document::Document;
+
+    /// The view already in force is left alone, and the two chords still flip between their view
+    /// and the text.
+    #[test]
+    fn a_view_in_force_reads_nothing_and_the_chords_still_flip() {
+        let mut app = crate::app::test_app();
+        let mut d = Document::untitled(900, 1);
+        d.md_mode = MdMode::Rendered;
+        app.docs.push(d);
+        app.active = app.docs.len() - 1;
+        let mode = |app: &VerilumeApp| app.docs[app.active].md_mode;
+
+        let reads = app.md.reads;
+        app.set_md_mode(MdMode::Rendered);
+        assert_eq!(app.md.reads, reads, "the view in force read the file again");
+
+        app.toggle_md(false);
+        assert_eq!(mode(&app), MdMode::Off);
+        app.toggle_md(true);
+        assert_eq!(mode(&app), MdMode::Split);
+        app.toggle_md(true);
+        assert_eq!(mode(&app), MdMode::Off);
+        app.set_md_mode(MdMode::Split);
+        assert_eq!(mode(&app), MdMode::Split);
+        app.set_md_mode(MdMode::Off);
+        assert_eq!(mode(&app), MdMode::Off);
+
+        if let Some(m) = app.docs[app.active].md.take() {
+            m.cancel.cancel();
         }
     }
 }

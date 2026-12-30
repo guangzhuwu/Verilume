@@ -532,7 +532,13 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
 - **Markdown preview**: a `.md`, `.markdown`, `.mdown`, `.mdwn` or `.mkd` file (and any file shown as
   Markdown) turns into the document its markup describes — **View → Markdown preview** (`Ctrl+Alt+P`)
   for the pane alone, **View → Markdown preview beside the text** (`Ctrl+Alt+M`) for the source and its
-  rendering side by side at one place in the file. Headings are set larger and bolder by their level,
+  rendering side by side at one place in the file. While such a file is in front the toolbar shows
+  **Edit**, **Split** and **Preview** between two lines, with the view in force pressed:
+  a click sets that view, and clicking the one already in force changes nothing. The text
+  view is a command of its own (**View → View mode → Markdown source**), the two chords
+  keep flipping their view on and off, a file that is not Markdown has no control, and a
+  window too narrow for it keeps the three views in the toolbar's » menu. Headings are set
+  larger and bolder by their level,
   `**strong**` and `*emphasis*` are painted as they mean and `~~struck~~` is drawn with a line
   through its words, `` `code` `` and fenced blocks, opened with backticks or with tildes, take the
   monospaced face on their own
