@@ -21,6 +21,18 @@ core baseline has no `first_paint_ms` and a window baseline has no `regex1_mb_s`
 the four CI runners (`linux-x64`, `macos-arm64`, `macos-x64`, `windows-x64`) and `desktop-*` for a
 developer machine; `bench/run.sh` derives its own class from `uname -sm`.
 
+## Closing a change on the desktop
+
+`data/gate.sh <tag>` is the tracked desktop closure script: its six build and test steps are
+followed by `7-bench-cli` (`bench/run.sh --suite cli --runs 3`) and `8-bench-window`
+(`bench/run.sh --suite gui --runs 3`). Each bench step prints the runner's `core:` and `window:`
+verdict lines and fails the round when the run breaches; when its binary, the 1 GB fixture or (for
+the window step) a display is unavailable it prints `SKIP <step>: <reason>` and the round
+continues. The runner's own guards remain: a busy machine or a volume below 25 GB stops the step
+with exit 2 unless `GATE_BENCH_FORCE=1` is set, which passes `--force` through for verifying the
+wiring and records `"forced": true` in `machine.json`. Logs and run directories stay under
+`data/tmp/`.
+
 ## What the gate fails on
 
 Three things, all of them measured rather than assumed, each exit 1:
