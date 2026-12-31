@@ -95,6 +95,8 @@ pub struct FolderUi {
     was_focused: bool,
     /// Where each row was drawn last frame (the self-test clicks them).
     pub drawn: Vec<(PathBuf, egui::Rect)>,
+    /// Where the Open folder… button drew last frame (the self-test asserts it is offered).
+    pub open_rect: Option<egui::Rect>,
     /// The rows a person chose. Cut, Copy, Paste and Duplicate work on all of them at once, and a
     /// drag carries them together.
     pub selected: Vec<PathBuf>,
@@ -127,6 +129,7 @@ impl Default for FolderUi {
             rx,
             was_focused: true,
             drawn: Vec::new(),
+            open_rect: None,
             selected: Vec::new(),
             anchor: None,
             drag: None,
@@ -583,6 +586,8 @@ enum Act {
     Order(Order),
     Hide,
     Close,
+    /// Ask for another folder and show it as the tree's root.
+    OpenFolder,
     NewFile(PathBuf),
     NewFolder(PathBuf),
     Rename(PathBuf),
@@ -896,6 +901,7 @@ impl VerilumeApp {
     }
 
     pub(super) fn folder_panel(&mut self, ui: &mut egui::Ui) {
+        self.folder.open_rect = None;
         let Some(root) = self.folder.root.clone() else {
             self.folder.key_focus = false;
             return;
@@ -957,6 +963,11 @@ impl VerilumeApp {
                 }
                 if super::theme::icon_button(ui, "⊟", tr("Collapse all folders")).clicked() {
                     act = Some(Act::CollapseAll);
+                }
+                let open = super::theme::icon_button(ui, icon::FOLDER_OPEN, tr("Open folder…"));
+                self.folder.open_rect = Some(open.rect);
+                if open.clicked() {
+                    act = Some(Act::OpenFolder);
                 }
                 let glyph = if self.folder.order.desc {
                     icon::SORT_DESCENDING
@@ -1291,6 +1302,7 @@ impl VerilumeApp {
                 self.persist_state();
             }
             Some(Act::Close) => self.close_folder(),
+            Some(Act::OpenFolder) => self.open_folder_dialog(),
             Some(Act::NewFile(dir)) => self.ask_name(super::file_ops::NameKind::NewFile, dir),
             Some(Act::NewFolder(dir)) => self.ask_name(super::file_ops::NameKind::NewFolder, dir),
             Some(Act::Rename(p)) => self.ask_name(super::file_ops::NameKind::Rename, p),

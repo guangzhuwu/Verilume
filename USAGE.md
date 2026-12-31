@@ -1185,7 +1185,7 @@ outline, scroll to a heading and click it to jump to that section.
 | Shortcut | Action |
 |---|---|
 | Ctrl+O / Ctrl+N | Open / new |
-| Ctrl+Shift+O / Ctrl+Shift+E | Open a folder in the side bar / show or hide the side bar |
+| Ctrl+Shift+O / Ctrl+Shift+E | Open a folder in the side bar / show or hide the side bar (the toolbar's labeled **Side bar** button restores it after **×**; the header's **Open folder…** button switches root) |
 | Ctrl+Shift+U | Open a remote file (SSH) or a URL |
 | Ctrl+P | Go to file in the open folder (`name:42` opens at line 42) |
 | Ctrl+R | Go to symbol: the functions and classes of a code file |
@@ -1281,7 +1281,7 @@ outline, scroll to a heading and click it to jump to that section.
 | Ctrl/Cmd+Shift+N, Ctrl+Alt+N (Ctrl+Option+N on macOS) (side bar) | New folder in the open or chosen folder |
 | Control+Command+N (macOS side bar) | New Folder with Selection |
 | Ctrl/Cmd+I / Ctrl/Cmd+A (side bar) | Get Info for one chosen row / select every row shown |
-| Ctrl+Alt+E | File workspace: two folder panes side by side — the view a fresh launch opens into; opening a file edits, closing the last returns. The toolbar's labeled **Files** button toggles it (View → File workspace) |
+| Ctrl+Alt+E | File workspace: two folder panes side by side — the view a fresh launch opens into; opening a file edits, closing the last returns. The toolbar's labeled **Files** button toggles it (View → File workspace); each pane's **Open folder…** button opens another folder as a tab |
 | F5 / F6 (file workspace) | Copy / move the chosen rows into the other pane |
 | Alt/Option+Tab (file workspace) | Hop to the other pane |
 | Arrows, Home, End, Enter, Backspace (file workspace) | Walk the rows, open the chosen row, go to the parent folder |

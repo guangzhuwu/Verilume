@@ -10,6 +10,13 @@ Current release notes and downloads live in
 
 ### Added
 
+- **The hidden Finder comes back, and any pane can open another folder**: the toolbar now carries a
+  labeled **Side bar** button beside **Files**, so closing the tree with **×** is no longer a dead
+  end — one click brings the same root back (View → Side bar and the shortcut still work). Each
+  workspace pane gains an **Open folder…** button in its tab strip that asks the system picker
+  starting at the pane's folder and opens the choice as a new tab, and the side bar header gains the
+  same **Open folder…** button to switch the tree's root. No new commands: the buttons surface the
+  existing side-bar toggle and open-folder dialog where the eye already is.
 - **Finder-first launch: Verilume opens into the file browser**: a fresh start now lands in the
   two-folder workspace instead of the empty editor welcome, so the better-Finder shell is the first
   thing seen rather than a hidden mode. Opening a file — from a pane, the Open dialog, a recent

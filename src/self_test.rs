@@ -20559,6 +20559,57 @@ r-2
             }),
         );
         s(
+            "finder restore: toolbar restores the hidden side bar; Open folder is offered",
+            Box::new(|app, c| {
+                let root = c.file("wsrestore");
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.close_folder();
+                    app.file_ws = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        if std::fs::create_dir_all(&root).is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        // The × hides the tree but keeps its root; the toolbar command restores it.
+                        app.folder.visible = false;
+                        app.folder.key_focus = false;
+                        let Some(ctx) = app.ctx_clone() else {
+                            leave(app, &root);
+                            return Step::Fail("no egui context".into());
+                        };
+                        app.run(&ctx, Cmd::Sidebar);
+                        if !app.folder.visible {
+                            leave(app, &root);
+                            return Step::Fail("the command did not restore the side bar".into());
+                        }
+                        app.show_files();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let panes = app.file_ws.left.pick_rect.is_some()
+                            && app.file_ws.right.pick_rect.is_some();
+                        let header = app.folder.open_rect.is_some();
+                        leave(app, &root);
+                        if panes && header {
+                            Step::Next
+                        } else {
+                            Step::Fail("an Open folder control was not drawn".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
+                }
+            }),
+        );
+        s(
             "side bar Finder: IDEA keys walk the tree, rename, duplicate, open, delete and move",
             Box::new(|app, c| {
                 use crate::app::file_ops::NameKind;

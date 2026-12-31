@@ -12,8 +12,8 @@ egui_phosphor::subset! {
             CARET_DOWN, CARET_UP, CHART_BAR_HORIZONTAL, CHECK_SQUARE, CLIPBOARD_TEXT, COLUMNS,
             COMMAND, COPY, DOTS_THREE, EXPORT, FILE_ARROW_DOWN, FILE_MAGNIFYING_GLASS, FILE_PLUS,
             FLOPPY_DISK, FOLDER_OPEN, FUNNEL, GIT_DIFF, HASH, INTERSECT, KEY_RETURN, LIST_NUMBERS,
-            LOCK_SIMPLE, MAGNIFYING_GLASS, RULER, SCISSORS, SORT_ASCENDING, SORT_DESCENDING,
-            SQUARE_SPLIT_VERTICAL, STACK_MINUS, SWAP, TABLE, TEXT_AA, TRASH,
+            LOCK_SIMPLE, MAGNIFYING_GLASS, RULER, SCISSORS, SIDEBAR_SIMPLE, SORT_ASCENDING,
+            SORT_DESCENDING, SQUARE_SPLIT_VERTICAL, STACK_MINUS, SWAP, TABLE, TEXT_AA, TRASH,
         };
     }
 }
@@ -78,6 +78,7 @@ const MAIN: &[Item] = &[
     Button(Cmd::HexView, icon::BINARY),
     MdModes,
     Button(Cmd::SplitView, icon::SQUARE_SPLIT_VERTICAL),
+    Labeled(Cmd::Sidebar, icon::SIDEBAR_SIMPLE, "Side bar"),
     Labeled(Cmd::FileWorkspace, icon::COLUMNS, "Files"),
     Gap,
     Button(Cmd::ReadOnly, icon::LOCK_SIMPLE),
@@ -960,5 +961,17 @@ mod tests {
             .iter()
             .any(|i| matches!(i, Button(Cmd::FileWorkspace, _)));
         assert!(!bare, "the workspace control is not a bare icon");
+    }
+
+    /// The way back to a hidden Finder is named too: the side bar control carries a word beside
+    /// its icon, so restoring the tree is one visible click rather than a menu dive.
+    #[test]
+    fn the_side_bar_control_is_labeled() {
+        let labeled = MAIN
+            .iter()
+            .any(|i| matches!(i, Labeled(Cmd::Sidebar, _, word) if *word == "Side bar"));
+        assert!(labeled, "the side bar control shows a word");
+        let bare = MAIN.iter().any(|i| matches!(i, Button(Cmd::Sidebar, _)));
+        assert!(!bare, "the side bar control is not a bare icon");
     }
 }

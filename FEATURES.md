@@ -1859,7 +1859,8 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   Trash on macOS and Linux, after asking for the whole choice), so a mistake can be undone there.
   A new file opens in a tab; the tabs of renamed
   files move with them; a file with unsaved changes stops a rename or a move until it is saved or
-  closed.
+  closed. The header's **Open folder…** button picks another root for the tree, and the toolbar's
+  labeled **Side bar** button brings the tree back after **×** hides it (the root is kept).
 - **Working on the files themselves, in the side bar**: **Cut**, **Copy**, **Duplicate** and
   **Paste** on the right-click menu, **Move Here** for copied clipboard items, and a **drag** of
   one row or of the whole choice onto a folder to move it there — hold Alt (Option) and the same
@@ -1907,7 +1908,8 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   launch opens into — Verilume starts in the browser, opening a file hands off to the editor, and
   closing the last document returns to the browser. Two folder panes, each read on
   a worker with only the rows on screen drawn, each with its own folder tabs (**+** new, **×**
-  close, click to switch, **⇉** split the current folder into the other pane), a filter that
+  close, click to switch, **⇉** split the current folder into the other pane, **Open folder…**
+  picks another folder as a new tab), a filter that
   narrows as you type (`*.md`, `a?.txt` or a substring, case-insensitive; Esc clears), a path bar
   with `~`, `file://` urls and Tab completion, and back/forward/up. Double-click opens a file as a
   document tab or steps into a folder. F5 copies and F6 moves the choice into the other pane;

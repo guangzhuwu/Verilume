@@ -65,6 +65,7 @@ enum TabAct {
     Close(usize),
     New,
     Split,
+    Pick,
 }
 
 /// One folder browser: its current folder, the listing read on a worker, the choice, the path
@@ -96,6 +97,8 @@ pub struct FilePane {
     reveal: RowReveal,
     /// Where each row was drawn last frame (the self-test clicks them).
     pub drawn: Vec<(PathBuf, egui::Rect)>,
+    /// Where the Open folder… button drew last frame (the self-test asserts it is offered).
+    pub pick_rect: Option<egui::Rect>,
 }
 
 impl FilePane {
@@ -126,6 +129,7 @@ impl FilePane {
             rx,
             reveal: Default::default(),
             drawn: Vec::new(),
+            pick_rect: None,
         }
     }
 
@@ -692,6 +696,7 @@ impl VerilumeApp {
             }
         }
         let mut tab_act = None;
+        self.file_ws.pane(side).pick_rect = None;
         ui.horizontal(|ui| {
             let pane = self.file_ws.pane(side);
             for i in 0..pane.tabs.len() {
@@ -720,6 +725,11 @@ impl VerilumeApp {
             if super::theme::icon_button(ui, "⇉", tr("Split to other pane")).clicked() {
                 tab_act = Some(TabAct::Split);
             }
+            let pick = super::theme::icon_button(ui, icon::FOLDER_OPEN, tr("Open folder…"));
+            pane.pick_rect = Some(pick.rect);
+            if pick.clicked() {
+                tab_act = Some(TabAct::Pick);
+            }
         });
         match tab_act {
             Some(TabAct::Switch(i)) => self.file_ws.pane(side).switch_tab(i, &self.waker),
@@ -729,6 +739,15 @@ impl VerilumeApp {
                 self.file_ws.pane(side).open_tab(dir, &self.waker);
             }
             Some(TabAct::Split) => self.file_ws.split_tab(side, &self.waker),
+            Some(TabAct::Pick) => {
+                let start = self.file_ws.pane(side).cwd.clone();
+                let dlg = crate::app::native_dialog::file()
+                    .set_title(tr("Open folder"))
+                    .set_directory(start);
+                if let Some(dir) = dlg.pick_folder() {
+                    self.file_ws.pane(side).open_tab(dir, &self.waker);
+                }
+            }
             None => {}
         }
         let pane = self.file_ws.pane(side);
