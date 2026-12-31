@@ -599,22 +599,45 @@ fn wild_match(text: &str, pat: &str) -> bool {
 impl VerilumeApp {
     /// View → File workspace: the two panes take the central area; the document tabs stay.
     pub(crate) fn toggle_workspace(&mut self) {
-        self.file_ws.visible = !self.file_ws.visible;
         if self.file_ws.visible {
-            if let Some(root) = self.folder.root.clone() {
-                if self.file_ws.left.cwd != root {
-                    self.file_ws.left.navigate(root, &self.waker);
-                } else {
-                    self.file_ws.left.refresh(&self.waker);
-                }
-            } else {
-                self.file_ws.left.refresh(&self.waker);
-            }
-            self.file_ws.right.refresh(&self.waker);
+            self.show_editor();
+        } else {
+            self.show_files();
         }
     }
 
+    /// The workspace becomes the central view; its panes read their folders. The launch home and
+    /// the return from closing the last document both come through here.
+    pub(crate) fn show_files(&mut self) {
+        self.file_ws.visible = true;
+        if let Some(root) = self.folder.root.clone() {
+            if self.file_ws.left.cwd != root {
+                self.file_ws.left.navigate(root, &self.waker);
+            } else {
+                self.file_ws.left.refresh(&self.waker);
+            }
+        } else {
+            self.file_ws.left.refresh(&self.waker);
+        }
+        self.file_ws.right.refresh(&self.waker);
+    }
+
+    /// A document becomes the central view: opening a file leaves the browser for the editor.
+    pub(crate) fn show_editor(&mut self) {
+        self.file_ws.visible = false;
+    }
+
     pub(super) fn workspace_tick(&mut self) {
+        // The launch home shows the workspace without a toggle: a pane that has never read its
+        // folder does so the first time the workspace is ticked, so the browser is not empty.
+        if self.file_ws.visible {
+            for side in [Side::Left, Side::Right] {
+                let pane = self.file_ws.pane(side);
+                if pane.serial == 0 {
+                    pane.refresh(&self.waker);
+                }
+            }
+        }
         self.file_ws.left.poll(&self.waker);
         self.file_ws.right.poll(&self.waker);
     }

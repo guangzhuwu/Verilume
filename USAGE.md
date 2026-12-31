@@ -1281,7 +1281,7 @@ outline, scroll to a heading and click it to jump to that section.
 | Ctrl/Cmd+Shift+N, Ctrl+Alt+N (Ctrl+Option+N on macOS) (side bar) | New folder in the open or chosen folder |
 | Control+Command+N (macOS side bar) | New Folder with Selection |
 | Ctrl/Cmd+I / Ctrl/Cmd+A (side bar) | Get Info for one chosen row / select every row shown |
-| Ctrl+Alt+E | File workspace: two folder panes side by side (View → File workspace) |
+| Ctrl+Alt+E | File workspace: two folder panes side by side — the view a fresh launch opens into; opening a file edits, closing the last returns. The toolbar's labeled **Files** button toggles it (View → File workspace) |
 | F5 / F6 (file workspace) | Copy / move the chosen rows into the other pane |
 | Alt/Option+Tab (file workspace) | Hop to the other pane |
 | Arrows, Home, End, Enter, Backspace (file workspace) | Walk the rows, open the chosen row, go to the parent folder |

@@ -179,3 +179,118 @@ fn a_fresh_start_queues_no_folder() {
     assert!(app.after_paint.is_empty());
     app.run_after_paint();
 }
+
+/// Finder-first: a fresh start lands in the two-folder browser, not the editor welcome. The view
+/// mode is runtime state defaulting to on, so the backing untitled buffer is covered by the panes.
+#[test]
+fn a_fresh_start_shows_the_file_workspace() {
+    let app = super::test_app();
+    assert!(app.file_ws.visible, "a fresh start shows the browser");
+    assert!(
+        app.docs[app.active].path.is_none(),
+        "a backing untitled buffer"
+    );
+}
+
+/// Opening a file is the single editor transition: the browser gives way to the editor, and the
+/// toggle brings the browser back without losing the document.
+#[test]
+fn opening_a_file_leaves_the_browser_for_the_editor() {
+    let mut app = super::test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "a\n").unwrap();
+    assert!(app.file_ws.visible);
+    app.open_path(file.clone());
+    assert!(!app.file_ws.visible, "opening a file shows the editor");
+    assert!(app.docs[app.active].path.is_some());
+    app.toggle_workspace();
+    assert!(app.file_ws.visible, "the toggle returns to the browser");
+    assert_eq!(
+        app.docs.len(),
+        1,
+        "the document stays open behind the browser"
+    );
+}
+
+/// An archive member opens through its own branch of the funnel and still lands in the editor.
+#[test]
+fn opening_an_archive_member_shows_the_editor() {
+    let mut app = super::test_app();
+    app.open_path_member(
+        std::path::PathBuf::from("/x/a.zip"),
+        Some("inner.txt".into()),
+    );
+    assert!(!app.file_ws.visible);
+    assert_eq!(app.docs[app.active].member.as_deref(), Some("inner.txt"));
+}
+
+/// Raw bytes of an archive open through their own branch and still land in the editor.
+#[test]
+fn opening_raw_archive_bytes_shows_the_editor() {
+    let mut app = super::test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("a.zip");
+    // An empty-zip end-of-central-directory record is enough for the archive sniff.
+    std::fs::write(&zip, b"PK\x05\x06").unwrap();
+    app.open_path_raw(zip);
+    assert!(!app.file_ws.visible);
+    assert!(app.docs[app.active].raw);
+}
+
+/// An investigation case opens in its own window: this window keeps the view it had.
+#[test]
+fn opening_a_case_keeps_this_windows_view() {
+    let mut app = super::test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let case = dir.path().join("c.verilume-case");
+    std::fs::write(&case, "{}").unwrap();
+    assert!(app.file_ws.visible);
+    app.open_path(case);
+    assert!(
+        app.file_ws.visible,
+        "a case does not flip this window to the editor"
+    );
+    assert!(app.case.open);
+}
+
+/// A new untitled buffer is for typing, so it opens in the editor even from the browser.
+#[test]
+fn a_new_buffer_opens_in_the_editor() {
+    let mut app = super::test_app();
+    assert!(app.file_ws.visible);
+    let ctx = egui::Context::default();
+    app.run(&ctx, super::commands::Cmd::New);
+    assert!(!app.file_ws.visible, "New shows the editor");
+    assert!(app.docs[app.active].path.is_none());
+}
+
+/// Closing the last document returns to the browser home rather than a blank welcome.
+#[test]
+fn closing_the_last_document_returns_to_the_browser() {
+    let mut app = super::test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "a\n").unwrap();
+    app.open_path(file);
+    assert!(!app.file_ws.visible);
+    let id = app.docs[app.active].id;
+    app.close_tab(id, true);
+    assert!(
+        app.file_ws.visible,
+        "closing the last file returns to the browser"
+    );
+    assert_eq!(app.docs.len(), 1);
+    assert!(app.docs[0].path.is_none());
+}
+
+/// The toggle flips the central view both ways.
+#[test]
+fn the_toggle_flips_between_browser_and_editor() {
+    let mut app = super::test_app();
+    assert!(app.file_ws.visible);
+    app.toggle_workspace();
+    assert!(!app.file_ws.visible);
+    app.toggle_workspace();
+    assert!(app.file_ws.visible);
+}

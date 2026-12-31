@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Finder-first launch: Verilume opens into the file browser**: a fresh start now lands in the
+  two-folder workspace instead of the empty editor welcome, so the better-Finder shell is the first
+  thing seen rather than a hidden mode. Opening a file — from a pane, the Open dialog, a recent
+  entry, the command line, an archive member or raw bytes — hands off to the editor; closing the
+  last document returns to the browser; **New** opens a buffer in the editor. The toolbar control is
+  now a labeled **Files** button beside its icon, so the way back to the browser is named, not a bare
+  glyph (View → File workspace and Ctrl+Alt+E still toggle it). Resuming a session with saved tabs
+  opens the editor on the last document, since resume is opening files.
 - **A file workspace: two folders side by side around the editor** (View → File workspace,
   Ctrl+Alt+E, the columns button in the toolbar): each pane reads its folder on a worker (the
   latest navigation wins) and draws only the rows on screen, so a folder of a million files

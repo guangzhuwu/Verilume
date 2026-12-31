@@ -34,12 +34,14 @@ use crate::view::table_view::{self, TableAction};
 #[derive(Clone, Copy)]
 pub(super) enum Item {
     Button(Cmd, &'static str),
+    /// A button that shows its icon beside a word, so a view is named rather than a bare glyph.
+    Labeled(Cmd, &'static str, &'static str),
     Gap,
     /// The three views of the file in front, drawn only while it is a Markdown one.
     MdModes,
 }
 
-use Item::{Button, Gap, MdModes};
+use Item::{Button, Gap, Labeled, MdModes};
 
 const MAIN: &[Item] = &[
     Button(Cmd::New, icon::FILE_PLUS),
@@ -76,7 +78,7 @@ const MAIN: &[Item] = &[
     Button(Cmd::HexView, icon::BINARY),
     MdModes,
     Button(Cmd::SplitView, icon::SQUARE_SPLIT_VERTICAL),
-    Button(Cmd::FileWorkspace, icon::COLUMNS),
+    Labeled(Cmd::FileWorkspace, icon::COLUMNS, "Files"),
     Gap,
     Button(Cmd::ReadOnly, icon::LOCK_SIMPLE),
     Button(Cmd::Follow, icon::ARROW_LINE_DOWN),
@@ -112,6 +114,9 @@ impl VerilumeApp {
         let views = self.md_modes_shown();
         let width = |i: &Item| match i {
             Button(..) => BUTTON.x,
+            Labeled(_, glyph, word) => {
+                (text_width(ui, &labeled_text(glyph, word)) + TEXT_PAD).max(BUTTON.x)
+            }
             Gap => GAP_W,
             MdModes if views => md_modes_width(ui),
             MdModes => 0.0,
@@ -138,6 +143,18 @@ impl VerilumeApp {
                         run = Some(cmd);
                     }
                 }
+                Labeled(cmd, glyph, word) => {
+                    let on = self.is_on(cmd);
+                    if tool(
+                        ui,
+                        &labeled_text(glyph, word),
+                        &self.tip(cmd),
+                        self.button_enabled(ui.ctx(), cmd),
+                        on,
+                    ) {
+                        run = Some(cmd);
+                    }
+                }
                 MdModes if views => self.md_modes(ui, &mut run),
                 MdModes => {}
             }
@@ -150,6 +167,17 @@ impl VerilumeApp {
                             let on = self.is_on(cmd);
                             let b = egui::Button::new(format!("{glyph}  {}", tr(cmd.label())))
                                 .selected(on);
+                            if ui
+                                .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
+                                .clicked()
+                            {
+                                run = Some(cmd);
+                                ui.close();
+                            }
+                        }
+                        Labeled(cmd, glyph, word) => {
+                            let on = self.is_on(cmd);
+                            let b = egui::Button::new(labeled_text(glyph, word)).selected(on);
                             if ui
                                 .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
                                 .clicked()
@@ -801,6 +829,11 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
         .x
 }
 
+/// A toolbar button's icon beside its translated word, so a view is named rather than a glyph.
+fn labeled_text(glyph: &str, word: &'static str) -> String {
+    format!("{glyph}  {}", tr(word))
+}
+
 /// How wide the views of a Markdown file are on the bar: a line, the three segments, a line.
 pub(super) fn md_modes_width(ui: &Ui) -> f32 {
     2.0 * GAP_W
@@ -913,5 +946,19 @@ mod tests {
             words.push(word);
         }
         assert_eq!(seen.len(), 3);
+    }
+
+    /// The way back to the browser is named: the workspace control carries a word beside its icon,
+    /// so it is discoverable rather than a bare glyph.
+    #[test]
+    fn the_workspace_control_is_labeled() {
+        let labeled = MAIN
+            .iter()
+            .any(|i| matches!(i, Labeled(Cmd::FileWorkspace, _, word) if *word == "Files"));
+        assert!(labeled, "the workspace control shows a word");
+        let bare = MAIN
+            .iter()
+            .any(|i| matches!(i, Button(Cmd::FileWorkspace, _)));
+        assert!(!bare, "the workspace control is not a bare icon");
     }
 }

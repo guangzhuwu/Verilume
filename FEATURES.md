@@ -1902,8 +1902,10 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   and moves the choice inside. Out of scope, so the side bar is not a replacement for Finder:
   Quick Look previews, Finder tags, Share/AirDrop, the system's "Open With…" chooser, aliases,
   undoing copy, move or trash beyond the OS Trash and external Finder drag sources.
-- **A file workspace: two folders side by side** (View → File workspace, Ctrl+Alt+E; the columns
-  button in the toolbar): the navigation shell around the editor — two folder panes, each read on
+- **A file workspace: two folders side by side** (View → File workspace, Ctrl+Alt+E; the labeled
+  **Files** button in the toolbar): the navigation shell around the editor, and the view a fresh
+  launch opens into — Verilume starts in the browser, opening a file hands off to the editor, and
+  closing the last document returns to the browser. Two folder panes, each read on
   a worker with only the rows on screen drawn, each with its own folder tabs (**+** new, **×**
   close, click to switch, **⇉** split the current folder into the other pane), a filter that
   narrows as you type (`*.md`, `a?.txt` or a substring, case-insensitive; Esc clears), a path bar

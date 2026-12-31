@@ -1409,7 +1409,12 @@ impl VerilumeApp {
             file_index: Default::default(),
             file_ops: Default::default(),
             file_queue: Default::default(),
-            file_ws: Default::default(),
+            // Finder-first: a launch lands in the file browser; opening a file leaves it for the
+            // editor. A tool run (self-test, bench) puts the browser away for its controlled state.
+            file_ws: file_workspace::FileWorkspace {
+                visible: true,
+                ..Default::default()
+            },
             clip_keys: Default::default(),
             remote: Default::default(),
             symbols: None,
@@ -1713,6 +1718,7 @@ impl VerilumeApp {
         if verilume::case::has_extension(&path) && path.is_file() {
             return self.open_case_file(path);
         }
+        self.show_editor();
         let canon = std::path::absolute(&path).unwrap_or(path);
         // An archive opens again for another of its files.
         let archive = verilume::decompress::detect_archive(&canon).is_some();
@@ -1769,6 +1775,7 @@ impl VerilumeApp {
         let Some(member) = member else {
             return self.open_path(path);
         };
+        self.show_editor();
         let canon = std::path::absolute(&path).unwrap_or(path);
         let same = |d: &Document| {
             d.member.as_deref() == Some(member.as_str())
@@ -2407,6 +2414,7 @@ impl VerilumeApp {
         }
         if self.docs.is_empty() {
             self.new_doc();
+            self.show_files();
         }
         self.active = self.active.min(self.docs.len() - 1);
         self.persist_state();
@@ -2533,6 +2541,7 @@ impl VerilumeApp {
         if !unpacks {
             return self.open_path_hex(canon);
         }
+        self.show_editor();
         let here = verilume::file::file_id(&canon);
         if let Some(i) = self
             .docs

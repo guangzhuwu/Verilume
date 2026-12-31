@@ -434,6 +434,8 @@ fn main() -> eframe::Result {
             // was told to read a settings file, whose pictures have to stay comparable.
             if tools {
                 cc.egui_ctx.set_embed_viewports(true);
+                // A tool run drives the editor from a known state, not the Finder-first launch home.
+                app.show_editor();
             } else {
                 // Files asked of a second copy arrive here, and Finder gives its document to the
                 // process it started, which is what `open_docs` was listening for.

@@ -20498,6 +20498,67 @@ r-2
             }),
         );
         s(
+            "file workspace: Finder-first home, opening a file edits, closing the last returns",
+            Box::new(|app, c| {
+                let root = c.file("wsfirst");
+                let file = root.join("a.txt");
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.file_ws = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&root)
+                            .and_then(|_| std::fs::write(&file, "alpha\n"));
+                        if made.is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.file_ws = Default::default();
+                        app.show_files();
+                        if !app.file_ws.visible {
+                            leave(app, &root);
+                            return Step::Fail("the browser home did not show".into());
+                        }
+                        app.open_path(file.clone());
+                        if app.file_ws.visible {
+                            leave(app, &root);
+                            return Step::Fail("opening a file did not leave the browser".into());
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.file_ws.visible {
+                            leave(app, &root);
+                            return Step::Fail("the editor did not stay after opening".into());
+                        }
+                        let id = app.docs[app.active].id;
+                        app.close_tab(id, true);
+                        if !app.file_ws.visible {
+                            leave(app, &root);
+                            return Step::Fail("closing the last file did not return home".into());
+                        }
+                        app.toggle_workspace();
+                        let hid = !app.file_ws.visible;
+                        app.toggle_workspace();
+                        let shown = app.file_ws.visible;
+                        leave(app, &root);
+                        if hid && shown {
+                            Step::Next
+                        } else {
+                            Step::Fail("the toggle did not flip both ways".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
+                }
+            }),
+        );
+        s(
             "side bar Finder: IDEA keys walk the tree, rename, duplicate, open, delete and move",
             Box::new(|app, c| {
                 use crate::app::file_ops::NameKind;

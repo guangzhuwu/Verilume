@@ -1547,7 +1547,10 @@ impl VerilumeApp {
         }
         let active = self.active;
         match cmd {
-            Cmd::New => self.new_doc(),
+            Cmd::New => {
+                self.new_doc();
+                self.show_editor();
+            }
             Cmd::Open => self.open_dialog(),
             Cmd::OpenHex => self.open_hex_dialog(),
             Cmd::OpenFolder => self.open_folder_dialog(),
