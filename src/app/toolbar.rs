@@ -181,9 +181,9 @@ impl VerilumeApp {
         run
     }
 
-    /// Whether the toolbar offers the three views: the file in front is written in Markdown, or
+    /// Whether the bar offers the three views: the file in front is written in Markdown, or
     /// it already shows a view that has to be put back.
-    fn md_modes_shown(&self) -> bool {
+    pub(super) fn md_modes_shown(&self) -> bool {
         self.docs
             .get(self.active)
             .is_some_and(|d| is_markdown(d) || d.md_mode != MdMode::Off)
@@ -192,8 +192,9 @@ impl VerilumeApp {
     /// The views of the file in front, between two lines: each segment runs its command unless
     /// that view is the one in force, so a segment sets a view rather than turning one off. What
     /// was drawn is kept for the self-test, which has no widget of this bar to ask.
-    fn md_modes(&mut self, ui: &mut Ui, run: &mut Option<Cmd>) {
+    pub(super) fn md_modes(&mut self, ui: &mut Ui, run: &mut Option<Cmd>) {
         let mode = self.md_mode();
+        ui.spacing_mut().item_spacing.x = 0.0;
         gap(ui);
         let mut rects = [egui::Rect::NOTHING; 3];
         for (n, &(cmd, word)) in MD_MODES.iter().enumerate() {
@@ -212,6 +213,31 @@ impl VerilumeApp {
         }
         gap(ui);
         self.md.bar = Some((mode, rects));
+    }
+
+    /// The three views behind one menu button when the top bar has no room for their words:
+    /// the button names the view in force and each row sets one.
+    pub(super) fn md_modes_compact(&mut self, ui: &mut Ui, run: &mut Option<Cmd>) {
+        let label = match self.md_mode() {
+            MdMode::Off => tr("Edit"),
+            MdMode::Split => tr("Split"),
+            MdMode::Rendered => tr("Preview"),
+        };
+        self.md.bar = None;
+        ui.menu_button(format!("{label} ▾"), |ui| {
+            for &(cmd, word) in &MD_MODES {
+                let on = self.is_on(cmd);
+                let b = egui::Button::new(tr(word)).selected(on);
+                if ui
+                    .add_enabled(self.button_enabled(ui.ctx(), cmd), b)
+                    .clicked()
+                    && !on
+                {
+                    *run = Some(cmd);
+                    ui.close();
+                }
+            }
+        });
     }
 
     /// The view of the document in front.
@@ -775,7 +801,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
 }
 
 /// How wide the views of a Markdown file are on the bar: a line, the three segments, a line.
-fn md_modes_width(ui: &Ui) -> f32 {
+pub(super) fn md_modes_width(ui: &Ui) -> f32 {
     2.0 * GAP_W
         + MD_MODES
             .iter()

@@ -15,32 +15,6 @@ use super::i18n::{tr, trf};
 use super::{text_menu, toggle_split, GotoDialog, GotoMode, VerilumeApp};
 use crate::menus;
 
-/// The product mark at the left of the menu bar: a drawn V in the accent colour and the name.
-/// Hover only, so it never takes a click or the first menu slot.
-fn brand_mark(ui: &mut egui::Ui) {
-    let pal = super::theme::Palette::current(ui);
-    let height = ui.spacing().interact_size.y.max(22.0);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(104.0, height), egui::Sense::hover());
-    let icon = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 10.0, rect.center().y),
-        egui::vec2(20.0, 20.0),
-    );
-    let painter = ui.painter();
-    super::theme::paint_mark(painter, icon, pal.accent, pal.on_accent);
-    painter.text(
-        egui::pos2(icon.right() + 7.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Verilume",
-        egui::FontId::proportional(15.0),
-        pal.text,
-    );
-    painter.vline(
-        rect.right() - 4.0,
-        rect.y_range().shrink(3.0),
-        egui::Stroke::new(1.0, pal.border),
-    );
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cmd {
     New,
@@ -2549,7 +2523,6 @@ impl VerilumeApp {
         // rather than borrowed so a group nested in one can record itself too.
         let groups = RefCell::new(std::mem::take(&mut self.menu_groups));
         egui::MenuBar::new().ui(ui, |ui| {
-            brand_mark(ui);
             top_menu(ui, room, tr("File"), |ui| {
                 for c in [Cmd::New, Cmd::Open] {
                     run = run.or(self.item(ui, c));
@@ -2999,6 +2972,22 @@ impl VerilumeApp {
                 run = run.or(self.item(ui, Cmd::CopyDiagnostics));
                 run = run.or(self.item(ui, Cmd::About));
             });
+            // The Markdown views sit on the right of the bar itself, so they are there on a
+            // window whose toolbar is put away; the toolbar keeps its own when it is shown.
+            if !self.settings.toolbar && self.md_modes_shown() {
+                let need = super::toolbar::md_modes_width(ui);
+                if ui.available_width() >= need {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(need, ui.available_height()),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| self.md_modes(ui, &mut run),
+                        );
+                    });
+                } else {
+                    self.md_modes_compact(ui, &mut run);
+                }
+            }
         });
         self.menu_groups = groups.into_inner();
         ui.ctx()

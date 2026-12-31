@@ -7607,7 +7607,9 @@ impl SelfTest {
                                 back = doc(app).id;
                                 bar_was_on = app.settings.toolbar;
                                 settled = [false; 2];
-                                if !bar_was_on {
+                                // The default window has the toolbar put away; the views live in
+                                // the top bar itself, so hide the toolbar for this step.
+                                if bar_was_on {
                                     app.run(&ctx, Cmd::Toolbar);
                                 }
                                 let made = std::fs::create_dir_all(&dir).and_then(|()| {
@@ -7646,20 +7648,20 @@ impl SelfTest {
                                 let Some((mode, rects)) = app.md.bar else {
                                     break 'step late(c, "no views for a Markdown file".into());
                                 };
-                                let panel = egui::PanelState::load(&ctx, egui::Id::new("toolbar"))
+                                let panel = egui::PanelState::load(&ctx, egui::Id::new("menu"))
                                     .map(|p| p.outer_rect);
                                 let Some(panel) = panel else {
-                                    break 'step late(c, "no toolbar".into());
+                                    break 'step late(c, "no menu bar".into());
                                 };
                                 let inside = rects.iter().all(|r| panel.contains_rect(*r));
                                 let joined = (rects[0].right() - rects[1].left()).abs() <= 1.0
                                     && (rects[1].right() - rects[2].left()).abs() <= 1.0;
-                                // The editor's own split stands a line away, so the two cannot be
+                                // The views stand apart from the menus, so the two cannot be
                                 // read as one control.
-                                let apart = bar_buttons(&ctx, "toolbar")
+                                let apart = bar_buttons(&ctx, "menu")
                                     .iter()
-                                    .find(|r| r.left() > rects[2].right())
-                                    .is_some_and(|r| r.left() - rects[2].right() >= 10.0);
+                                    .filter(|r| r.right() <= rects[0].left())
+                                    .any(|r| rects[0].left() - r.right() >= 10.0);
                                 let got = (mode, doc(app).md_mode);
                                 if got != (MdMode::Off, MdMode::Off) || !inside || !joined || !apart
                                 {
@@ -7798,6 +7800,9 @@ impl SelfTest {
                             app.active = i;
                         }
                         if !bar_was_on && app.settings.toolbar {
+                            app.run(&ctx, Cmd::Toolbar);
+                        }
+                        if bar_was_on && !app.settings.toolbar {
                             app.run(&ctx, Cmd::Toolbar);
                         }
                         if size != egui::Vec2::ZERO {
