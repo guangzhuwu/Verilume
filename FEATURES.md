@@ -539,15 +539,19 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   view is a command of its own (**View → View mode → Markdown source**), the two chords
   keep flipping their view on and off, a file that is not Markdown has no control, and a
   window too narrow for the segments shows a compact **Edit ▾** / **Split ▾** / **Preview ▾** menu
-  listing the three views with the view in force marked. Headings are set
-  larger and bolder by their level,
-  `**strong**` and `*emphasis*` are painted as they mean and `~~struck~~` is drawn with a line
-  through its words, `` `code` `` and fenced blocks, opened with backticks or with tildes, take the
-  monospaced face on their own
-  background, `[label](url)` shows its label in the link colour, lists hang a real bullet or keep
-  their own number, `- [x]` becomes a checked box, quotations are dimmed behind a rule and a line of
-  `---`, `***` or `___` is drawn as one however long its marks are, and a table's columns fit its
-  words with its header underlined.
+  listing the three views with the view in force marked. Headings are set larger and bolder by
+  their level, the first two underlined with a hairline, and the words stop at a comfortable
+  measure rather than running the width of the pane. `**strong**` and `*emphasis*` are drawn by
+  bundled bold and italic faces rather than a stroke laid over the regular one, and `~~struck~~`
+  is drawn with a line through its words. `` `code` `` takes the monospaced face on a quiet chip
+  of its own, and a fenced block, opened with backticks or with tildes, is one framed background
+  whose fences are hidden and whose words are coloured by the language it names, read on a
+  background thread. `[label](url)` shows its label in the link colour, lists hang a real bullet
+  or keep their own number, `- [x]` becomes a checked box, quotations are set a shade quieter
+  behind a bar, and a line of `---`, `***` or `___` is drawn as one rule however long its marks
+  are. A table's columns are shared by every row and measured on its words, a square-script
+  letter counting as two, its header underlined and its cells aligned as the dashes under them
+  ask.
   What a block is made of is hung in its indent instead of standing in its words, so a click on a
   word puts the caret at the byte that word was written at, in a column as in prose. The pane's own
   scroll bar lands on a block rather than in the middle of a sentence. An address is the exception a

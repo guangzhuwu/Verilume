@@ -5,6 +5,7 @@
 //! quickly as an empty one.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::io;
 
 use crate::encoding::Codec;
@@ -16,6 +17,12 @@ use crate::text::TextBuf;
 /// Most blocks tracked in one file. Past this the pass stops where it had got to, which the reader
 /// says out loud rather than drawing a pane that lies about the end of the file.
 pub const BLOCKS_MAX: usize = 1_000_000;
+
+/// Most rows of one table whose words are measured for its shared columns: a long table is set on a
+/// bounded sample of its rows rather than a pass over every cell of it.
+const TABLE_SAMPLE: usize = 64;
+/// Most characters of a cell whose width a table's column is measured on.
+const MEASURE_MAX: usize = 120;
 
 /// What a block is, kept to what the reader needs in order to choose a style. The title of a heading,
 /// the number of an item and the language of a fence all stay in the file, where a block that is on
@@ -57,10 +64,37 @@ impl Seam {
     }
 }
 
+/// Where a column's words sit in it, from the `:` marks on the table's line of dashes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// A table's columns as every row shares them: the width each is measured on (in letter widths, a
+/// square-script letter counting two) and where its words sit. Measured once on the worker so a row
+/// painted at the top of the pane lines up with a row painted at the bottom, rather than each row
+/// guessing its own columns from the words it happens to hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Table {
+    /// The seam of the table's first row, and of its last.
+    pub first: usize,
+    pub last: usize,
+    pub widths: Vec<f32>,
+    pub aligns: Vec<Align>,
+}
+
 /// The blocks of a file, in the order they were read, none of them overlapping another.
 #[derive(Clone, Debug, Default)]
 pub struct Blocks {
     pub seams: Vec<Seam>,
+    /// The shared columns of each table, in the order their first rows were read.
+    pub tables: Vec<Table>,
+    /// The addresses the file's link reference definitions name, under their normalized labels.
+    /// The definition lines themselves are no block, so they paint nothing.
+    pub defs: HashMap<String, String>,
     /// Whether the file held more blocks than [`BLOCKS_MAX`].
     pub capped: bool,
     /// Blocks beyond [`BLOCKS_MAX`] that were not kept.
@@ -93,6 +127,13 @@ impl Blocks {
             (i < self.seams.len()).then_some(i)
         }
     }
+
+    /// The shared columns of the table a row seam belongs to, if it is part of one.
+    pub fn table_of(&self, seam: usize) -> Option<&Table> {
+        let i = self.tables.partition_point(|t| t.first <= seam);
+        let t = self.tables.get(i.checked_sub(1)?)?;
+        (seam <= t.last).then_some(t)
+    }
 }
 
 /// The fence a pass stands inside of: the mark it was opened with, how many of them, and where its
@@ -118,6 +159,11 @@ pub struct Stitch {
     /// The block the last line belonged to, when another line of it would be the same block: text
     /// that wraps is one paragraph rather than two.
     open: Option<Seam>,
+    /// The table whose rows are still arriving, until a line that is not a row ends it.
+    table: Option<Table>,
+    /// Rows of the current table whose words have been measured, capped so a long table costs a
+    /// bounded sample rather than a pass over every cell.
+    table_rows: usize,
 }
 
 impl Stitch {
@@ -152,6 +198,7 @@ impl Stitch {
         let t = text.trim();
         if t.is_empty() {
             self.close();
+            self.flush_table();
         } else if let Some((mark, marks)) = fence_open(t) {
             self.close();
             self.fence = Some(Opened {
@@ -162,6 +209,14 @@ impl Stitch {
         } else if let Some((level, _)) = heading(t) {
             self.close();
             self.seam(start, end, Kind::Heading(level));
+        } else if let (Some(level), Some(mut s)) =
+            (setext(t), self.open.filter(|s| s.kind == Kind::Para))
+        {
+            // The underline is the heading's frame rather than the picture, so it is no seam;
+            // after a blank line the same marks fall through to the rule branch below.
+            self.open = None;
+            s.kind = Kind::Heading(level);
+            self.push(s);
         } else if rule(t) {
             self.close();
             self.seam(start, end, Kind::Rule);
@@ -178,11 +233,22 @@ impl Stitch {
                 if let Some(s) = self.out.seams.last_mut().filter(|s| s.kind == Kind::Row) {
                     s.kind = Kind::Head;
                 }
+                self.table_aligns(t);
             } else {
+                let idx = self.out.seams.len();
                 self.seam(start, end, Kind::Row);
+                if self.out.seams.len() > idx {
+                    self.table_row(idx, t);
+                }
             }
         } else if t.starts_with('>') {
             self.continue_or(start, end, Kind::Quote);
+        } else if let Some((label, url)) = reference_def(t).filter(|_| self.open.is_none()) {
+            // A definition names an address for the references that call on it and paints
+            // nothing itself. Inside a paragraph the same words are the paragraph's own text.
+            if self.out.defs.len() < BLOCKS_MAX {
+                self.out.defs.entry(label).or_insert(url);
+            }
         } else if let Some(kind) = self.carried(text) {
             // Indented text under a list item is the item's own continuation rather than a paragraph.
             self.continue_or(start, end, kind);
@@ -210,6 +276,7 @@ impl Stitch {
                 kind: Kind::Code,
             });
         }
+        self.flush_table();
         self.out
     }
 
@@ -246,11 +313,61 @@ impl Stitch {
     }
 
     fn push(&mut self, s: Seam) {
+        if !matches!(s.kind, Kind::Row | Kind::Head) {
+            self.flush_table();
+        }
         if self.out.seams.len() < BLOCKS_MAX {
             self.out.seams.push(s);
         } else {
             self.out.capped = true;
             self.out.skipped += 1;
+        }
+    }
+
+    /// A row's words measured into the table's shared columns, so every row is set on the same widths.
+    fn table_row(&mut self, idx: usize, t: &str) {
+        let cells = table_cells(t);
+        let tb = self.table.get_or_insert_with(|| Table {
+            first: idx,
+            last: idx,
+            widths: Vec::new(),
+            aligns: Vec::new(),
+        });
+        tb.last = idx;
+        let measure = self.table_rows < TABLE_SAMPLE;
+        if measure {
+            self.table_rows += 1;
+        }
+        for (c, cell) in cells.iter().enumerate() {
+            if tb.widths.len() <= c {
+                tb.widths.push(0.0);
+                tb.aligns.push(Align::Left);
+            }
+            if measure {
+                tb.widths[c] = tb.widths[c].max(cell_width(cell));
+            }
+        }
+    }
+
+    /// The `:` marks on a table's line of dashes, telling each column where its words sit.
+    fn table_aligns(&mut self, t: &str) {
+        if let Some(tb) = self.table.as_mut() {
+            for (c, a) in sep_aligns(t).into_iter().enumerate() {
+                if tb.aligns.len() <= c {
+                    tb.aligns.push(Align::Left);
+                    tb.widths.push(0.0);
+                }
+                tb.aligns[c] = a;
+            }
+        }
+    }
+
+    fn flush_table(&mut self) {
+        self.table_rows = 0;
+        if let Some(tb) = self.table.take() {
+            if !tb.widths.is_empty() {
+                self.out.tables.push(tb);
+            }
         }
     }
 }
@@ -317,6 +434,92 @@ fn is_separator(t: &str) -> bool {
     cells
         .iter()
         .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+}
+
+/// A row's cells as their trimmed words, the outer bars left off, for measuring a column's width.
+fn table_cells(t: &str) -> Vec<&str> {
+    let t = t.trim();
+    let inner = t.strip_prefix('|').unwrap_or(t);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner.split('|').map(str::trim).collect()
+}
+
+/// How many letter widths a cell's words take, its markup left off and a square-script letter counting
+/// two, capped so one long cell does not spend the measure.
+fn cell_width(cell: &str) -> f32 {
+    let mut w = 0.0;
+    for run in inline_runs(cell) {
+        for c in run.span.text().chars().take(MEASURE_MAX) {
+            w += if is_fullwidth(c) { 2.0 } else { 1.0 };
+        }
+    }
+    w
+}
+
+/// Where each column's words sit, from the `:` marks on the table's line of dashes.
+fn sep_aligns(t: &str) -> Vec<Align> {
+    table_cells(t)
+        .iter()
+        .map(|c| match (c.starts_with(':'), c.ends_with(':')) {
+            (true, true) => Align::Center,
+            (false, true) => Align::Right,
+            _ => Align::Left,
+        })
+        .collect()
+}
+
+/// A letter of a script whose glyphs are as wide as they are tall, which is what a table's columns have
+/// to allow for so that a row of them lines up with a row of Latin ones.
+pub fn is_fullwidth(c: char) -> bool {
+    let u = c as u32;
+    (0x1100..=0x115F).contains(&u)
+        || (0x2E80..=0xA4CF).contains(&u)
+        || (0xAC00..=0xD7A3).contains(&u)
+        || (0xF900..=0xFAFF).contains(&u)
+        || (0xFE30..=0xFE6F).contains(&u)
+        || (0xFF00..=0xFF60).contains(&u)
+        || (0xFFE0..=0xFFE6).contains(&u)
+        || (0x1F300..=0x1F64F).contains(&u)
+        || (0x20000..=0x3FFFD).contains(&u)
+}
+
+/// A line of only `=` or only `-`, and the heading level it underlines a paragraph with. Whether
+/// there is a paragraph to underline is the caller's question: after a blank line the same marks
+/// are a rule.
+fn setext(t: &str) -> Option<u8> {
+    let b = *t.as_bytes().first()?;
+    if !matches!(b, b'=' | b'-') || !t.bytes().all(|x| x == b) {
+        return None;
+    }
+    Some(if b == b'=' { 1 } else { 2 })
+}
+
+/// A link reference definition: `[label]:` and the address it names, a title after it left in the
+/// file. The label becomes the key references call on, and the first definition of a label wins.
+fn reference_def(t: &str) -> Option<(String, String)> {
+    let rest = t.strip_prefix('[')?;
+    let close = rest.find(']')?;
+    let label = &rest[..close];
+    if label.is_empty() || label.contains('[') {
+        return None;
+    }
+    let mut dest = rest[close + 1..].strip_prefix(':')?.trim();
+    if let Some(angled) = dest.strip_prefix('<') {
+        dest = angled.get(..angled.find('>')?)?;
+    } else {
+        dest = dest.split_whitespace().next()?;
+    }
+    (!dest.is_empty()).then(|| (norm_label(label), dest.to_string()))
+}
+
+/// The key a reference label is kept under: its inner whitespace folded to one space and its
+/// letters caseless, so `[Foo Bar]` and `[foo  bar]` call on the same address.
+fn norm_label(label: &str) -> String {
+    label
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// The blocks of a whole string, for the callers that already hold their text.
@@ -387,32 +590,47 @@ fn head(codec: Codec, line: &[u8]) -> Cow<'_, str> {
     }
 }
 
-/// A run of text between markup: the words of a block, one style across all of them.
+/// The styles a run of words carries at once: bold inside italic inside a strike is one run with
+/// three flags rather than three wrappers, so nothing a style covers loses what it already was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Styles(u8);
+
+impl Styles {
+    pub const STRONG: u8 = 1;
+    pub const EM: u8 = 2;
+    pub const STRIKE: u8 = 4;
+
+    /// Whether the run carries one style, whatever else it carries with it.
+    pub fn has(self, bit: u8) -> bool {
+        self.0 & bit != 0
+    }
+}
+
+/// What a run of words is besides the styles it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Span {
-    Text(String),
-    Strong(String),
-    /// Words set in italics, with `*one star*` or `_one underscore_`.
-    Em(String),
-    /// Words struck through with `~~two tildes~~`, which is what a file writes for text that no
-    /// longer holds. A pair with no closing half is the file's own punctuation and stays plain.
-    Strike(String),
-    Code(String),
-    /// Label and URL.
-    Link(String, String),
+pub enum SpanKind {
+    Text,
+    Code,
+    /// The address a click hands over.
+    Link(String),
+    /// The source a picture stands at; the words shown are the ones written for it.
+    Image(String),
+    /// A line's own end, written as a backslash or two spaces: no words, a new visual line.
+    Break,
+}
+
+/// A run of text between markup: its words, the styles they carry and what they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub words: String,
+    pub style: Styles,
+    pub kind: SpanKind,
 }
 
 impl Span {
     /// The words a span shows, whatever else it is styled as.
     pub fn text(&self) -> &str {
-        match self {
-            Span::Text(s)
-            | Span::Strong(s)
-            | Span::Em(s)
-            | Span::Strike(s)
-            | Span::Code(s)
-            | Span::Link(s, _) => s,
-        }
+        &self.words
     }
 }
 
@@ -441,10 +659,10 @@ pub struct Run {
 impl Run {
     /// What this run left out between `at` and `end`.
     pub fn marks(&self) -> Marks {
-        match &self.span {
-            Span::Code(_) => Marks::None,
-            Span::Link(_, _) => Marks::Label,
-            _ => Marks::Escape,
+        match &self.span.kind {
+            SpanKind::Code | SpanKind::Break => Marks::None,
+            SpanKind::Link(_) | SpanKind::Image(_) => Marks::Label,
+            SpanKind::Text => Marks::Escape,
         }
     }
 }
@@ -456,178 +674,546 @@ pub fn inline(s: &str) -> Vec<Span> {
     inline_runs(s).into_iter().map(|r| r.span).collect()
 }
 
-/// A line of text into its runs, each with the bytes of the line its words were written across. A
-/// picture has no picture to show, so it leaves the words it was written with standing over its own
-/// bytes, and a run's bytes hold none of the markup around it.
+/// A line of text into its runs, each with the bytes of the line its words were written across.
+/// Styles nest: a word may be bold inside italic inside a strike, and a link or a span of code
+/// keeps what it is while carrying the styles around it. Markup with no pair is the file's own
+/// punctuation and stays as text.
 pub fn inline_runs(s: &str) -> Vec<Run> {
-    let mut out = Vec::new();
-    let mut text = String::new();
+    inline_runs_with(s, &HashMap::new())
+}
+
+/// The same read with the file's link reference definitions at hand, so `[text][label]`,
+/// `[label][]` and a bare `[label]` resolve to the address their definition named.
+pub fn inline_runs_with(s: &str, defs: &HashMap<String, String>) -> Vec<Run> {
+    let mut toks = tokenize(s, defs);
+    let events = pair_delimiters(&mut toks);
+    emit(s, &toks, events)
+}
+
+/// A piece of a line as first read: plain words with their escapes still written, a run of marks
+/// awaiting a pair, or a run already read whole.
+enum Tok {
+    Text(usize, usize),
+    Delim(Delim),
+    Atom(Run),
+}
+
+/// A run of `*`, `_` or `~` and what it may do. The pairing takes shares off its two ends as
+/// halves are found for it: an opener gives its rightmost marks, a closer its leftmost, and what
+/// is left of a half-taken run stands as the file's own text.
+struct Delim {
+    at: usize,
+    ch: u8,
+    orig: usize,
+    used_left: usize,
+    used_right: usize,
+    can_open: bool,
+    can_close: bool,
+}
+
+impl Delim {
+    fn left(&self) -> usize {
+        self.orig - self.used_left - self.used_right
+    }
+}
+
+/// The line read into pieces, left to right, before any pair is known.
+fn tokenize(s: &str, defs: &HashMap<String, String>) -> Vec<Tok> {
+    let mut toks = Vec::new();
     let mut from: Option<usize> = None;
-    let mut strong = false;
-    let mut em = false;
-    let flush = |text: &mut String,
-                 out: &mut Vec<Run>,
-                 from: &mut Option<usize>,
-                 end: usize,
-                 strong: bool,
-                 em: bool| {
-        if text.is_empty() {
-            return;
-        }
-        let t = std::mem::take(text);
-        let at = from.take().unwrap_or(end);
-        out.push(Run {
-            at,
-            end,
-            span: if strong {
-                Span::Strong(t)
-            } else if em {
-                Span::Em(t)
-            } else {
-                Span::Text(t)
-            },
-        });
-    };
     let mut i = 0;
     while i < s.len() {
         let rest = &s[i..];
-        let before = s.get(..i).and_then(|b| b.chars().next_back());
-        if let Some(c) = rest
-            .strip_prefix('\\')
-            .and_then(|r| r.chars().next())
-            .filter(char::is_ascii_punctuation)
-        {
-            text.push(c);
-            from.get_or_insert(i);
-            i += 2;
-        } else if rest.starts_with("**") {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            strong = !strong;
-            i += 2;
-        } else if let Some(len) = rest
-            .strip_prefix("~~")
-            .and_then(|r| r.find("~~"))
-            .filter(|len| *len > 0)
-        {
-            // The words a pair of tildes holds are read as they were written and then struck, so
-            // `~~**gone**~~` shows one struck word rather than a line of stars. A link and a span
-            // of code keep what they are: a click and a font of fixed width matter more here than
-            // the line drawn through them.
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            let words = &s[i + 2..i + 2 + len];
-            for mut run in inline_runs(words) {
-                run.at += i + 2;
-                run.end += i + 2;
-                run.span = match run.span {
-                    Span::Text(t) | Span::Strong(t) | Span::Em(t) => Span::Strike(t),
-                    other => other,
-                };
-                out.push(run);
+        let before = s[..i].chars().next_back();
+        let b = rest.as_bytes()[0];
+        if b == b'\\' {
+            match rest[1..].chars().next() {
+                Some(c) if c.is_ascii_punctuation() => {
+                    from.get_or_insert(i);
+                    i += 2;
+                    continue;
+                }
+                None => {
+                    flush_text(&mut toks, &mut from, i);
+                    toks.push(Tok::Atom(break_run(i, i + 1)));
+                    i += 1;
+                    continue;
+                }
+                _ => {}
             }
-            i += len + 4;
-        } else if let Some(end) = rest.strip_prefix('`').and_then(|r| r.find('`')) {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            out.push(Run {
-                at: i + 1,
-                end: i + 1 + end,
-                span: Span::Code(rest[1..1 + end].to_string()),
-            });
-            i += end + 2;
-        } else if let Some((label, url, len)) = rest.strip_prefix('!').and_then(link_at) {
-            // A pane of text has no picture to show, so the image is left by the words it was
-            // written with, under the address the picture stands at. Words written for no image
-            // are nothing to show, so its address is read out in their place instead.
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            let words = i + 2;
-            // The address is the first thing written inside the parentheses, which is where it
-            // still stands when a title was written after it.
-            let address = i + label.len() + 4;
-            let (at, end, shown) = if label.is_empty() {
-                (address, address + url.len(), url.to_string())
-            } else {
-                (
-                    words,
-                    words + label.len(),
-                    label.replace("**", "").replace('`', ""),
-                )
-            };
-            out.push(Run {
-                at,
-                end,
-                span: Span::Link(shown, url.to_string()),
-            });
-            i += 1 + len;
-        } else if let Some((label, url, len)) = link_at(rest) {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            out.push(Run {
-                at: i + 1,
-                end: i + 1 + label.len(),
-                span: Span::Link(label.replace("**", "").replace('`', ""), url.to_string()),
-            });
-            i += len;
-        } else if let Some((shown, url, end)) = rest.strip_prefix('<').and_then(angle_link) {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            out.push(Run {
-                at: i + 1,
-                end: i + 1 + end,
-                span: Span::Link(shown, url),
-            });
-            i += end + 2;
-        } else if rest.starts_with("https://") || rest.starts_with("http://") {
-            let end = rest
-                .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | '<'))
-                .unwrap_or(rest.len());
-            let url = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            out.push(Run {
-                at: i,
-                end: i + url.len(),
-                span: Span::Link(url.to_string(), url.to_string()),
-            });
-            i += url.len();
-        } else if let Some(len) = www_at(rest).filter(|_| !before.is_some_and(in_word)) {
-            // An address written without its scheme is how a file lists a download page, so it is a
-            // link as well: the words keep the `www.` the author wrote and the click takes the
-            // `https://` a browser needs. A name standing hard against a letter or inside brackets
-            // is the file talking about an address rather than pointing at one, so it stays put.
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            let words = &rest[..len];
-            let url = format!("https://{words}");
-            out.push(Run {
-                at: i,
-                end: i + len,
-                span: Span::Link(words.to_string(), url),
-            });
-            i += len;
-        } else if let Some((mail, len)) = rest.strip_prefix("mailto:").and_then(email_at) {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            let url = format!("mailto:{mail}");
-            out.push(Run {
-                at: i,
-                end: i + 7 + len,
-                span: Span::Link(url.clone(), url),
-            });
-            i += 7 + len;
-        } else if let Some((mail, len)) = email_at(rest) {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            out.push(Run {
-                at: i,
-                end: i + len,
-                span: Span::Link(mail.to_string(), format!("mailto:{mail}")),
-            });
-            i += len;
-        } else if emphasis(rest, before, !em) {
-            flush(&mut text, &mut out, &mut from, i, strong, em);
-            em = !em;
-            i += 1;
-        } else {
-            let c = rest.chars().next().unwrap_or(' ');
-            text.push(c);
+        }
+        if b == b'`' {
+            let n = run_len(rest, b'`');
+            if let Some(close) = code_close(s, i + n, n) {
+                flush_text(&mut toks, &mut from, i);
+                let (at, end) = code_edges(i + n, close, &s[i + n..close]);
+                toks.push(Tok::Atom(Run {
+                    at,
+                    end,
+                    span: Span {
+                        words: s[at..end].to_string(),
+                        style: Styles(0),
+                        kind: SpanKind::Code,
+                    },
+                }));
+                i = close + n;
+                continue;
+            }
             from.get_or_insert(i);
-            i += c.len_utf8();
+            i += n;
+            continue;
+        }
+        if matches!(b, b'*' | b'_' | b'~') {
+            let n = run_len(rest, b);
+            let after = s[i + n..].chars().next();
+            let (can_open, can_close) = flanking(b, before, after);
+            flush_text(&mut toks, &mut from, i);
+            toks.push(Tok::Delim(Delim {
+                at: i,
+                ch: b,
+                orig: n,
+                used_left: 0,
+                used_right: 0,
+                can_open,
+                can_close,
+            }));
+            i += n;
+            continue;
+        }
+        if b == b' ' && rest.len() >= 2 && rest.bytes().all(|x| x == b' ') {
+            flush_text(&mut toks, &mut from, i);
+            toks.push(Tok::Atom(break_run(i, s.len())));
+            break;
+        }
+        if let Some((run, next)) = atom_at(s, i, before, defs) {
+            flush_text(&mut toks, &mut from, i);
+            toks.push(Tok::Atom(run));
+            i = next;
+            continue;
+        }
+        let c = rest.chars().next().unwrap_or(' ');
+        from.get_or_insert(i);
+        i += c.len_utf8();
+    }
+    flush_text(&mut toks, &mut from, s.len());
+    toks
+}
+
+fn flush_text(toks: &mut Vec<Tok>, from: &mut Option<usize>, end: usize) {
+    if let Some(at) = from.take() {
+        if at < end {
+            toks.push(Tok::Text(at, end));
         }
     }
-    flush(&mut text, &mut out, &mut from, s.len(), strong, em);
+}
+
+fn break_run(at: usize, end: usize) -> Run {
+    Run {
+        at,
+        end,
+        span: Span {
+            words: String::new(),
+            style: Styles(0),
+            kind: SpanKind::Break,
+        },
+    }
+}
+
+fn run_len(s: &str, b: u8) -> usize {
+    s.bytes().take_while(|&x| x == b).count()
+}
+
+/// Where a run of backticks is shut by a run of the same length, which is what lets a span of
+/// code hold backticks of its own.
+fn code_close(s: &str, from: usize, n: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut j = from;
+    while j < b.len() {
+        if b[j] == b'`' {
+            let m = run_len(&s[j..], b'`');
+            if m == n {
+                return Some(j);
+            }
+            j += m;
+        } else {
+            j += 1;
+        }
+    }
+    None
+}
+
+/// A code span's bytes with one space taken off each end when both ends wrote one and the span
+/// is not nothing but spaces, so a span may show a backtick with the room around it.
+fn code_edges(mut at: usize, mut end: usize, inner: &str) -> (usize, usize) {
+    if inner.len() >= 2
+        && inner.starts_with(' ')
+        && inner.ends_with(' ')
+        && inner.bytes().any(|b| b != b' ')
+    {
+        at += 1;
+        end -= 1;
+    }
+    (at, end)
+}
+
+/// A link, image or address at `i`, read whole: the run it shows and the byte just past what it
+/// was written across.
+fn atom_at(
+    s: &str,
+    i: usize,
+    before: Option<char>,
+    defs: &HashMap<String, String>,
+) -> Option<(Run, usize)> {
+    let rest = &s[i..];
+    if let Some((label, url, len)) = rest.strip_prefix('!').and_then(link_at) {
+        // A picture keeps the words written for it over their own bytes; words written for no
+        // image are nothing to show, so its address is read out in their place instead.
+        let words = i + 2;
+        let address = i + label.len() + 4;
+        let (at, end, shown) = if label.is_empty() {
+            (address, address + url.len(), url.to_string())
+        } else {
+            (words, words + label.len(), label_words(label))
+        };
+        return Some((
+            Run {
+                at,
+                end,
+                span: Span {
+                    words: shown,
+                    style: Styles(0),
+                    kind: SpanKind::Image(url.to_string()),
+                },
+            },
+            i + 1 + len,
+        ));
+    }
+    if let Some((label, url, len)) = link_at(rest) {
+        return Some((
+            Run {
+                at: i + 1,
+                end: i + 1 + label.len(),
+                span: Span {
+                    words: label_words(label),
+                    style: Styles(0),
+                    kind: SpanKind::Link(url.to_string()),
+                },
+            },
+            i + len,
+        ));
+    }
+    if let Some((run, next)) = reference_at(s, i, defs) {
+        return Some((run, next));
+    }
+    if let Some((shown, url, end)) = rest.strip_prefix('<').and_then(angle_link) {
+        return Some((link_run(i + 1, i + 1 + end, &shown, &url), i + end + 2));
+    }
+    if rest.starts_with("https://") || rest.starts_with("http://") {
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | '<'))
+            .unwrap_or(rest.len());
+        let url = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        return Some((link_run(i, i + url.len(), url, url), i + url.len()));
+    }
+    if let Some(len) = www_at(rest).filter(|_| !before.is_some_and(in_word)) {
+        // An address written without its scheme keeps the `www.` the author wrote and the click
+        // takes the `https://` a browser needs. A name standing hard against a letter is the file
+        // talking about an address rather than pointing at one, so it stays put.
+        let words = &rest[..len];
+        return Some((
+            link_run(i, i + len, words, &format!("https://{words}")),
+            i + len,
+        ));
+    }
+    if let Some((mail, len)) = rest.strip_prefix("mailto:").and_then(email_at) {
+        let url = format!("mailto:{mail}");
+        return Some((link_run(i, i + 7 + len, &url, &url), i + 7 + len));
+    }
+    if let Some((mail, len)) = email_at(rest) {
+        return Some((
+            link_run(i, i + len, mail, &format!("mailto:{mail}")),
+            i + len,
+        ));
+    }
+    None
+}
+
+fn link_run(at: usize, end: usize, words: &str, url: &str) -> Run {
+    Run {
+        at,
+        end,
+        span: Span {
+            words: words.to_string(),
+            style: Styles(0),
+            kind: SpanKind::Link(url.to_string()),
+        },
+    }
+}
+
+/// A link label's words without the marks its own emphasis was written with, which is what the
+/// label's byte accounting knows how to skip.
+fn label_words(label: &str) -> String {
+    label.replace("**", "").replace('`', "")
+}
+
+/// A reference link at `i`, its label looked up among the definitions the scan collected: full
+/// `[text][label]`, collapsed `[label][]` and shortcut `[label]` all call on the same keys. The
+/// words shown keep the bytes of the first bracket pair; a shortcut with no definition is the
+/// file's own brackets and stays as text.
+fn reference_at(s: &str, i: usize, defs: &HashMap<String, String>) -> Option<(Run, usize)> {
+    let rest = &s[i..];
+    let close = rest.strip_prefix('[')?.find(']')? + 1;
+    let text = &rest[1..close];
+    if text.is_empty() || text.contains('[') {
+        return None;
+    }
+    let mut key = text;
+    let mut len = close + 1;
+    if let Some(tail) = rest[close + 1..].strip_prefix('[') {
+        if let Some(end) = tail.find(']') {
+            let label = &tail[..end];
+            if !label.contains('[') {
+                key = if label.is_empty() { text } else { label };
+                len = close + end + 3;
+            }
+        }
+    }
+    let url = defs.get(&norm_label(key))?;
+    Some((
+        Run {
+            at: i + 1,
+            end: i + 1 + text.len(),
+            span: Span {
+                words: label_words(text),
+                style: Styles(0),
+                kind: SpanKind::Link(url.clone()),
+            },
+        },
+        i + len,
+    ))
+}
+
+/// Whether a run of marks may open or shut a style, by what stands on its two sides (CommonMark's
+/// flanking rules). A star is keener than an underscore or a tilde: nothing but markup writes one
+/// inside a word, so `snake_case` and `a~~b` stay the file's own.
+fn flanking(ch: u8, before: Option<char>, after: Option<char>) -> (bool, bool) {
+    let before = before.unwrap_or('\n');
+    let after = after.unwrap_or('\n');
+    let (wb, wa) = (before.is_whitespace(), after.is_whitespace());
+    let (pb, pa) = (punct(before), punct(after));
+    let left = !wa && (!pa || wb || pb);
+    let right = !wb && (!pb || wa || pa);
+    if ch == b'*' {
+        (left, right)
+    } else {
+        (left && (!right || pb), right && (!left || pa))
+    }
+}
+
+/// Whether a character reads as punctuation to the flanking rules: ASCII's own and the marks the
+/// square scripts write, so emphasis around a CJK word is read as it was meant.
+fn punct(c: char) -> bool {
+    c.is_ascii_punctuation()
+        || matches!(c,
+            '\u{2000}'..='\u{206F}'
+                | '\u{3000}'..='\u{303F}'
+                | '\u{FE10}'..='\u{FE1F}'
+                | '\u{FE30}'..='\u{FE4F}'
+                | '\u{FF01}'..='\u{FF0F}'
+                | '\u{FF1A}'..='\u{FF20}'
+                | '\u{FF3B}'..='\u{FF40}'
+                | '\u{FF5B}'..='\u{FF65}')
+}
+
+/// Pair the marks that open and shut styles, nearest first, and say where each style comes on and
+/// goes off. The rule of three keeps a run that could do both from pairing across an odd third.
+fn pair_delimiters(toks: &mut [Tok]) -> Vec<(usize, u8, bool)> {
+    let mut events = Vec::new();
+    let mut stack: Vec<usize> = Vec::new();
+    let mut bottom: std::collections::HashMap<(u8, usize, bool), usize> = Default::default();
+    let mut ci = 0;
+    while ci < toks.len() {
+        let Tok::Delim(c) = &toks[ci] else {
+            ci += 1;
+            continue;
+        };
+        let (ch, orig, can_open, can_close, left, at) =
+            (c.ch, c.orig, c.can_open, c.can_close, c.left(), c.at);
+        if !can_close || left == 0 {
+            if can_open && left > 0 {
+                stack.push(ci);
+            }
+            ci += 1;
+            continue;
+        }
+        let key = (ch, orig % 3, can_open);
+        let floor = bottom.get(&key).copied().unwrap_or(0);
+        let mut found = None;
+        for sp in (floor..stack.len()).rev() {
+            let oi = stack[sp];
+            let Tok::Delim(o) = &toks[oi] else { continue };
+            if o.ch != ch || o.left() == 0 {
+                continue;
+            }
+            if ch == b'~' {
+                if o.left() < 2 || left < 2 {
+                    continue;
+                }
+            } else if (o.can_close || can_open)
+                && (o.orig + orig) % 3 == 0
+                && !(o.orig % 3 == 0 && orig % 3 == 0)
+            {
+                continue;
+            }
+            found = Some((sp, oi, o.left(), o.at, o.orig));
+            break;
+        }
+        let Some((sp, oi, o_left, o_at, o_orig)) = found else {
+            if can_open {
+                stack.push(ci);
+            } else {
+                bottom.insert(key, stack.len());
+            }
+            ci += 1;
+            continue;
+        };
+        let take = if ch == b'~' || (o_left >= 2 && left >= 2) {
+            2
+        } else {
+            1
+        };
+        let bit = match ch {
+            b'~' => Styles::STRIKE,
+            _ if take == 2 => Styles::STRONG,
+            _ => Styles::EM,
+        };
+        let o_used = match &mut toks[oi] {
+            Tok::Delim(o) => {
+                o.used_right += take;
+                o.used_right
+            }
+            _ => unreachable!(),
+        };
+        if let Tok::Delim(c) = &mut toks[ci] {
+            c.used_left += take;
+        }
+        events.push((o_at + o_orig - o_used, bit, true));
+        events.push((at, bit, false));
+        stack.truncate(sp);
+        if o_left - take > 0 {
+            stack.push(oi);
+        }
+        if left - take == 0 {
+            ci += 1;
+        }
+    }
+    events
+}
+
+/// Lay the reads out as runs: walk the pieces in order, keeping a depth for each style so nested
+/// pairs of the same style come off one at a time, and give every piece the styles open at its
+/// byte. Words are gathered here, each over the bytes it was written across.
+fn emit(s: &str, toks: &[Tok], mut events: Vec<(usize, u8, bool)>) -> Vec<Run> {
+    events.sort_by_key(|&(at, _, _)| at);
+    let mut ei = 0;
+    let mut depth = [0i32; 3];
+    let mut out = Vec::new();
+    let mut apply = |at: usize, depth: &mut [i32; 3]| {
+        while ei < events.len() && events[ei].0 <= at {
+            let (_, bit, on) = events[ei];
+            depth[bit.trailing_zeros() as usize] += if on { 1 } else { -1 };
+            ei += 1;
+        }
+    };
+    let style = |depth: &[i32; 3]| {
+        let mut bits = 0;
+        for (k, &d) in depth.iter().enumerate() {
+            if d > 0 {
+                bits |= 1 << k;
+            }
+        }
+        Styles(bits)
+    };
+    // Plain pieces that touch and carry the same styles are one run: a mark left as the file's
+    // own text does not break the words around it into separate reads.
+    let push = |out: &mut Vec<Run>, run: Run| {
+        if let Some(last) = out.last_mut() {
+            if last.span.kind == SpanKind::Text
+                && run.span.kind == SpanKind::Text
+                && last.span.style == run.span.style
+                && last.end == run.at
+            {
+                last.end = run.end;
+                last.span.words.push_str(&run.span.words);
+                return;
+            }
+        }
+        out.push(run);
+    };
+    for tok in toks {
+        match tok {
+            Tok::Text(at, end) => {
+                apply(*at, &mut depth);
+                push(
+                    &mut out,
+                    Run {
+                        at: *at,
+                        end: *end,
+                        span: Span {
+                            words: unescape(&s[*at..*end]),
+                            style: style(&depth),
+                            kind: SpanKind::Text,
+                        },
+                    },
+                );
+            }
+            Tok::Atom(run) => {
+                apply(run.at, &mut depth);
+                let mut run = run.clone();
+                run.span.style = Styles(run.span.style.0 | style(&depth).0);
+                push(&mut out, run);
+            }
+            Tok::Delim(d) => {
+                apply(d.at, &mut depth);
+                let at = d.at + d.used_left;
+                let end = d.at + d.orig - d.used_right;
+                if at < end {
+                    push(
+                        &mut out,
+                        Run {
+                            at,
+                            end,
+                            span: Span {
+                                words: s[at..end].to_string(),
+                                style: style(&depth),
+                                kind: SpanKind::Text,
+                            },
+                        },
+                    );
+                }
+                apply(end, &mut depth);
+            }
+        }
+    }
+    out
+}
+
+/// The words of a plain piece with its escapes read: a backslash before punctuation shows the
+/// punctuation and hides itself, and any other backslash is the file's own.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        if c == '\\' {
+            if let Some(p) = rest[1..].chars().next().filter(char::is_ascii_punctuation) {
+                out.push(p);
+                rest = &rest[2..];
+                continue;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
     out
 }
 
@@ -699,29 +1285,6 @@ fn marker(s: &str) -> usize {
         1
     } else {
         0
-    }
-}
-
-/// Whether the run starts on a marker that opens or shuts italics. An underscore in the middle of a
-/// word is the word's own, which is why `snake_case` survives untouched; a star is keener, since
-/// nothing but markup writes one inside a word. An opening marker has to hold on to the word it
-/// starts and an unpaired marker is left as text, so a line about `2 * 3 * 4` keeps its arithmetic.
-fn emphasis(rest: &str, before: Option<char>, opening: bool) -> bool {
-    let m = match rest.as_bytes().first() {
-        Some(b'*') => '*',
-        Some(b'_') => '_',
-        _ => return false,
-    };
-    let after = &rest[1..];
-    if opening {
-        (m == '*' || !before.is_some_and(|c| c.is_alphanumeric()))
-            && !after.starts_with(m)
-            && !after.starts_with(' ')
-            && after.contains(m)
-    } else {
-        let next = after.chars().next();
-        before.is_some_and(|c| !c.is_whitespace() && c != m)
-            && (m == '*' || !next.is_some_and(|c| c.is_alphanumeric()))
     }
 }
 
@@ -923,6 +1486,81 @@ mod tests {
         );
     }
 
+    /// A line of only `=` or `-` under a paragraph is its underline: the paragraph becomes a
+    /// heading and the underline paints nothing. After a blank line the same dashes are a rule.
+    #[test]
+    fn an_underline_makes_the_paragraph_above_it_a_heading() {
+        let md = "Title\n===\n\none\ntwo\n---\n\n---\n";
+        let b = parse(md);
+        assert_eq!(
+            kinds(md),
+            [
+                ("heading", "Title".to_string()),
+                ("heading", "one\ntwo".to_string()),
+                ("rule", "---".to_string()),
+            ]
+        );
+        assert_eq!(b.seams[0].kind, Kind::Heading(1));
+        assert_eq!(b.seams[1].kind, Kind::Heading(2));
+        // A single dash underlines as well as three, and a mixed line underlines nothing.
+        assert_eq!(kinds("t\n-\n"), [("heading", "t".to_string())]);
+        assert_eq!(kinds("t\n=-=\n"), [("para", "t\n=-=".to_string())]);
+    }
+
+    /// A definition names an address for the references that call on it and is no block itself.
+    /// Full, collapsed and shortcut references resolve forward, and brackets with no definition
+    /// stay the file's own punctuation.
+    #[test]
+    fn a_reference_definition_names_an_address_and_paints_nothing() {
+        let md = "see [guide]\n\n[guide]: https://example.com/g\n\
+                  [Ref]: <https://example.com/r> \"T\"\n";
+        let b = parse(md);
+        assert_eq!(kinds(md), [("para", "see [guide]".to_string())]);
+        assert_eq!(b.defs.len(), 2);
+        let spans: Vec<Span> = inline_runs_with("see [guide]", &b.defs)
+            .into_iter()
+            .map(|r| r.span)
+            .collect();
+        assert_eq!(
+            spans,
+            [plain("see "), link("guide", "https://example.com/g")]
+        );
+        // The words keep the bytes of the first bracket pair, whichever form called on them.
+        let line = "[text][ref] and [ref][] and [ref]";
+        let runs = inline_runs_with(line, &b.defs);
+        assert_eq!(runs[0].at, 1);
+        assert_eq!(runs[0].end, 5);
+        assert_eq!(
+            runs.iter().map(|r| r.span.clone()).collect::<Vec<_>>(),
+            [
+                link("text", "https://example.com/r"),
+                plain(" and "),
+                link("ref", "https://example.com/r"),
+                plain(" and "),
+                link("ref", "https://example.com/r"),
+            ]
+        );
+        // Labels call caseless with their whitespace folded, and no definition means plain brackets.
+        let mut defs = HashMap::new();
+        defs.insert("foo bar".to_string(), "https://example.com/f".to_string());
+        assert_eq!(
+            inline_runs_with("[Foo  Bar]", &defs)[0].span,
+            link("Foo  Bar", "https://example.com/f")
+        );
+        assert_eq!(inline_runs_with("a [b] c", &defs)[0].span, plain("a [b] c"));
+        // The first definition of a label wins, and inside a paragraph the words are the
+        // paragraph's own text rather than a definition.
+        let b = parse("[x]: https://one.example\n[x]: https://two.example\n");
+        assert_eq!(
+            b.defs.get("x").map(String::as_str),
+            Some("https://one.example")
+        );
+        let md = "para\n[x]: https://one.example\n";
+        let b = parse(md);
+        assert!(b.defs.is_empty());
+        assert_eq!(kinds(md), [("para", md.trim_end().to_string())]);
+    }
+
     /// Indent is the list's depth, a number is kept for the reader to print, and a wrapped line
     /// belongs to its item rather than becoming a paragraph of its own.
     #[test]
@@ -959,6 +1597,43 @@ mod tests {
             kinds(md).iter().map(|x| x.0).collect::<Vec<_>>(),
             ["row", "row"]
         );
+    }
+
+    /// Every row of a table is set on one shared measure: a wide cell in a late row widens the column
+    /// for the header too, and the dashes' colons tell each column where its words sit.
+    #[test]
+    fn a_tables_columns_are_shared_by_every_row_and_aligned_by_its_dashes() {
+        let md = "| a | b |\n| :--- | ---: |\n| 1 | a much wider cell |\n";
+        let b = parse(md);
+        let head = b.seams.iter().position(|s| s.kind == Kind::Head).unwrap();
+        let row = b.seams.iter().position(|s| s.kind == Kind::Row).unwrap();
+        let t = b.table_of(head).expect("the header belongs to a table");
+        assert_eq!(
+            b.table_of(row).unwrap().first,
+            t.first,
+            "the rows do not share one table"
+        );
+        assert_eq!(t.aligns, [Align::Left, Align::Right]);
+        assert!(
+            t.widths[1] >= "a much wider cell".chars().count() as f32,
+            "the wide cell did not widen its column: {:?}",
+            t.widths
+        );
+        assert!(t.widths[1] > t.widths[0]);
+    }
+
+    /// A blank line ends one table and starts another, so two tables do not share their columns.
+    #[test]
+    fn a_blank_line_parts_two_tables() {
+        let md = "| a |\n| --- |\n| 1 |\n\n| longer header | b |\n| --- | --- |\n| 2 | 3 |\n";
+        let b = parse(md);
+        assert_eq!(
+            b.tables.len(),
+            2,
+            "the two tables were not parted: {:?}",
+            b.tables
+        );
+        assert!(b.tables[1].widths[0] > b.tables[0].widths[0]);
     }
 
     /// A fence's block is its content: the reader paints the lines between the marks in a font of
@@ -1031,69 +1706,163 @@ mod tests {
         );
     }
 
+    fn plain(words: &str) -> Span {
+        Span {
+            words: words.into(),
+            style: Styles(0),
+            kind: SpanKind::Text,
+        }
+    }
+
+    fn styled(words: &str, bits: u8) -> Span {
+        Span {
+            words: words.into(),
+            style: Styles(bits),
+            kind: SpanKind::Text,
+        }
+    }
+
+    fn link(words: &str, url: &str) -> Span {
+        Span {
+            words: words.into(),
+            style: Styles(0),
+            kind: SpanKind::Link(url.into()),
+        }
+    }
+
+    fn code(words: &str) -> Span {
+        Span {
+            words: words.into(),
+            style: Styles(0),
+            kind: SpanKind::Code,
+        }
+    }
+
+    fn image(words: &str, src: &str) -> Span {
+        Span {
+            words: words.into(),
+            style: Styles(0),
+            kind: SpanKind::Image(src.into()),
+        }
+    }
+
+    fn struck(mut span: Span) -> Span {
+        span.style = Styles(span.style.0 | Styles::STRIKE);
+        span
+    }
+
     #[test]
     fn inline_marks_the_words_a_reader_sets_apart() {
         assert_eq!(
             inline("see **bold** and *italic* and `x` now"),
             [
-                Span::Text("see ".into()),
-                Span::Strong("bold".into()),
-                Span::Text(" and ".into()),
-                Span::Em("italic".into()),
-                Span::Text(" and ".into()),
-                Span::Code("x".into()),
-                Span::Text(" now".into()),
+                plain("see "),
+                styled("bold", Styles::STRONG),
+                plain(" and "),
+                styled("italic", Styles::EM),
+                plain(" and "),
+                code("x"),
+                plain(" now"),
             ]
         );
         assert_eq!(
             inline("<https://a.example> and https://b.example/x, done"),
             [
-                Span::Link("https://a.example".into(), "https://a.example".into()),
-                Span::Text(" and ".into()),
-                Span::Link("https://b.example/x".into(), "https://b.example/x".into()),
-                Span::Text(", done".into()),
+                link("https://a.example", "https://a.example"),
+                plain(" and "),
+                link("https://b.example/x", "https://b.example/x"),
+                plain(", done"),
             ]
         );
         // An escape is the file's own character, an image keeps the words written for it, a name
         // spelled with underscores stays a name, and arithmetic that pairs stars is left alone.
-        assert_eq!(inline(r"\*literal\*"), [Span::Text("*literal*".into())]);
+        assert_eq!(inline(r"\*literal\*"), [plain("*literal*")]);
         assert_eq!(
             inline("![alt](/x.png)tail"),
-            [
-                Span::Link("alt".into(), "/x.png".into()),
-                Span::Text("tail".into()),
-            ]
+            [image("alt", "/x.png"), plain("tail")]
         );
         // A picture nobody wrote words for is read out by the address it stands at.
         assert_eq!(
             inline("a ![](https://x/y.png) b"),
             [
-                Span::Text("a ".into()),
-                Span::Link("https://x/y.png".into(), "https://x/y.png".into()),
-                Span::Text(" b".into()),
+                plain("a "),
+                image("https://x/y.png", "https://x/y.png"),
+                plain(" b"),
             ]
         );
         assert_eq!(
             inline("parse_notes(x) and _set_ up"),
             [
-                Span::Text("parse_notes(x) and ".into()),
-                Span::Em("set".into()),
-                Span::Text(" up".into()),
+                plain("parse_notes(x) and "),
+                styled("set", Styles::EM),
+                plain(" up"),
             ]
         );
-        assert_eq!(inline("2 * 3 * 4"), [Span::Text("2 * 3 * 4".into())]);
-        assert_eq!(
-            inline("snake_case_name"),
-            [Span::Text("snake_case_name".into())]
-        );
+        assert_eq!(inline("2 * 3 * 4"), [plain("2 * 3 * 4")]);
+        assert_eq!(inline("snake_case_name"), [plain("snake_case_name")]);
         assert_eq!(
             inline("*one* and *two*"),
             [
-                Span::Em("one".into()),
-                Span::Text(" and ".into()),
-                Span::Em("two".into()),
+                styled("one", Styles::EM),
+                plain(" and "),
+                styled("two", Styles::EM),
             ]
         );
+    }
+
+    /// Styles nest: a word carries every pair it stands inside, and a pair that only half-matches
+    /// leaves the rest of its marks as the file's own text (CommonMark's flanking and rule of three).
+    #[test]
+    fn styles_nest_and_odd_marks_stay_the_files_own() {
+        assert_eq!(
+            inline("*italic **and bold** text*"),
+            [
+                styled("italic ", Styles::EM),
+                styled("and bold", Styles::EM | Styles::STRONG),
+                styled(" text", Styles::EM),
+            ]
+        );
+        assert_eq!(
+            inline("**foo *bar* baz**"),
+            [
+                styled("foo ", Styles::STRONG),
+                styled("bar", Styles::STRONG | Styles::EM),
+                styled(" baz", Styles::STRONG),
+            ]
+        );
+        assert_eq!(
+            inline("***foo***"),
+            [styled("foo", Styles::STRONG | Styles::EM)]
+        );
+        assert_eq!(
+            inline("foo***bar***baz"),
+            [
+                plain("foo"),
+                styled("bar", Styles::STRONG | Styles::EM),
+                plain("baz"),
+            ]
+        );
+        assert_eq!(
+            inline("*foo **bar***"),
+            [
+                styled("foo ", Styles::EM),
+                styled("bar", Styles::EM | Styles::STRONG),
+            ]
+        );
+        // The rule of three: the two stars cannot pair across the one, so they stay written.
+        assert_eq!(inline("*foo**bar*"), [styled("foo**bar", Styles::EM)]);
+        // A star pairs inside a word; an underscore and a tilde do not.
+        assert_eq!(
+            inline("foo*bar*"),
+            [plain("foo"), styled("bar", Styles::EM)]
+        );
+        assert_eq!(inline("foo_bar_"), [plain("foo_bar_")]);
+        assert_eq!(inline("a~~b~~c"), [plain("a~~b~~c")]);
+        // A mark with nothing after it or before it opens or shuts nothing.
+        assert_eq!(inline("a * foo bar*"), [plain("a * foo bar*")]);
+        assert_eq!(inline("*foo bar *"), [plain("*foo bar *")]);
+        // An opener only half taken leaves its other mark standing as text.
+        assert_eq!(inline("**foo*"), [plain("*"), styled("foo", Styles::EM)]);
     }
 
     #[test]
@@ -1101,59 +1870,53 @@ mod tests {
         assert_eq!(
             inline("write to <ops@verilume.example> now"),
             [
-                Span::Text("write to ".into()),
-                Span::Link(
-                    "ops@verilume.example".into(),
-                    "mailto:ops@verilume.example".into()
-                ),
-                Span::Text(" now".into()),
+                plain("write to "),
+                link("ops@verilume.example", "mailto:ops@verilume.example"),
+                plain(" now"),
             ]
         );
         assert_eq!(
             inline("reach press@verilume.example, or mailto:desk@verilume.example."),
             [
-                Span::Text("reach ".into()),
-                Span::Link(
-                    "press@verilume.example".into(),
-                    "mailto:press@verilume.example".into()
+                plain("reach "),
+                link("press@verilume.example", "mailto:press@verilume.example"),
+                plain(", or "),
+                link(
+                    "mailto:desk@verilume.example",
+                    "mailto:desk@verilume.example"
                 ),
-                Span::Text(", or ".into()),
-                Span::Link(
-                    "mailto:desk@verilume.example".into(),
-                    "mailto:desk@verilume.example".into()
-                ),
-                Span::Text(".".into()),
+                plain("."),
             ]
         );
         assert_eq!(
             inline("<mailto:desk@verilume.example> and <https://x.example/a>"),
             [
-                Span::Link(
-                    "mailto:desk@verilume.example".into(),
-                    "mailto:desk@verilume.example".into()
+                link(
+                    "mailto:desk@verilume.example",
+                    "mailto:desk@verilume.example"
                 ),
-                Span::Text(" and ".into()),
-                Span::Link("https://x.example/a".into(), "https://x.example/a".into()),
+                plain(" and "),
+                link("https://x.example/a", "https://x.example/a"),
             ]
         );
         // An address written inside a URL is the URL's own, not a mailbox of its own.
         assert_eq!(
             inline("https://user@host.example/x"),
-            [Span::Link(
-                "https://user@host.example/x".into(),
-                "https://user@host.example/x".into()
+            [link(
+                "https://user@host.example/x",
+                "https://user@host.example/x"
             )]
         );
         // What is not an address stays words: no host dot, an empty name, an underscore in the
         // host, a host label opening on a hyphen, and a last label that names nothing.
-        for plain in [
+        for plain_text in [
             "foo@bar",
             "<@verilume.example>",
             "foo@big_text.example",
             "foo@-verilume.example",
             "foo@verilume.e1",
         ] {
-            assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
+            assert_eq!(inline(plain_text), [plain(plain_text)], "{plain_text}");
         }
     }
 
@@ -1162,12 +1925,9 @@ mod tests {
         assert_eq!(
             inline("get it from www.verilume.example now"),
             [
-                Span::Text("get it from ".into()),
-                Span::Link(
-                    "www.verilume.example".into(),
-                    "https://www.verilume.example".into()
-                ),
-                Span::Text(" now".into()),
+                plain("get it from "),
+                link("www.verilume.example", "https://www.verilume.example"),
+                plain(" now"),
             ]
         );
         // The words keep the `www.` the author wrote and the click takes the `https://` a browser
@@ -1176,29 +1936,26 @@ mod tests {
         assert_eq!(
             inline("see www.verilume.example/dl?to=1#zip, then www.x.example:8080/a."),
             [
-                Span::Text("see ".into()),
-                Span::Link(
-                    "www.verilume.example/dl?to=1#zip".into(),
-                    "https://www.verilume.example/dl?to=1#zip".into()
+                plain("see "),
+                link(
+                    "www.verilume.example/dl?to=1#zip",
+                    "https://www.verilume.example/dl?to=1#zip"
                 ),
-                Span::Text(", then ".into()),
-                Span::Link(
-                    "www.x.example:8080/a".into(),
-                    "https://www.x.example:8080/a".into(),
-                ),
-                Span::Text(".".into()),
+                plain(", then "),
+                link("www.x.example:8080/a", "https://www.x.example:8080/a"),
+                plain("."),
             ]
         );
         // What is not an address of its own stays words: a name hung off a longer one, a host with
         // nothing to name it, one written inside brackets, and a path that merely reads like both.
-        for plain in [
+        for plain_text in [
             "xwww.verilume.example",
             "<www.verilume.example>",
             "www.example",
             "www.",
             "src/www/index.html",
         ] {
-            assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
+            assert_eq!(inline(plain_text), [plain(plain_text)], "{plain_text}");
         }
     }
 
@@ -1207,32 +1964,69 @@ mod tests {
         assert_eq!(
             inline("the ~~old width~~ and ~~**gone**~~ stay"),
             [
-                Span::Text("the ".into()),
-                Span::Strike("old width".into()),
-                Span::Text(" and ".into()),
-                Span::Strike("gone".into()),
-                Span::Text(" stay".into()),
+                plain("the "),
+                styled("old width", Styles::STRIKE),
+                plain(" and "),
+                styled("gone", Styles::STRIKE | Styles::STRONG),
+                plain(" stay"),
             ]
         );
-        // A link and a span of code inside the pair are kept as they are, and only the words about
-        // them are struck: a word a click reaches is worth more to a reader than the line drawn
-        // through it.
+        // A link and a span of code inside the pair keep what they are and carry the strike with
+        // them: a word a click reaches is still a word a click reaches, struck.
         assert_eq!(
             inline("~~see [the notes](/n) in `src/x.rs`~~"),
             [
-                Span::Strike("see ".into()),
-                Span::Link("the notes".into(), "/n".into()),
-                Span::Strike(" in ".into()),
-                Span::Code("src/x.rs".into()),
+                styled("see ", Styles::STRIKE),
+                struck(link("the notes", "/n")),
+                styled(" in ", Styles::STRIKE),
+                struck(code("src/x.rs")),
             ]
         );
         // Nothing is struck without the half that shuts the pair, so a file writing its own tildes
         // — a home path, a run of them, one pair with no end — keeps every character it wrote.
-        for plain in ["no ~~pair here", "~/dev and ~one", "~~~", "~~", "a~~b"] {
-            assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
+        for plain_text in ["no ~~pair here", "~/dev and ~one", "~~~", "~~", "a~~b"] {
+            assert_eq!(inline(plain_text), [plain(plain_text)], "{plain_text}");
         }
         // An empty pair holds no word to strike, so the tildes are the file's own.
-        assert_eq!(inline("x ~~~~ y"), [Span::Text("x ~~~~ y".into())]);
+        assert_eq!(inline("x ~~~~ y"), [plain("x ~~~~ y")]);
+    }
+
+    /// A span of code is shut by a run of backticks of the same length as the one that opened it,
+    /// so it may hold backticks of its own; one space is taken off each end when both ends wrote
+    /// one and the span is not nothing but spaces.
+    #[test]
+    fn a_code_span_may_hold_backticks_of_its_own() {
+        assert_eq!(inline("``a ` b``"), [code("a ` b")]);
+        assert_eq!(inline("`` a ` b ``"), [code("a ` b")]);
+        assert_eq!(inline("`a``b`"), [code("a``b")]);
+        assert_eq!(inline("`` ``"), [code(" ")]);
+        // A fence with no half of its own length is the file's own text.
+        assert_eq!(inline("``a`"), [plain("``a`")]);
+        assert_eq!(inline("a `` b"), [plain("a `` b")]);
+        // The bytes a stripped span stands at leave the stripped spaces out, so its words still
+        // answer with the bytes they were written at.
+        let runs = inline_runs("`` a ` b ``");
+        assert_eq!((runs[0].at, runs[0].end), (3, 8));
+        assert_eq!(runs[0].span.text(), "a ` b");
+    }
+
+    /// A line ends its own visual line with a backslash or two spaces at its end; the break shows
+    /// no words and stands over the bytes that wrote it.
+    #[test]
+    fn a_line_may_end_its_own_visual_line() {
+        let runs = inline_runs("one  ");
+        let last = runs.last().unwrap();
+        assert_eq!(last.span.kind, SpanKind::Break);
+        assert_eq!((last.at, last.end), (3, 5));
+        assert_eq!(last.span.text(), "");
+        let runs = inline_runs("one\\");
+        let last = runs.last().unwrap();
+        assert_eq!(last.span.kind, SpanKind::Break);
+        assert_eq!((last.at, last.end), (3, 4));
+        // One trailing space is the file's own, and a backslash before punctuation is an escape.
+        assert_eq!(inline("one "), [plain("one ")]);
+        assert_eq!(inline("a\\*b"), [plain("a*b")]);
+        assert_eq!(inline("a \\ b"), [plain("a \\ b")]);
     }
 
     /// The bytes a run was read from hold its words and, between them, only the markup the run
@@ -1253,6 +2047,8 @@ mod tests {
              or mailto:desk@verilume.example.",
             "the ~~old width~~ and ~~**gone**~~ and ~~no [pair](/u) in `src/x.rs`~~ stay",
             "get www.verilume.example/dl?to=1#zip and see [a](/b) and www.example plain",
+            "*italic **and bold** text* and ~~gone **bold** gone~~ and ***foo***",
+            "`` a ` b `` and `x` and ``a``b``",
         ];
         for s in lines {
             let runs = inline_runs(s);

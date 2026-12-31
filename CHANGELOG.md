@@ -2242,6 +2242,18 @@ Current release notes and downloads live in
 
 ### Changed
 
+- **The Markdown rendering reads like a document, not like lines**: emphasis and strong are drawn
+  by bundled bold and italic faces instead of a stroke over the regular one; an inline `` `code` ``
+  span sits on a quiet rounded chip; a fenced block is one framed background whose own fences are
+  hidden and whose words are coloured by the language it names, read on the background thread beside
+  the blocks; a table's columns are shared by every row and measured on its words (a square-script
+  letter counting as two), its cells aligned as the colon dashes ask and its grid drawn under each
+  row; the first two heading levels carry a hairline and the words stop at a comfortable measure
+  rather than spanning the pane. The framing a scan leaves out of its blocks — a fence's marks, a
+  table's line of dashes, a setext underline, a reference definition — paints nothing, while the
+  words it frames still paint. The preview's scroll bar now waits for the whole read before a press
+  lands on a block, so a press answers the block the mark opens rather than a partial snapshot
+  mid-scan, and the wheel climbs as it descends.
 - **The menu bar starts with File**: the V mark and the name Verilume no longer take room to the
   left of File, so the window's top bar begins with the menus themselves. The app icon, window
   title and installers keep the brand.

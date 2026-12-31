@@ -7,10 +7,34 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use verilume::filter;
 use verilume::jobs::{self, CancelToken, Progress};
-use verilume::markdown::{self, Blocks};
+use verilume::lines::LineReader;
+use verilume::markdown::{self, Blocks, Kind};
+use verilume::text::TextBuf;
+
+use crate::view::highlight;
 
 use super::VerilumeApp;
+
+/// Most fenced blocks whose words are coloured on the worker, and most lines of one of them: a file
+/// of a thousand fences colours the ones a reader is likely to reach rather than spending the read on
+/// all of them, and the rest paint as plain text.
+const CODE_BLOCKS_MAX: usize = 256;
+const CODE_LINES_MAX: usize = 4096;
+
+/// One line of a fence, coloured: where it begins in the file and the spans its words fall into.
+pub struct CodeLine {
+    pub at: u64,
+    pub spans: Vec<(usize, usize, highlight::Kind)>,
+}
+
+/// A fenced block read for its colour, the fences themselves left out as the frame they are.
+pub struct CodeBlock {
+    pub start: u64,
+    pub end: u64,
+    pub lines: Vec<CodeLine>,
+}
 
 /// How a Markdown file is shown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -30,6 +54,9 @@ pub struct MdData {
     /// Shared rather than stored outright, so a frame reads a file's worth of ranges without copying
     /// any of them.
     pub blocks: Arc<Blocks>,
+    /// The colour of the fenced blocks, read on the worker beside the blocks so a frame paints them
+    /// without tokenizing anything itself.
+    pub code: Arc<Vec<CodeBlock>>,
     pub done: bool,
     pub error: Option<String>,
 }
@@ -83,6 +110,73 @@ pub(crate) fn is_markdown(d: &super::document::Document) -> bool {
         .and_then(|p| p.extension())
         .is_some_and(|e| NAMES.iter().any(|n| e.eq_ignore_ascii_case(n)));
     named || d.effective_lang() == crate::view::highlight::Lang::Markdown
+}
+
+/// Reads the fenced blocks for their colour on the worker, carrying the highlighter's state down the
+/// lines of each fence so a string or comment that spans lines stays one colour. Bounded by block and
+/// line counts and answerable to cancellation, so a file of fences costs a bounded pass.
+fn build_code(buf: &TextBuf, blocks: &Blocks, cancel: &CancelToken) -> Vec<CodeBlock> {
+    let mut out = Vec::new();
+    for seam in &blocks.seams {
+        if seam.kind != Kind::Code || out.len() >= CODE_BLOCKS_MAX || cancel.is_cancelled() {
+            continue;
+        }
+        let lang = fence_lang(buf, seam.start);
+        let mut st = highlight::State::start(lang, true);
+        let mut lines = Vec::new();
+        let mut rd = LineReader::at(buf, seam.start);
+        while let Ok(Some((off, raw))) = rd.next() {
+            if off > seam.end || lines.len() >= CODE_LINES_MAX {
+                break;
+            }
+            let text = buf.codec.decode_lossy(raw);
+            let mut spans = Vec::new();
+            st = highlight::spans_from(lang, st, &text, true, &mut spans);
+            lines.push(CodeLine { at: off, spans });
+        }
+        out.push(CodeBlock {
+            start: seam.start,
+            end: seam.end,
+            lines,
+        });
+    }
+    out
+}
+
+/// The language a fence names on its opening line, read as the file's own extension would be: `rust`
+/// as `rs`, `python` as `py`, and an unknown name left as plain text rather than guessed at.
+fn fence_lang(buf: &TextBuf, code_start: u64) -> highlight::Lang {
+    let plain = highlight::Lang::Plain;
+    let Some(fs) = filter::line_start_at(buf, code_start.saturating_sub(1)) else {
+        return plain;
+    };
+    let mut rd = LineReader::at(buf, fs);
+    let Ok(Some((_, raw))) = rd.next() else {
+        return plain;
+    };
+    let text = buf.codec.decode_lossy(raw);
+    let info = text.trim().trim_start_matches(['`', '~']).trim();
+    let word = info
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let ext = match word.as_str() {
+        "" | "text" | "txt" | "plain" => return plain,
+        "rust" => "rs",
+        "python" => "py",
+        "bash" | "shell" | "zsh" => "sh",
+        "javascript" => "js",
+        "typescript" => "ts",
+        "golang" => "go",
+        "ruby" => "rb",
+        "csharp" => "cs",
+        "c++" => "cpp",
+        "markdown" => "md",
+        "yml" => "yaml",
+        w => w,
+    };
+    highlight::Lang::from_path(Some(std::path::Path::new(&format!("x.{ext}"))))
 }
 
 impl VerilumeApp {
@@ -154,7 +248,11 @@ impl VerilumeApp {
             let r = markdown::scan(&snap, &cancel, Some(&progress), partial);
             let mut m = data.lock().unwrap();
             match r {
-                Ok(Some(x)) => m.blocks = Arc::new(x),
+                Ok(Some(x)) => {
+                    let code = build_code(&snap, &x, &cancel);
+                    m.blocks = Arc::new(x);
+                    m.code = Arc::new(code);
+                }
                 Ok(None) => {}
                 Err(e) => m.error = Some(e.to_string()),
             }

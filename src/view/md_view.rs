@@ -4,6 +4,8 @@
 //! document, so in the split view the source and the rendering answer to one position in the file:
 //! scrolling either leaves the other looking at the same part of it.
 
+use std::collections::HashMap;
+
 use egui::{
     epaint, pos2, text, Align2, Color32, CursorIcon, EventFilter, FontFamily, FontId, Rect,
     Response, Sense, Stroke, Ui,
@@ -11,7 +13,7 @@ use egui::{
 
 use verilume::filter::line_start_at;
 use verilume::lines::LineReader;
-use verilume::markdown::{self, Blocks, Kind, Span};
+use verilume::markdown::{self, Blocks, Kind, SpanKind, Styles};
 use verilume::text::TextBuf;
 
 use crate::app::document::Document;
@@ -25,9 +27,6 @@ const BAR: f32 = 13.0;
 const LINES_MAX: usize = 200;
 /// Most characters of a cell whose width a table's columns are measured on.
 const MEASURE_MAX: usize = 120;
-/// How far apart the two strokes of an emboldened line stand, in points. The text fonts a document is
-/// set in have no bold of their own to ask for, so a heavier line is had by laying its words twice.
-const BOLD_SHIFT: f32 = 0.35;
 
 /// The pane's colours, from the theme it is drawn in. A rendering adds one colour of its own to the
 /// text it comes from: links, since nothing in the file's own text says where one stands.
@@ -76,6 +75,8 @@ struct Line {
     kind: Kind,
     /// The line a block began on: only there do its space above and its marker or hashes belong.
     head: bool,
+    /// The block's index among the seams, which is how a row finds the table its columns are shared on.
+    seam: usize,
 }
 
 /// A line's words as they stand on the page: its markup taken off, with what was taken and what hangs
@@ -188,6 +189,9 @@ struct Face {
     bold: bool,
     italic: bool,
     bg: Option<Color32>,
+    /// How a code block's background is rounded: only its first line's top and its last line's bottom,
+    /// so the lines between read as one framed block rather than a stack of tiles.
+    round: epaint::CornerRadiusF32,
 }
 
 /// Where one run of a laid-out line stands: the character it starts on among the words the galley
@@ -365,24 +369,28 @@ pub fn show(
     // text view that usually follows the caret is not drawn while a rendering is.
     let follow = !split && std::mem::take(&mut doc.view.scroll_to_caret);
 
-    let (blocks, loading, error, frac) = match &doc.md {
+    let (blocks, code, loading, error, frac) = match &doc.md {
         Some(r) => {
             let m = r.data.lock().unwrap();
             (
                 m.blocks.clone(),
+                m.code.clone(),
                 !m.done,
                 m.error.clone(),
                 r.progress.fraction(),
             )
         }
-        None => (Default::default(), false, None, 0.0),
+        None => (Default::default(), Default::default(), false, None, 0.0),
     };
     // The document has words the blocks were not read for, which is true between a keystroke and the
     // pass that follows it. The rendering keeps showing the document as it was and says so.
     let stale = doc.md.as_ref().is_some_and(|r| r.version != doc.version);
 
     let zoom = ui.ctx().zoom_factor();
-    let prop = FontId::proportional(font_size / zoom);
+    let prop = FontId::new(
+        font_size / zoom,
+        FontFamily::Name(crate::app::fonts::MD_TEXT.into()),
+    );
     let mono = FontId::monospace(font_size / zoom);
     let row_h = ui.ctx().fonts_mut(|f| f.row_height(&prop)).max(1.0);
     // A table's columns are measured in the file's own words, of which a square-script letter takes the
@@ -449,8 +457,11 @@ pub fn show(
     let mut links: Vec<(Rect, String)> = Vec::new();
     let mut marks: Vec<(Rect, u64, u64)> = Vec::new();
     let mut painted: Vec<(String, &'static str)> = Vec::new();
-    for line in &lines {
-        let f = face(line, &prop, &mono, row_h, &look);
+    // A document is read in a column, not across the whole pane: past a measure the eye loses the line
+    // it is on, so the words stop at a comfortable width while the pane's own furniture spans it.
+    let content_right = (area.right() - PAD).min(area.left() + PAD + 900.0);
+    for (i, line) in lines.iter().enumerate() {
+        let mut f = face(line, &prop, &mono, row_h, &look);
         if line.head {
             y += f.gap;
         }
@@ -458,7 +469,19 @@ pub fn show(
             break;
         }
         let x = (area.left() + PAD + f.indent).min(area.right() - 24.0);
-        let right = (area.right() - PAD).max(x + 24.0);
+        let right = content_right.max(x + 24.0);
+        if matches!(line.kind, Kind::Code) {
+            // One frame around the whole fence: rounded only where the block begins and ends.
+            let last = lines.get(i + 1).is_none_or(|n| n.seam != line.seam);
+            let top = if line.head { 4.0 } else { 0.0 };
+            let bot = if last { 4.0 } else { 0.0 };
+            f.round = epaint::CornerRadiusF32 {
+                nw: top,
+                ne: top,
+                sw: bot,
+                se: bot,
+            };
+        }
         let h = match line.kind {
             Kind::Rule => {
                 ui.painter()
@@ -466,10 +489,35 @@ pub fn show(
                 row_h
             }
             Kind::Head | Kind::Row => paint_cells(
-                ui, line, &f, x, y, right, cell_w, &look, sel, &mut hits, &mut links, &mut marks,
+                ui,
+                line,
+                &f,
+                x,
+                y,
+                right,
+                cell_w,
+                blocks.table_of(line.seam),
+                &look,
+                &blocks.defs,
+                sel,
+                &mut hits,
+                &mut links,
+                &mut marks,
             ),
             _ => paint_words(
-                ui, line, &f, x, y, right, &look, sel, &mut hits, &mut links, &mut marks,
+                ui,
+                line,
+                &f,
+                x,
+                y,
+                right,
+                &code,
+                &look,
+                &blocks.defs,
+                sel,
+                &mut hits,
+                &mut links,
+                &mut marks,
             ),
         };
         if matches!(line.kind, Kind::Quote) {
@@ -478,6 +526,13 @@ pub fn show(
                 y..=y + h,
                 Stroke::new(2.0, look.rule),
             );
+        }
+        // A first- or second-level heading is underlined with a hairline and stands clear of what
+        // follows, which is how a document marks its parts rather than just enlarging its words.
+        if line.head && matches!(line.kind, Kind::Heading(1) | Kind::Heading(2)) {
+            ui.painter()
+                .hline(x..=right, y + h + row_h * 0.28, Stroke::new(1.0, look.rule));
+            y += row_h * 0.4;
         }
         if painted.len() < 32 && line.head {
             let body = line.shown().body.trim().to_string();
@@ -543,6 +598,11 @@ fn gather(buf: &TextBuf, blocks: &Blocks, top: u64) -> Vec<Line> {
             bi += 1;
         }
         let seam = blocks.seams.get(bi).copied();
+        // A line no block claims — a fence's own marks, a table's line of dashes, a setext
+        // underline, a reference definition — is the document's framing and paints nothing.
+        if seam.is_some_and(|s| off < s.start || off > s.end) {
+            continue;
+        }
         let kind = seam.map_or(Kind::Para, |s| s.kind);
         let text = codec.decode_lossy(raw);
         if text.trim().is_empty() && !matches!(kind, Kind::Code) {
@@ -554,6 +614,7 @@ fn gather(buf: &TextBuf, blocks: &Blocks, top: u64) -> Vec<Line> {
             head: seam.is_some_and(|s| s.start == off),
             kind,
             text,
+            seam: bi,
         });
         if out.len() >= LINES_MAX {
             break;
@@ -573,19 +634,23 @@ fn face(line: &Line, prop: &FontId, mono: &FontId, row_h: f32, look: &Look) -> F
         bold: false,
         italic: false,
         bg: None,
+        round: epaint::CornerRadiusF32::ZERO,
     };
     match line.kind {
         Kind::Heading(level) => {
             let n = usize::from(level.clamp(1, 6)) - 1;
             // Six sizes carry a heading's level, the largest holding least of the screen.
-            f.font = FontId::proportional(base * [1.7, 1.45, 1.28, 1.15, 1.06, 1.0][n]);
+            f.font = FontId::new(
+                base * [1.7, 1.45, 1.28, 1.15, 1.06, 1.0][n],
+                prop.family.clone(),
+            );
             f.gap = row_h * [1.6, 1.3, 1.1, 0.9, 0.8, 0.7][n];
             f.bold = true;
         }
         Kind::Item(depth, _) => {
             // The marker hangs in the indent, so the words of items at one depth start in one column.
             f.indent = base * (0.9 + 0.9 * f32::from(depth.min(8)));
-            f.gap = 0.0;
+            f.gap = row_h * 0.15;
         }
         Kind::Head => {
             f.bold = true;
@@ -594,8 +659,9 @@ fn face(line: &Line, prop: &FontId, mono: &FontId, row_h: f32, look: &Look) -> F
         Kind::Row => f.gap = 0.0,
         Kind::Quote => {
             f.indent = base * 0.9;
-            f.color = look.dim;
-            f.italic = true;
+            // A quotation is the document's own words, set a shade quieter beside its bar rather than
+            // slanted: italics are for emphasis the writer chose, not for every quoted line.
+            f.color = mix(look.fg, look.bg, 0.2);
             f.gap = 0.0;
         }
         Kind::Code => {
@@ -614,15 +680,18 @@ fn face(line: &Line, prop: &FontId, mono: &FontId, row_h: f32, look: &Look) -> F
 /// characters are noted by where they stand in the job, and that is what its place on the screen
 /// is found from once the words are laid out. The runs come back with where their words were
 /// written, which is what a click on them is answered with.
+#[allow(clippy::too_many_arguments)]
 fn append_spans(
     job: &mut text::LayoutJob,
     body: &str,
+    defs: &HashMap<String, String>,
     f: &Face,
     look: &Look,
     mono: bool,
     runs: &mut Vec<(usize, usize, String)>,
+    chips: &mut Vec<(usize, usize)>,
 ) -> Vec<Placed> {
-    let spans = markdown::inline_runs(body);
+    let spans = markdown::inline_runs_with(body, defs);
     let placed = placement(&spans);
     for (i, run) in spans.iter().enumerate() {
         let span = &run.span;
@@ -631,31 +700,34 @@ fn append_spans(
         let end = placed
             .get(i + 1)
             .map_or(start + words.chars().count(), |p| p.chars);
-        let link = matches!(span, Span::Link(_, _));
-        if let Span::Link(_, url) = span {
+        let url = match &span.kind {
+            SpanKind::Link(url) | SpanKind::Image(url) => Some(url),
+            _ => None,
+        };
+        if let Some(url) = url {
             runs.push((start, end, url.clone()));
         }
-        let font_id = if mono && matches!(span, Span::Code(_)) {
-            FontId {
-                size: f.font.size,
-                family: FontFamily::Monospace,
-            }
-        } else {
-            f.font.clone()
-        };
+        if span.kind == SpanKind::Code {
+            chips.push((start, end));
+        }
+        let font_id = weighted(
+            f.font.size,
+            mono && span.kind == SpanKind::Code,
+            f.bold || span.style.has(Styles::STRONG),
+            f.italic || span.style.has(Styles::EM),
+        );
         job.append(
             words,
             0.0,
             text::TextFormat {
                 font_id,
-                color: if link { look.link } else { f.color },
-                italics: f.italic || matches!(span, Span::Em(_)),
-                underline: if link {
+                color: if url.is_some() { look.link } else { f.color },
+                underline: if url.is_some() {
                     Stroke::new(0.6, look.link)
                 } else {
                     Stroke::NONE
                 },
-                strikethrough: if matches!(span, Span::Strike(_)) {
+                strikethrough: if span.style.has(Styles::STRIKE) {
                     Stroke::new(0.6, f.color)
                 } else {
                     Stroke::NONE
@@ -693,6 +765,27 @@ fn span_rects(galley: &epaint::Galley, at: egui::Pos2, from: usize, to: usize) -
     out
 }
 
+/// The chip behind an inline code span: a quiet rounded tile the width of its words, which is how a
+/// reader tells a word the file wrote as code from the prose around it.
+fn paint_chips(
+    ui: &Ui,
+    galley: &epaint::Galley,
+    at: egui::Pos2,
+    chips: &[(usize, usize)],
+    look: &Look,
+) {
+    for (from, to) in chips {
+        for rect in span_rects(galley, at, *from, *to) {
+            let chip = Rect::from_min_max(
+                pos2(rect.min.x - 2.0, rect.min.y - 1.0),
+                pos2(rect.max.x + 2.0, rect.max.y + 1.0),
+            );
+            ui.painter()
+                .rect_filled(chip, 3.0, mix(look.bg, look.fg, 0.16));
+        }
+    }
+}
+
 /// The link a pointer stands on, and which part. Only an address the system can show as a page
 /// answers: a rendered file is words a person wrote, not a program that may start one, so
 /// `javascript:` and the rest are painted as a link and left as ordinary words to a click,
@@ -709,6 +802,55 @@ fn openable(url: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
 }
 
+/// A fence's line coloured by the spans the worker read for it, the gaps between them left the text's
+/// own colour; a line the worker has not coloured yet paints plain.
+fn paint_code(
+    job: &mut text::LayoutJob,
+    body: &str,
+    f: &Face,
+    code: &[crate::app::md_panel::CodeBlock],
+    at: u64,
+    dark: bool,
+) {
+    let spans = code
+        .iter()
+        .find(|b| b.start <= at && at <= b.end)
+        .and_then(|b| b.lines.iter().find(|l| l.at == at))
+        .map(|l| l.spans.as_slice())
+        .unwrap_or(&[]);
+    if spans.is_empty() {
+        job.append(body, 0.0, fmt(f.font.clone(), f.color));
+        return;
+    }
+    let mut cur = 0;
+    for (a, b, k) in spans {
+        let a = (*a).min(body.len());
+        let b = (*b).min(body.len());
+        if a > cur {
+            job.append(
+                body.get(cur..a).unwrap_or(""),
+                0.0,
+                fmt(f.font.clone(), f.color),
+            );
+        }
+        if b > a {
+            job.append(
+                body.get(a..b).unwrap_or(""),
+                0.0,
+                fmt(f.font.clone(), crate::view::highlight::color(*k, dark)),
+            );
+        }
+        cur = cur.max(b);
+    }
+    if cur < body.len() {
+        job.append(
+            body.get(cur..).unwrap_or(""),
+            0.0,
+            fmt(f.font.clone(), f.color),
+        );
+    }
+}
+
 /// A line of running text, a heading, a quotation, a list item or a fence.
 #[allow(clippy::too_many_arguments)]
 fn paint_words<'a>(
@@ -718,7 +860,9 @@ fn paint_words<'a>(
     x: f32,
     y: f32,
     right: f32,
+    code: &[crate::app::md_panel::CodeBlock],
     look: &Look,
+    defs: &HashMap<String, String>,
     sel: Option<&Sel>,
     hits: &mut Vec<Hit<'a>>,
     links: &mut Vec<(Rect, String)>,
@@ -732,11 +876,28 @@ fn paint_words<'a>(
         wrap: text::TextWrapping::wrap_at_width((right - x).max(24.0)),
         ..Default::default()
     };
-    // A fence's lines and a block's continuations are the file's own characters; only the line that
-    // begins a block of words is read for the markup in it.
+    // A fence's lines are coloured by the spans the worker read for them; a block's continuations are
+    // the file's own characters; only the line that begins a block of words is read for the markup in it.
     let mut runs: Vec<(usize, usize, String)> = Vec::new();
-    let placed = if matches!(line.kind, Kind::Code) || !line.head {
-        job.append(shown.body, 0.0, fmt(f.font.clone(), f.color));
+    let mut chips: Vec<(usize, usize)> = Vec::new();
+    let placed = if matches!(line.kind, Kind::Code) {
+        paint_code(
+            &mut job,
+            shown.body,
+            f,
+            code,
+            line.start,
+            ui.visuals().dark_mode,
+        );
+        vec![Placed {
+            chars: 0,
+            at: 0,
+            end: shown.body.len(),
+            marks: markdown::Marks::None,
+        }]
+    } else if !line.head {
+        let plain = weighted(f.font.size, false, f.bold, f.italic);
+        job.append(shown.body, 0.0, fmt(plain, f.color));
         vec![Placed {
             chars: 0,
             at: 0,
@@ -744,7 +905,9 @@ fn paint_words<'a>(
             marks: markdown::Marks::None,
         }]
     } else {
-        append_spans(&mut job, shown.body, f, look, true, &mut runs)
+        append_spans(
+            &mut job, shown.body, defs, f, look, true, &mut runs, &mut chips,
+        )
     };
     let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     let h = galley.size().y;
@@ -756,10 +919,11 @@ fn paint_words<'a>(
     if let Some(bg) = f.bg {
         ui.painter().rect_filled(
             Rect::from_min_max(pos2(x - 6.0, y - 2.0), pos2(right, y + h + 2.0)),
-            3.0,
+            f.round,
             bg,
         );
     }
+    paint_chips(ui, &galley, pos2(x, y), &chips, look);
     if let Some(mark) = shown.mark {
         ui.painter().text(
             pos2(x - 0.35 * f.font.size, y),
@@ -785,10 +949,6 @@ fn paint_words<'a>(
             marks,
         );
     }
-    if f.bold {
-        ui.painter()
-            .galley(pos2(x + BOLD_SHIFT, y), galley.clone(), look.fg);
-    }
     let painted = galley.clone();
     ui.painter().galley(pos2(x, y), galley, look.fg);
     hits.push(Hit {
@@ -802,9 +962,10 @@ fn paint_words<'a>(
     h
 }
 
-/// A table row: its cells at the widths the table's words are measured on, which is what makes a row
-/// read as part of a table rather than as a line with bars in it. Each cell is registered where it
-/// stands, so a click in a column puts the caret on the words in it as it does in a paragraph.
+/// A table row: its cells at the widths the whole table shares, which is what makes a row read as part
+/// of a table rather than as a line with bars in it, and at the alignment its column's dashes asked
+/// for. Each cell is registered where it stands, so a click in a column puts the caret on the words in
+/// it as it does in a paragraph.
 #[allow(clippy::too_many_arguments)]
 fn paint_cells<'a>(
     ui: &mut Ui,
@@ -814,7 +975,9 @@ fn paint_cells<'a>(
     y: f32,
     right: f32,
     cell_w: f32,
+    table: Option<&markdown::Table>,
     look: &Look,
+    defs: &HashMap<String, String>,
     sel: Option<&Sel>,
     hits: &mut Vec<Hit<'a>>,
     links: &mut Vec<(Rect, String)>,
@@ -822,26 +985,40 @@ fn paint_cells<'a>(
 ) -> f32 {
     let shown = line.shown();
     let row = cells(shown.body);
-    let widths: Vec<f32> = row
-        .iter()
-        .map(|(_, c)| weight(&display(c)) * cell_w + PAD)
-        .collect();
+    let inset = PAD * 0.3;
     let mut at = x;
     let mut h = ui.ctx().fonts_mut(|fonts| fonts.row_height(&f.font));
     for (i, (off, cell)) in row.iter().enumerate() {
-        let to = (at + widths[i].clamp(40.0, 360.0)).min(right);
+        // The column's width is the table's, shared by every row; a row painted before the table was
+        // measured falls back to its own words.
+        let w = table
+            .and_then(|t| t.widths.get(i).copied())
+            .unwrap_or_else(|| weight(&display(cell, defs)));
+        let col_w = (w * cell_w + PAD).clamp(40.0, 360.0);
+        let to = (at + col_w).min(right);
         if at >= right {
             break;
         }
         let mut job = text::LayoutJob {
-            wrap: text::TextWrapping::wrap_at_width((to - at).max(24.0)),
+            wrap: text::TextWrapping::wrap_at_width((to - at - inset * 2.0).max(24.0)),
             ..Default::default()
         };
         let mut runs: Vec<(usize, usize, String)> = Vec::new();
-        let placed = append_spans(&mut job, cell, f, look, false, &mut runs);
+        let mut chips: Vec<(usize, usize)> = Vec::new();
+        let placed = append_spans(&mut job, cell, defs, f, look, false, &mut runs, &mut chips);
         let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+        let text_w = galley.size().x;
+        let align = table
+            .and_then(|t| t.aligns.get(i).copied())
+            .unwrap_or(markdown::Align::Left);
+        let tx = match align {
+            markdown::Align::Left => at + inset,
+            markdown::Align::Center => at + (col_w - text_w) * 0.5,
+            markdown::Align::Right => to - inset - text_w,
+        }
+        .max(at + inset);
         for (from, to, url) in &runs {
-            for rect in span_rects(&galley, pos2(at, y), *from, *to) {
+            for rect in span_rects(&galley, pos2(tx, y), *from, *to) {
                 links.push((rect, url.clone()));
             }
         }
@@ -852,7 +1029,7 @@ fn paint_cells<'a>(
             paint_sel(
                 ui,
                 &galley,
-                pos2(at, y),
+                pos2(tx, y),
                 cell,
                 &placed,
                 start,
@@ -861,14 +1038,15 @@ fn paint_cells<'a>(
                 marks,
             );
         }
+        paint_chips(ui, &galley, pos2(tx, y), &chips, look);
         let painted = galley.clone();
-        ui.painter().galley(pos2(at, y), galley, look.fg);
+        ui.painter().galley(pos2(tx, y), galley, look.fg);
         // The column's own words take the pointer, answering with the byte of the row they were
         // written at. Its rect stops at the text's height, so a row of one line claims no more.
         hits.push(Hit {
             rect: Rect::from_min_max(pos2(at, y), pos2(to, y + ch)),
             galley: painted,
-            origin: pos2(at, y),
+            origin: pos2(tx, y),
             src: cell,
             start,
             placed,
@@ -877,16 +1055,20 @@ fn paint_cells<'a>(
             ui.painter().vline(
                 to + PAD * 0.3,
                 y..=y + h,
-                Stroke::new(1.0, if f.bold { look.rule } else { look.bg }),
+                Stroke::new(1.0, mix(look.rule, look.bg, 0.5)),
             );
         }
         at = to + PAD * 0.6;
     }
-    // The line under a table's head is what says where its columns' names stop being its rows.
-    if matches!(line.kind, Kind::Head) {
-        ui.painter()
-            .hline(x..=at.max(x), y + h + 2.0, Stroke::new(1.0, look.rule));
-    }
+    // A light line under every row keeps the grid legible; the head's is darker, saying where its
+    // columns' names stop being its rows.
+    let under = if matches!(line.kind, Kind::Head) {
+        look.rule
+    } else {
+        mix(look.rule, look.bg, 0.6)
+    };
+    ui.painter()
+        .hline(x..=at.max(x), y + h + 2.0, Stroke::new(1.0, under));
     h
 }
 
@@ -914,10 +1096,10 @@ fn cells(line: &str) -> Vec<(usize, &str)> {
 }
 
 /// A cell's words without the markup that styles them, which is what its column is measured on.
-fn display(cell: &str) -> String {
+fn display(cell: &str, defs: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(cell.len());
-    for span in markdown::inline(cell) {
-        out.push_str(span.text());
+    for run in markdown::inline_runs_with(cell, defs) {
+        out.push_str(run.span.text());
     }
     out
 }
@@ -927,7 +1109,7 @@ fn display(cell: &str) -> String {
 fn weight(cell: &str) -> f32 {
     cell.chars()
         .take(MEASURE_MAX)
-        .map(|c| if is_fullwidth(c) { 2.0 } else { 1.0 })
+        .map(|c| if markdown::is_fullwidth(c) { 2.0 } else { 1.0 })
         .sum()
 }
 
@@ -1069,9 +1251,12 @@ fn step(buf: &TextBuf, off: u64, n: i64) -> u64 {
         }
         at
     } else {
+        // `line_start_at` answers with the line an offset stands in, so an offset already at a
+        // line's start answers with itself: step back one unit first, or the pane never climbs.
+        let unit = buf.codec.unit() as u64;
         let mut at = off;
         for _ in 0..(-n) {
-            let next = line_start_at(buf, at).unwrap_or(0);
+            let next = line_start_at(buf, at.saturating_sub(unit)).unwrap_or(0);
             if next == at {
                 break;
             }
@@ -1164,6 +1349,22 @@ fn note(
     ui.painter().text(pos, align, what, font, color);
 }
 
+/// The face a run is set in: its size from the line, its weight from whether it is strong or
+/// emphasized. Code keeps the monospace face; everything else picks the bundled proportional weight,
+/// so a bold or italic word is drawn by a face of that weight rather than a stroke laid over another.
+fn weighted(size: f32, mono: bool, strong: bool, em: bool) -> FontId {
+    if mono {
+        return FontId::new(size, FontFamily::Monospace);
+    }
+    let family = match (strong, em) {
+        (true, true) => crate::app::fonts::MD_STRONG_EM,
+        (true, false) => crate::app::fonts::MD_STRONG,
+        (false, true) => crate::app::fonts::MD_EM,
+        (false, false) => crate::app::fonts::MD_TEXT,
+    };
+    FontId::new(size, FontFamily::Name(family.into()))
+}
+
 fn fmt(font_id: FontId, color: Color32) -> text::TextFormat {
     text::TextFormat {
         font_id,
@@ -1187,24 +1388,14 @@ fn kind_name(k: Kind) -> &'static str {
     }
 }
 
-/// A letter of a script whose glyphs are as wide as they are tall, which is what a table's columns have
-/// to allow for so that a row of them lines up with a row of Latin ones.
-fn is_fullwidth(c: char) -> bool {
-    let u = c as u32;
-    (0x1100..=0x115F).contains(&u)
-        || (0x2E80..=0xA4CF).contains(&u)
-        || (0xAC00..=0xD7A3).contains(&u)
-        || (0xF900..=0xFAFF).contains(&u)
-        || (0xFE30..=0xFE6F).contains(&u)
-        || (0xFF00..=0xFF60).contains(&u)
-        || (0xFFE0..=0xFFE6).contains(&u)
-        || (0x1F300..=0x1F64F).contains(&u)
-        || (0x20000..=0x3FFFD).contains(&u)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::sync::Arc;
+    use verilume::encoding::Codec;
+    use verilume::file::{OpenMode, Source};
+    use verilume::index;
 
     fn line(start: u64, text: &str, kind: Kind, head: bool) -> Line {
         Line {
@@ -1213,6 +1404,52 @@ mod tests {
             text: text.to_string(),
             kind,
             head,
+            seam: 0,
+        }
+    }
+
+    /// The wheel climbs as it descends: from a line's own start, one row up is the line before it,
+    /// not the line it already stands on.
+    #[test]
+    fn a_step_up_from_a_lines_start_lands_on_the_line_before_it() {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(b"one\ntwo\nthree\n").unwrap();
+        f.flush().unwrap();
+        let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
+        let codec = Codec::utf8();
+        let idx = index::build_blocking(&src, codec);
+        let mut buf = TextBuf::new(src, idx, codec);
+        buf.blocking = true;
+        assert_eq!(step(&buf, 8, -1), 4, "one row up from three");
+        assert_eq!(step(&buf, 4, -1), 0, "one row up from two");
+        assert_eq!(step(&buf, 0, -1), 0, "the first line has nothing above it");
+        assert_eq!(step(&buf, 8, -3), 0, "a climb past the top stops at it");
+        assert_eq!(step(&buf, 0, 2), 8, "and the way down still walks lines");
+    }
+
+    /// The document's own framing — a fence's marks, a table's dashes, a setext underline — belongs
+    /// to no block and paints nothing, while the words it frames still paint.
+    #[test]
+    fn the_framing_a_scan_left_out_of_its_blocks_paints_nothing() {
+        let md = "Title\n=====\n\n```sh\nls -l\n```\n\n| a | b |\n| --- | ---: |\n| 1 | 2 |\n";
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(md.as_bytes()).unwrap();
+        f.flush().unwrap();
+        let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
+        let codec = Codec::utf8();
+        let idx = index::build_blocking(&src, codec);
+        let mut buf = TextBuf::new(src, idx, codec);
+        buf.blocking = true;
+        let blocks = markdown::parse(md);
+        let lines = gather(&buf, &blocks, 0);
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert!(texts.contains(&"ls -l"), "the code's own words still paint");
+        assert!(texts.contains(&"Title"), "a setext heading still paints");
+        assert!(texts.contains(&"| 1 | 2 |"), "the table's rows still paint");
+        for t in &texts {
+            assert!(!t.contains("```"), "a fence's marks painted: {t}");
+            assert!(!t.contains("---"), "framing dashes painted: {t}");
+            assert!(!t.contains("====="), "a setext underline painted: {t}");
         }
     }
 
@@ -1297,9 +1534,10 @@ mod tests {
             "the word a picture sits before"
         );
 
-        // A line that is nothing but markup leaves the pane no word to answer with.
+        // Marks with no pair are the file's own text, so a click on them answers their byte.
         let bare = placement(&markdown::inline_runs("**"));
-        assert_eq!(caret_byte("**", &bare, 0), None);
+        assert_eq!(caret_byte("**", &bare, 0), Some(0));
+        assert_eq!(caret_byte("**", &bare, 1), Some(1));
     }
 
     #[test]
@@ -1373,7 +1611,9 @@ mod tests {
             bold: false,
             italic: false,
             bg: None,
+            round: epaint::CornerRadiusF32::ZERO,
         };
+        crate::app::fonts::apply_font(&ctx, None).unwrap();
         // "| Name | 12 |": one row whose two columns' words stand at its bytes 2 and 9.
         let row = line(0, "| Name | 12 |", Kind::Row, true);
         ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -1381,7 +1621,19 @@ mod tests {
             let mut links = Vec::new();
             let mut marks = Vec::new();
             paint_cells(
-                ui, &row, &f, 10.0, 20.0, 400.0, 60.0, &look, None, &mut hits, &mut links,
+                ui,
+                &row,
+                &f,
+                10.0,
+                20.0,
+                400.0,
+                60.0,
+                None,
+                &look,
+                &HashMap::new(),
+                None,
+                &mut hits,
+                &mut links,
                 &mut marks,
             );
             assert_eq!(
@@ -1408,14 +1660,46 @@ mod tests {
 
     #[test]
     fn a_tables_columns_are_measured_on_its_words_not_its_markup() {
-        assert_eq!(display("**bold**"), "bold");
-        assert_eq!(display("`x`"), "x");
-        assert_eq!(display("[label](https://x.example)"), "label");
-        assert_eq!(weight(&display("**bold**")), 4.0);
+        let defs = HashMap::new();
+        assert_eq!(display("**bold**", &defs), "bold");
+        assert_eq!(display("`x`", &defs), "x");
+        assert_eq!(display("[label](https://x.example)", &defs), "label");
+        assert_eq!(weight(&display("**bold**", &defs)), 4.0);
         // A square script's letters hold the width of two Latin ones, so a row of either lines up.
         assert_eq!(weight("日本語"), 6.0);
         assert_eq!(weight("ab"), 2.0);
         assert!(weight(&"x".repeat(MEASURE_MAX + 400)) <= MEASURE_MAX as f32);
+    }
+
+    #[test]
+    fn an_inline_code_span_is_given_a_chip_over_its_words_alone() {
+        let look = Look::new(&egui::Visuals::dark());
+        let f = Face {
+            font: FontId::proportional(14.0),
+            color: look.fg,
+            gap: 0.0,
+            indent: 0.0,
+            bold: false,
+            italic: false,
+            bg: None,
+            round: epaint::CornerRadiusF32::ZERO,
+        };
+        let mut job = text::LayoutJob::default();
+        let mut runs = Vec::new();
+        let mut chips = Vec::new();
+        append_spans(
+            &mut job,
+            "a `code` b",
+            &HashMap::new(),
+            &f,
+            &look,
+            true,
+            &mut runs,
+            &mut chips,
+        );
+        // "a " takes two characters and "code" four: the chip covers the code's words, not the prose.
+        assert_eq!(chips, vec![(2, 6)], "the code span set no chip of its own");
+        assert!(runs.is_empty(), "code is not a link");
     }
 
     #[test]
@@ -1442,13 +1726,24 @@ mod tests {
             bold: false,
             italic: false,
             bg: None,
+            round: epaint::CornerRadiusF32::ZERO,
         };
         let mut job = text::LayoutJob {
             wrap: text::TextWrapping::wrap_at_width(width),
             ..Default::default()
         };
         let mut runs = Vec::new();
-        append_spans(&mut job, body, &f, &look, true, &mut runs);
+        let mut chips = Vec::new();
+        append_spans(
+            &mut job,
+            body,
+            &HashMap::new(),
+            &f,
+            &look,
+            true,
+            &mut runs,
+            &mut chips,
+        );
         (job, runs)
     }
 
@@ -1457,6 +1752,7 @@ mod tests {
     /// piece of arithmetic does not need.
     fn set(body: &str, width: f32) -> Vec<(Rect, String)> {
         let ctx = egui::Context::default();
+        crate::app::fonts::apply_font(&ctx, None).unwrap();
         // The fonts a line is measured with exist only after a frame has been run, so an empty one
         // is run first. It hands over the atlas of the fonts it made; nothing here draws it, so
         // its deltas are put away on purpose, as egui asks before one is dropped.
@@ -1661,7 +1957,9 @@ mod tests {
             bold: false,
             italic: false,
             bg: None,
+            round: epaint::CornerRadiusF32::ZERO,
         };
+        crate::app::fonts::apply_font(&ctx, None).unwrap();
         let para = line(0, "Some **bold** word", Kind::Para, true);
         let sel = Sel { from: 7, to: 11 };
         ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -1669,7 +1967,19 @@ mod tests {
             let mut links = Vec::new();
             let mut none = Vec::new();
             paint_words(
-                ui, &para, &f, 10.0, 20.0, 400.0, &look, None, &mut hits, &mut links, &mut none,
+                ui,
+                &para,
+                &f,
+                10.0,
+                20.0,
+                400.0,
+                &[],
+                &look,
+                &HashMap::new(),
+                None,
+                &mut hits,
+                &mut links,
+                &mut none,
             );
             assert!(
                 none.is_empty(),
@@ -1684,7 +1994,9 @@ mod tests {
                 10.0,
                 20.0,
                 400.0,
+                &[],
                 &look,
+                &HashMap::new(),
                 Some(&sel),
                 &mut hits,
                 &mut links,

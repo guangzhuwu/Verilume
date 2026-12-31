@@ -7192,7 +7192,14 @@ impl SelfTest {
                         if doc(app).md_mode != MdMode::Rendered {
                             app.run(&ctx, Cmd::MarkdownPreview);
                         }
-                        if doc(app).view.md_bar.is_none() {
+                        // The bar paints from the blocks read so far, which a still-running reader
+                        // grows under the press; wait for the whole read so the block a press lands
+                        // on is the one the pane keeps, not a partial snapshot mid-scan.
+                        let read = doc(app)
+                            .md
+                            .as_ref()
+                            .is_some_and(|r| r.data.lock().unwrap().done);
+                        if doc(app).view.md_bar.is_none() || !read {
                             return if c.waited() > Duration::from_secs(10) {
                                 leave(app);
                                 Step::Fail("the rendering's bar painted no track".into())

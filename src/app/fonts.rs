@@ -569,6 +569,61 @@ pub fn refresh(ctx: &egui::Context, path: Option<&Path>) {
     }
 }
 
+/// The proportional faces a rendered Markdown document is set in: a text face with a real bold and
+/// italic of its own, so a heading or an emphasized word is drawn with the weight it asks for rather
+/// than a second stroke laid beside the first. Bundled under the OFL so the rendering reads the same
+/// on every machine, whatever fonts that machine happens to have.
+const MD_FACES: &[(&str, &[u8])] = &[
+    (
+        "md-regular",
+        include_bytes!("../../assets/fonts/PT_Sans-Web-Regular.ttf"),
+    ),
+    (
+        "md-bold",
+        include_bytes!("../../assets/fonts/PT_Sans-Web-Bold.ttf"),
+    ),
+    (
+        "md-italic",
+        include_bytes!("../../assets/fonts/PT_Sans-Web-Italic.ttf"),
+    ),
+    (
+        "md-bold-italic",
+        include_bytes!("../../assets/fonts/PT_Sans-Web-BoldItalic.ttf"),
+    ),
+];
+
+/// The named families a rendered line picks its weight from: plain, strong, emphasized, and both.
+pub const MD_TEXT: &str = "md-text";
+pub const MD_STRONG: &str = "md-strong";
+pub const MD_EM: &str = "md-em";
+pub const MD_STRONG_EM: &str = "md-strong-em";
+
+/// Registers the bundled faces and the families that lead with them. Each family keeps the interface
+/// font's own fallback chain behind its face, so a script the text face lacks — Chinese, say — still
+/// draws, in a bold run as in a plain one.
+fn add_markdown_faces(defs: &mut egui::FontDefinitions) {
+    for (name, bytes) in MD_FACES {
+        defs.font_data
+            .insert((*name).into(), Arc::new(egui::FontData::from_static(bytes)));
+    }
+    let tail = defs
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (family, face) in [
+        (MD_TEXT, "md-regular"),
+        (MD_STRONG, "md-bold"),
+        (MD_EM, "md-italic"),
+        (MD_STRONG_EM, "md-bold-italic"),
+    ] {
+        let mut list = vec![face.to_string()];
+        list.extend(tail.iter().cloned());
+        defs.families
+            .insert(egui::FontFamily::Name(family.into()), list);
+    }
+}
+
 /// Installs the font at `path` as the first monospace font (none: the built-in one only), and
 /// behind the others the system fonts found for other scripts; in Chinese one with its
 /// characters comes first of those. Returns whether the font is monospaced.
@@ -634,6 +689,7 @@ pub fn apply_font(ctx: &egui::Context, path: Option<&Path>) -> Result<bool, Stri
             defs.families.entry(family).or_default().push(name.clone());
         }
     }
+    add_markdown_faces(&mut defs);
     ctx.set_fonts(defs);
     Ok(mono)
 }
@@ -822,6 +878,63 @@ mod tests {
         );
         apply_font(&ctx, None).unwrap();
         assert!(width(&ctx) > 0.0);
+    }
+
+    /// The rendered document asks for a weight by name, and each name leads with a face of its own:
+    /// a bold word is wider than the plain one beside it because a heavier face drew it, not because
+    /// a second stroke was laid over the first.
+    #[test]
+    fn markdown_faces_carry_their_own_weights() {
+        let ctx = egui::Context::default();
+        apply_font(&ctx, None).unwrap();
+        ctx.run_ui(Default::default(), |_| {})
+            .textures_delta
+            .clear();
+        let width = |family: &str, c: char| {
+            ctx.fonts_mut(|f| {
+                f.glyph_width(
+                    &egui::FontId::new(14.0, egui::FontFamily::Name(family.into())),
+                    c,
+                )
+            })
+        };
+        for family in [MD_TEXT, MD_STRONG, MD_EM, MD_STRONG_EM] {
+            assert!(width(family, 'm') > 0.0, "{family} is bound to no face");
+        }
+        assert!(
+            width(MD_STRONG, 'W') > width(MD_TEXT, 'W'),
+            "the bold face is no heavier than the plain one"
+        );
+        assert!(
+            width(MD_STRONG_EM, 'W') > width(MD_EM, 'W'),
+            "bold italic is no heavier than italic"
+        );
+    }
+
+    /// A bold run keeps the interface's fallback chain behind its face, so a script the bundled text
+    /// face lacks still draws rather than turning to boxes the moment a word is emphasized.
+    #[test]
+    fn a_bold_run_still_draws_a_script_the_text_face_lacks() {
+        if !CJK_FONTS
+            .iter()
+            .filter_map(|f| font_path(f))
+            .any(|p| add_fallback(&p, '中', true))
+        {
+            eprintln!("no system font with Chinese on this machine");
+            return;
+        }
+        let ctx = egui::Context::default();
+        apply_font(&ctx, None).unwrap();
+        ctx.run_ui(Default::default(), |_| {})
+            .textures_delta
+            .clear();
+        let width = ctx.fonts_mut(|f| {
+            f.glyph_width(
+                &egui::FontId::new(14.0, egui::FontFamily::Name(MD_STRONG.into())),
+                '中',
+            )
+        });
+        assert!(width > 0.0, "a bold Chinese character drew as a box");
     }
 
     /// The tabs, the path and the recent menu draw names with the body font, and only the text of
