@@ -56,29 +56,36 @@ Core (`verilume-bench`, median of 4, `bench/gate/baseline-desktop-macos-arm64.js
 | Replace peak private memory | `replace_peak_bytes` | 277 MB |
 
 Window and footprint (`verilume --bench-ui`, median of 3,
-`bench/gate/baseline-gui-desktop-macos-arm64.json`, recorded 30 December 2026, Verilume 0.27.0,
+`bench/gate/baseline-gui-desktop-macos-arm64.json`, recorded 31 December 2026, Verilume 0.27.0,
 Apple M5 10 cores 16 GB, Darwin 27.2.0, `testdata/random-lines-1g.txt` 1,073,741,834 bytes,
-1-minute load 5.98–6.49; run directory `bench/2026-12-30-desktop-macos-arm64-gui/`):
+1-minute load 3.34–3.64; run directory `bench/2026-12-31-desktop-macos-arm64-gui/`):
 
 | What | Key | Median of 3 |
 |---|---|---|
-| Window created | `startup_window_created_ms` | 107.0 ms |
-| Fonts applied / cost | `startup_fonts_applied_ms` / `startup_fonts_applied_cost_ms` | 107.4 ms / 0.455 ms |
-| Launch targets dispatched / cost | `startup_targets_dispatched_ms` / `startup_targets_dispatched_cost_ms` | 107.5 ms / 0.016 ms |
-| First frame / cost | `startup_first_frame_ms` / `startup_first_frame_cost_ms` | 117.2 ms / 7.11 ms |
-| First paint / cost | `startup_first_paint_ms` / `startup_first_paint_cost_ms` | 152.9 ms / 33.9 ms |
-| Open → first screen of text | `first_paint_ms` | 35.1 ms |
-| Read + encoding detect (worker) | `open_worker_ms` | 1.22 ms |
-| Background line index (window run) | `index_s`, `index_memory_bytes` | 0.028 s, 133 KB |
-| Page-down frames after indexing | `scroll_idle_avg_ms` / `scroll_idle_p99_ms` / `scroll_idle_max_ms` | 1.25 ms / 2.65 ms / 2.86 ms |
-| Go to line after indexing | `goto_after_avg_ms` / `goto_after_p99_ms` / `goto_after_max_ms` | 1.17 ms / 1.62 ms / 1.62 ms |
-| Private memory, window open and indexed | `idle_bytes` | 196 MB (196,330,648 bytes) |
-| Shipped binary | `binary_bytes` | 41,238,544 bytes |
+| Window created | `startup_window_created_ms` | 92.0 ms |
+| Fonts applied / cost | `startup_fonts_applied_ms` / `startup_fonts_applied_cost_ms` | 92.4 ms / 0.451 ms |
+| Launch targets dispatched / cost | `startup_targets_dispatched_ms` / `startup_targets_dispatched_cost_ms` | 92.5 ms / 0.018 ms |
+| First frame / cost | `startup_first_frame_ms` / `startup_first_frame_cost_ms` | 100.0 ms / 7.56 ms |
+| First paint / cost | `startup_first_paint_ms` / `startup_first_paint_cost_ms` | 131.6 ms / 31.6 ms |
+| Open → first screen of text | `first_paint_ms` | 32.8 ms |
+| Read + encoding detect (worker) | `open_worker_ms` | 0.968 ms |
+| Background line index (window run) | `index_s`, `index_memory_bytes` | 0.024 s, 133 KB |
+| Page-down frames after indexing | `scroll_idle_avg_ms` / `scroll_idle_p99_ms` / `scroll_idle_max_ms` | 1.38 ms / 2.16 ms / 2.21 ms |
+| Go to line after indexing | `goto_after_avg_ms` / `goto_after_p99_ms` / `goto_after_max_ms` | 1.29 ms / 1.93 ms / 1.93 ms |
+| Long-line frame | `long_line_max_ms` | 2.52 ms (500 ms ceiling) |
+| Private memory, window open and indexed | `idle_bytes` | 199 MB (199,066,776 bytes) |
+| Shipped binary | `binary_bytes` | 44,395,424 bytes |
 
-The three window repeats reported the same 21 keys, and `verilume-bench --gate` judged their median
-within budget (exit 0). A first recording attempt that day exited 2 because one repeat reported 27
-keys while the other two reported 21: the index job finished mid-scenario in that repeat and added
-the six busy-only `goto_before_*` and `scroll_indexing_*` keys. The success is the retry.
+The three window repeats reported the same 22 keys, and `verilume-bench --gate` judged their median
+within budget (exit 0). This 31 December recording refreshes the 30 December one. The shipped binary
+grew 41,238,544 → 44,395,424 bytes (+7.7%): the cumulative drift of the features committed since,
+not this change alone — a same-machine HEAD build already measured 44,176,224 bytes, so the file
+workspace adds only 219,200 (+0.5%), and the absolute 45 MB ceiling still holds. `long_line_max_ms`
+joins the promise at 2.52 ms; every timing key landed within ±23% of the old median, most lower.
+
+A recording refuses (exit 2) when the repeats disagree on their key set: on a busy machine the
+index job can finish mid-scenario and add the six busy-only `goto_before_*` and `scroll_indexing_*`
+keys to one repeat, so the baseline must be recorded on a quiet one.
 
 A single window run after the over-long-line case was added reported `long_line_max_ms` 11.94 ms
 against its 500 ms ceiling. Widening row segments from 64 KiB to 1 MiB moved the key to 16.93 ms

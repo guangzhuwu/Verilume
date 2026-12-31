@@ -72,6 +72,31 @@ pub struct Failed {
     pub done: Done,
 }
 
+/// How a finished job is wound back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Undo {
+    /// A move: put each item back, as (where it is now, where it was).
+    MoveBack(Vec<(PathBuf, PathBuf)>),
+    /// A copy: the copies it made, for the caller to put in the Trash. The sources were never
+    /// touched, so they stay where they were.
+    Trash(Vec<PathBuf>),
+}
+
+/// The reverse of a finished job, from the pairs it recorded. A move returns each item to its
+/// original place; a copy lists the copies it made for the Trash. Only the finished pairs are wound
+/// back, so a cancelled job undoes just the part it carried out.
+pub fn undo(action: Action, done: &Done) -> Undo {
+    match action {
+        Action::Move => Undo::MoveBack(
+            done.pairs
+                .iter()
+                .map(|(f, t)| (t.clone(), f.clone()))
+                .collect(),
+        ),
+        Action::Copy => Undo::Trash(done.pairs.iter().map(|(_, t)| t.clone()).collect()),
+    }
+}
+
 /// A path as the place it names: absolute, without the long-path prefix, and in the shape whose
 /// letters Windows does not tell apart.
 fn key(p: &Path) -> String {
@@ -354,15 +379,56 @@ fn move_one(
     to: &Path,
     progress: &dyn Progress,
     cancel: &dyn Cancel,
+    verify: bool,
 ) -> io::Result<()> {
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if is_across_volumes(&e) => {
-            copy_one(from, to, progress, cancel)?;
-            remove_tree(from)
-        }
+        Err(e) if is_across_volumes(&e) => copy_verify_remove(from, to, progress, cancel, verify),
         Err(e) => Err(e),
     }
+}
+
+/// A move across volumes is a copy then a delete. With verify on, the copy is checked before the
+/// source goes, so a mismatch leaves the source intact rather than losing it.
+fn copy_verify_remove(
+    from: &Path,
+    to: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+    verify: bool,
+) -> io::Result<()> {
+    copy_one(from, to, progress, cancel)?;
+    if verify {
+        verify_pair(from, to)?;
+    }
+    remove_tree(from)
+}
+
+/// The SHA-256 of a file's bytes, streamed so a large file is hashed without being held in memory.
+fn file_sha256(path: &Path) -> io::Result<String> {
+    crate::fix_journal::digest_file(path)
+        .map(|d| d.sha256)
+        .map_err(io::Error::other)
+}
+
+/// Checks that every file under `from` landed at `to` with the same bytes. A single file is one
+/// item; a folder is checked file by file at the matching relative place. A missing or differing
+/// destination is a mismatch, named so the job fails rather than reporting a copy it did not make.
+fn verify_pair(from: &Path, to: &Path) -> io::Result<()> {
+    for (f, _) in contents(&[from.to_path_buf()]) {
+        let rel = f.strip_prefix(from).unwrap_or(&f);
+        let t = if rel.as_os_str().is_empty() {
+            to.to_path_buf()
+        } else {
+            to.join(rel)
+        };
+        if file_sha256(&f)? != file_sha256(&t)? {
+            return Err(io::Error::other(
+                "the destination did not match the source (checksum mismatch)",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Removes what a move copied over: a folder and everything in it, or one file.
@@ -399,6 +465,31 @@ pub fn run_with(
     progress: &dyn Progress,
     cancel: &dyn Cancel,
 ) -> Result<Done, Failed> {
+    run_inner(action, pairs, replace, false, progress, cancel)
+}
+
+/// [`run_with`] with a checksum verify switch. With `verify` on, a copy hashes source and
+/// destination and a move checks the destination before removing the source; a mismatch fails the
+/// job. The hashing runs here, on the worker the caller runs this on, never in a frame.
+pub fn run_with_verify(
+    action: Action,
+    pairs: &[(PathBuf, PathBuf)],
+    replace: bool,
+    verify: bool,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> Result<Done, Failed> {
+    run_inner(action, pairs, replace, verify, progress, cancel)
+}
+
+fn run_inner(
+    action: Action,
+    pairs: &[(PathBuf, PathBuf)],
+    replace: bool,
+    verify: bool,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+) -> Result<Done, Failed> {
     progress.set_total(0);
     let mut done = Done::default();
     for (from, to) in pairs {
@@ -429,8 +520,14 @@ pub fn run_with(
             }
         }
         let r = match action {
-            Action::Copy => copy_one(from, to, progress, cancel),
-            Action::Move => move_one(from, to, progress, cancel),
+            Action::Copy => copy_one(from, to, progress, cancel).and_then(|()| {
+                if verify {
+                    verify_pair(from, to)
+                } else {
+                    Ok(())
+                }
+            }),
+            Action::Move => move_one(from, to, progress, cancel, verify),
         };
         if let Err(cause) = r {
             return Err(Failed {
@@ -490,8 +587,8 @@ fn add_to_zip<W: Write + io::Seek>(
         return Ok(true);
     }
     let md = std::fs::metadata(src).map_err(|e| (src.to_path_buf(), e))?;
-    let opts =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     if md.is_dir() {
         let dir_name = format!("{}/", zip_name(name));
         zip.add_directory(dir_name.as_str(), opts)
@@ -1025,8 +1122,13 @@ mod tests {
             .unwrap(),
             vec![(a.clone(), into.join("a 2.txt"))]
         );
-        let pairs =
-            plan_with(std::slice::from_ref(&a), &into, Action::Copy, Conflict::Replace).unwrap();
+        let pairs = plan_with(
+            std::slice::from_ref(&a),
+            &into,
+            Action::Copy,
+            Conflict::Replace,
+        )
+        .unwrap();
         assert_eq!(pairs, vec![(a.clone(), into.join("a.txt"))]);
         run_with(
             Action::Copy,
@@ -1040,8 +1142,13 @@ mod tests {
         assert_eq!(fs::read(&a).unwrap(), b"new");
 
         // Copying into the same folder keeps both even under Replace.
-        let pairs =
-            plan_with(std::slice::from_ref(&a), &src, Action::Copy, Conflict::Replace).unwrap();
+        let pairs = plan_with(
+            std::slice::from_ref(&a),
+            &src,
+            Action::Copy,
+            Conflict::Replace,
+        )
+        .unwrap();
         assert_eq!(pairs, vec![(a.clone(), src.join("a 2.txt"))]);
         run_with(
             Action::Copy,
@@ -1085,10 +1192,7 @@ mod tests {
             &CancelFlag::new(),
         )
         .unwrap();
-        assert_eq!(
-            fs::read(into.join("box").join("in.txt")).unwrap(),
-            b"fresh"
-        );
+        assert_eq!(fs::read(into.join("box").join("in.txt")).unwrap(), b"fresh");
         assert!(!into.join("box").join("stale.txt").exists());
         assert!(!src.join("box").exists());
 
@@ -1096,15 +1200,259 @@ mod tests {
         write(&src.join("race.txt"), "mine");
         write(&into.join("race.txt"), "theirs");
         let race = vec![(src.join("race.txt"), into.join("race.txt"))];
-        let failed = run(
+        let failed = run(Action::Copy, &race, &Counter::default(), &CancelFlag::new()).unwrap_err();
+        assert_eq!(failed.cause.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(into.join("race.txt")).unwrap(), b"theirs");
+    }
+
+    #[test]
+    fn one_replace_choice_resolves_every_collision_in_the_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+        write(&a, "new a");
+        write(&b, "new b");
+        write(&into.join("a.txt"), "old a");
+        write(&into.join("b.txt"), "old b");
+        let paths = vec![a.clone(), b.clone()];
+        assert_eq!(conflicts(&paths, &into).len(), 2);
+
+        // One Replace policy settles both taken names the same way, without asking again.
+        let pairs = plan_with(&paths, &into, Action::Copy, Conflict::Replace).unwrap();
+        assert_eq!(
+            pairs,
+            vec![
+                (a.clone(), into.join("a.txt")),
+                (b.clone(), into.join("b.txt"))
+            ]
+        );
+        run_with(
             Action::Copy,
-            &race,
+            &pairs,
+            true,
             &Counter::default(),
             &CancelFlag::new(),
         )
+        .unwrap();
+        assert_eq!(fs::read(into.join("a.txt")).unwrap(), b"new a");
+        assert_eq!(fs::read(into.join("b.txt")).unwrap(), b"new b");
+        assert_eq!(fs::read(&a).unwrap(), b"new a");
+        assert_eq!(fs::read(&b).unwrap(), b"new b");
+
+        // KeepBoth likewise applies to the whole batch: both incoming names are numbered.
+        let pairs = plan_with(&paths, &into, Action::Copy, Conflict::KeepBoth).unwrap();
+        assert_eq!(
+            pairs,
+            vec![
+                (a.clone(), into.join("a 2.txt")),
+                (b.clone(), into.join("b 2.txt"))
+            ]
+        );
+    }
+
+    #[test]
+    fn undo_a_move_returns_each_item_to_its_original_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.txt");
+        write(&a, "alpha");
+        let pairs = vec![(a.clone(), into.join("a.txt"))];
+        let done = run_with(
+            Action::Move,
+            &pairs,
+            false,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert!(!a.exists());
+        let Undo::MoveBack(back) = undo(Action::Move, &done) else {
+            panic!("a move must wind back by moving");
+        };
+        assert_eq!(back, vec![(into.join("a.txt"), a.clone())]);
+        run_with(
+            Action::Move,
+            &back,
+            false,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+        assert!(!into.join("a.txt").exists());
+    }
+
+    #[test]
+    fn undo_a_copy_lists_the_copies_for_the_trash_and_keeps_the_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+        write(&a, "alpha");
+        write(&b, "beta");
+        let pairs = vec![
+            (a.clone(), into.join("a.txt")),
+            (b.clone(), into.join("b.txt")),
+        ];
+        let done = run_with(
+            Action::Copy,
+            &pairs,
+            false,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            undo(Action::Copy, &done),
+            Undo::Trash(vec![into.join("a.txt"), into.join("b.txt")])
+        );
+        // The sources were never touched.
+        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+        assert_eq!(fs::read(&b).unwrap(), b"beta");
+
+        // A cancelled job undoes only the part it carried out.
+        let part = Done {
+            pairs: vec![(a.clone(), into.join("a.txt"))],
+            files: 1,
+            bytes: 5,
+            cancelled: true,
+        };
+        assert_eq!(
+            undo(Action::Copy, &part),
+            Undo::Trash(vec![into.join("a.txt")])
+        );
+    }
+
+    /// A progress that corrupts the destination after each file is copied, to stand in for a copy
+    /// that landed wrong: the bytes are counted, then the destination is overwritten.
+    struct Corrupt(Counter, PathBuf);
+
+    impl Progress for Corrupt {
+        fn set_total(&self, total: u64) {
+            self.0.set_total(total);
+        }
+        fn set_done(&self, done: u64) {
+            self.0.set_done(done);
+        }
+        fn add(&self, n: u64) {
+            self.0.add(n);
+            let _ = fs::write(&self.1, b"corrupted");
+        }
+        fn done(&self) -> u64 {
+            self.0.done()
+        }
+        fn total(&self) -> u64 {
+            self.0.total()
+        }
+    }
+
+    #[test]
+    fn verify_a_copy_passes_when_the_bytes_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.txt");
+        write(&a, "alpha");
+        let pairs = vec![(a.clone(), into.join("a.txt"))];
+        run_with_verify(
+            Action::Copy,
+            &pairs,
+            false,
+            true,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(fs::read(into.join("a.txt")).unwrap(), b"alpha");
+        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+
+        // A whole folder is checked file by file at the matching relative place.
+        let tree = src.join("tree");
+        write(&tree.join("x.txt"), "xx");
+        write(&tree.join("sub").join("y.txt"), "yy");
+        let pairs = vec![(tree.clone(), into.join("tree"))];
+        run_with_verify(
+            Action::Copy,
+            &pairs,
+            false,
+            true,
+            &Counter::default(),
+            &CancelFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(fs::read(into.join("tree").join("x.txt")).unwrap(), b"xx");
+        assert_eq!(
+            fs::read(into.join("tree").join("sub").join("y.txt")).unwrap(),
+            b"yy"
+        );
+    }
+
+    #[test]
+    fn verify_a_copy_fails_when_the_destination_does_not_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.txt");
+        write(&a, "alpha");
+        let pairs = vec![(a.clone(), into.join("a.txt"))];
+        let corrupt = Corrupt(Counter::default(), into.join("a.txt"));
+        let err = run_with_verify(
+            Action::Copy,
+            &pairs,
+            false,
+            true,
+            &corrupt,
+            &CancelFlag::new(),
+        )
         .unwrap_err();
-        assert_eq!(failed.cause.kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(fs::read(into.join("race.txt")).unwrap(), b"theirs");
+        assert_eq!(err.item, a);
+        assert!(err.cause.to_string().contains("mismatch"));
+        // The source is never touched by a copy, even one that fails its check.
+        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+        assert!(err.done.pairs.is_empty());
+    }
+
+    #[test]
+    fn verify_before_remove_keeps_the_source_when_the_copy_is_wrong() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.txt");
+        write(&a, "alpha");
+        let to = into.join("a.txt");
+        let corrupt = Corrupt(Counter::default(), to.clone());
+        let r = copy_verify_remove(&a, &to, &corrupt, &CancelFlag::new(), true);
+        assert!(r.is_err());
+        // The check ran before the delete, so the source is still there to try again.
+        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+
+        // With the bytes matching, the same path copies, checks and then removes the source.
+        let b = src.join("b.txt");
+        write(&b, "beta");
+        copy_verify_remove(
+            &b,
+            &into.join("b.txt"),
+            &Counter::default(),
+            &CancelFlag::new(),
+            true,
+        )
+        .unwrap();
+        assert!(!b.exists());
+        assert_eq!(fs::read(into.join("b.txt")).unwrap(), b"beta");
     }
 
     struct StopProgress(Counter, CancelFlag);
@@ -1155,10 +1503,7 @@ mod tests {
         let target = p.join("tree.zip");
         let (pr, cancel) = (Counter::default(), CancelFlag::new());
         let done = compress(std::slice::from_ref(&tree), &target, &pr, &cancel).unwrap();
-        assert_eq!(
-            (done.files, done.bytes, done.cancelled),
-            (2, 10, false)
-        );
+        assert_eq!((done.files, done.bytes, done.cancelled), (2, 10, false));
         assert_eq!((pr.done(), pr.total()), (10, 10));
         let mut z = read_zip(&target);
         assert!(z.by_name("tree/").is_ok());

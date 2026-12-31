@@ -34,6 +34,8 @@ pub mod fields_panel;
 pub mod file_icons;
 pub mod file_info;
 pub mod file_ops;
+pub mod file_queue;
+pub mod file_workspace;
 pub mod filter_panel;
 pub mod find_in_files;
 pub mod fold;
@@ -567,7 +569,7 @@ pub struct VerilumeApp {
     untitled: usize,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
-    waker: Waker,
+    pub(crate) waker: Waker,
     pub settings: Settings,
     goto: Option<GotoDialog>,
     confirm: Option<Confirm>,
@@ -764,6 +766,10 @@ pub struct VerilumeApp {
     pub file_index: quick_open::FileIndex,
     /// The side bar's New file, Rename and Move to the trash.
     pub file_ops: file_ops::FileOps,
+    /// The copy/move jobs waiting, running and finished, one worker at a time.
+    pub file_queue: file_queue::FileQueue,
+    /// View → File workspace: two folders side by side around the editor.
+    pub file_ws: file_workspace::FileWorkspace,
     /// Native clipboard chords and their releases, shared by every key consumer.
     pub clip_keys: clip_keys::ClipKeys,
     /// File → Open remote file or URL, and the remote files followed.
@@ -1402,6 +1408,8 @@ impl VerilumeApp {
             quick_open: None,
             file_index: Default::default(),
             file_ops: Default::default(),
+            file_queue: Default::default(),
+            file_ws: Default::default(),
             clip_keys: Default::default(),
             remote: Default::default(),
             symbols: None,
@@ -3671,6 +3679,8 @@ impl eframe::App for VerilumeApp {
         self.announce_results();
         self.json_crumb_tick(&ctx);
         self.folder_tick(&ctx, modal_open);
+        self.workspace_tick();
+        self.queue_tick();
         self.remote_tick();
         self.alerts_tick(&ctx);
         self.records_tick();
@@ -3898,7 +3908,6 @@ impl eframe::App for VerilumeApp {
         let mut table_actions = Vec::new();
         let hl = self.view_highlights(ui.visuals().dark_mode);
         let link_partner = self.linked_partner();
-        let font_size = &mut self.settings.font_size;
         let syntax = self.settings.syntax;
         let show_ws = text_view::ShowWs {
             text: self.settings.show_ws,
@@ -3916,6 +3925,12 @@ impl eframe::App for VerilumeApp {
         let mut hex_notice = None;
         let pane_focus = !modal_open && !self.folder.key_focus;
         egui::CentralPanel::no_frame().show(ui, |ui| {
+            // The file workspace takes the central area; the document tabs stay behind it.
+            if self.file_ws.visible {
+                self.workspace_panel(ui, pane_focus && !menu_shown, modal_open);
+                return;
+            }
+            let font_size = &mut self.settings.font_size;
             // Two linked logs side by side; the right one follows and takes no keys.
             if let Some(pi) = link_partner {
                 let (a, b) = time_link::pair_mut(&mut self.docs, self.active, pi);
@@ -4228,6 +4243,7 @@ impl eframe::App for VerilumeApp {
         self.palette_window(&ctx);
         self.quick_open_window(&ctx);
         self.file_ops_window(&ctx);
+        self.file_queue_window(&ctx);
         self.remote_window(&ctx);
         self.log_sources_window(&ctx);
         self.alerts_window(&ctx);

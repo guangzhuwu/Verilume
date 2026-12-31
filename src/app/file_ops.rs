@@ -40,7 +40,7 @@ pub enum Job {
 }
 
 impl Job {
-    fn action(self) -> Action {
+    pub(crate) fn action(self) -> Action {
         match self {
             Job::Move => Action::Move,
             Job::Copy | Job::Dupe => Action::Copy,
@@ -73,6 +73,8 @@ pub struct FileJob {
     pub done: Done,
     /// The item the file system refused, with its reason, and what did happen before it.
     pub failed: Option<(PathBuf, String)>,
+    /// Whether this job winds a finished transfer back rather than carrying a plan forward.
+    pub undo: bool,
 }
 
 /// The dialog asking for a name.
@@ -478,7 +480,7 @@ impl VerilumeApp {
         paths: Vec<PathBuf>,
         clears_clip: bool,
     ) {
-        if paths.is_empty() || self.file_ops.busy.is_some() {
+        if paths.is_empty() {
             return;
         }
         let pairs = match dir.as_deref() {
@@ -511,7 +513,7 @@ impl VerilumeApp {
         clears_clip: bool,
         conflict: Conflict,
     ) {
-        if paths.is_empty() || self.file_ops.busy.is_some() {
+        if paths.is_empty() {
             return;
         }
         let pairs = match dir.as_deref() {
@@ -547,29 +549,29 @@ impl VerilumeApp {
         for (id, _) in &closed {
             self.close_tab(*id, true);
         }
-        let action = job.action();
-        let label = job.label().to_string();
         let replace = conflict == Conflict::Replace && job != Job::Dupe;
-        let id = self.spawn_task(label, move |progress, cancel| {
-            let (done, failed) =
-                match verilume::fsops::run_with(action, &pairs, replace, progress, cancel) {
-                    Ok(d) => (d, None),
-                    Err(f) => {
-                        let e = super::friendly_io(&f.cause, &f.item);
-                        (f.done, Some((f.item, e)))
-                    }
-                };
-            super::tasks::TaskOutcome::FileJob(Box::new(FileJob {
-                job,
-                dir,
-                parents,
-                tabs,
-                clears_clip,
-                done,
-                failed,
-            }))
+        self.next_task += 1;
+        let id = self.next_task;
+        let waker = self.waker.clone();
+        self.enqueue_file_job(super::file_queue::QueueJob {
+            id,
+            job,
+            dir,
+            parents,
+            tabs,
+            clears_clip,
+            pairs,
+            replace,
+            state: super::file_queue::JobState::Queued,
+            done: Done::default(),
+            failed: None,
+            progress: verilume::jobs::Progress::default().with_waker(waker),
+            cancel: verilume::jobs::CancelToken::new(),
+            pause: verilume::jobs::CancelToken::new(),
+            undo: None,
+            undone: false,
+            verify: self.file_queue.verify,
         });
-        self.file_ops.busy = Some(id);
     }
 
     /// Compress: writes the chosen items into a new free-named zip beside the first one, on a
@@ -633,18 +635,22 @@ impl VerilumeApp {
     }
 
     /// What a finished paste leaves in the window: the folders it changed read again, the tabs of
-    /// the moved files opened where their files are, and a sentence saying how much happened.
-    pub(crate) fn on_file_job(&mut self, j: FileJob) {
-        self.file_ops.busy = None;
+    /// the moved files opened where their files are, and the clipboard a finished cut clears.
+    pub(crate) fn refresh_after_file_job(&mut self, j: &FileJob) {
         self.move_expanded(&rename::Carried::new(&j.done.pairs));
         self.reopen_tabs(&j.tabs, &j.done.pairs);
         for p in &j.parents {
             self.reread(p);
         }
+        self.refresh_workspace(&j.parents, j.dir.as_deref(), &j.done.pairs);
         // A cut that did not finish keeps its paths: the user can point the rest somewhere else.
         if j.clears_clip && j.failed.is_none() && !j.done.cancelled {
             self.file_ops.clip = None;
         }
+    }
+
+    /// The sentence a finished paste says: how much happened, or why the file system refused.
+    pub(crate) fn announce_file_job(&mut self, j: &FileJob) {
         let folder = j.dir.as_deref().map(name_of).unwrap_or_default();
         if let Some((item, e)) = &j.failed {
             let name = name_of(item);
@@ -664,19 +670,27 @@ impl VerilumeApp {
         } else {
             trf("{n} files", &[("n", &n.to_string())])
         };
-        let text = match (j.job, j.done.cancelled) {
-            (Job::Move, false) => trf(
-                "Moved {what} into “{folder}”.",
-                &[("what", &what), ("folder", &folder)],
-            ),
-            (Job::Move, true) => trf("Cancelled; moved {what}.", &[("what", &what)]),
-            (Job::Copy, false) => trf(
-                "Copied {what} into “{folder}”.",
-                &[("what", &what), ("folder", &folder)],
-            ),
-            (Job::Copy, true) => trf("Cancelled; copied {what}.", &[("what", &what)]),
-            (Job::Dupe, false) => trf("Duplicated {what}.", &[("what", &what)]),
-            (Job::Dupe, true) => trf("Cancelled; duplicated {what}.", &[("what", &what)]),
+        let text = if j.undo {
+            if j.done.cancelled {
+                trf("Cancelled; undone {what}.", &[("what", &what)])
+            } else {
+                trf("Undone {what}.", &[("what", &what)])
+            }
+        } else {
+            match (j.job, j.done.cancelled) {
+                (Job::Move, false) => trf(
+                    "Moved {what} into “{folder}”.",
+                    &[("what", &what), ("folder", &folder)],
+                ),
+                (Job::Move, true) => trf("Cancelled; moved {what}.", &[("what", &what)]),
+                (Job::Copy, false) => trf(
+                    "Copied {what} into “{folder}”.",
+                    &[("what", &what), ("folder", &folder)],
+                ),
+                (Job::Copy, true) => trf("Cancelled; copied {what}.", &[("what", &what)]),
+                (Job::Dupe, false) => trf("Duplicated {what}.", &[("what", &what)]),
+                (Job::Dupe, true) => trf("Cancelled; duplicated {what}.", &[("what", &what)]),
+            }
         };
         self.notify(text, None);
     }

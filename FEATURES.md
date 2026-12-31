@@ -1902,6 +1902,20 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   and moves the choice inside. Out of scope, so the side bar is not a replacement for Finder:
   Quick Look previews, Finder tags, Share/AirDrop, the system's "Open With…" chooser, aliases,
   undoing copy, move or trash beyond the OS Trash and external Finder drag sources.
+- **A file workspace: two folders side by side** (View → File workspace, Ctrl+Alt+E; the columns
+  button in the toolbar): the navigation shell around the editor — two folder panes, each read on
+  a worker with only the rows on screen drawn, each with its own folder tabs (**+** new, **×**
+  close, click to switch, **⇉** split the current folder into the other pane), a filter that
+  narrows as you type (`*.md`, `a?.txt` or a substring, case-insensitive; Esc clears), a path bar
+  with `~`, `file://` urls and Tab completion, and back/forward/up. Double-click opens a file as a
+  document tab or steps into a folder. F5 copies and F6 moves the choice into the other pane;
+  Option+Tab hops panes. The copy/move queue runs one job at a time with progress, Cancel,
+  Pause/Resume between items and Retry of a failed job's remaining pairs; a taken name asks Keep
+  Both / Replace once for the whole batch. A finished job offers **Undo** (a move puts every item
+  back where it was, a copy sends the copies to the Trash) and **Verify copies** checks the
+  destination's SHA-256 against the source after each copy — a move across volumes verifies before
+  it removes the source — and fails the job on a mismatch. The panes refresh when a job lands, and
+  a pane inside a moved folder follows it.
 - **Remote files and URLs** (File → Open in another way → Open remote file or URL…, Ctrl+Shift+U, or on the command
   line): `user@server:/var/log/app.log` or `ssh://user@server:2222/path` is read with the
   system's `ssh` and your keys or agent (no password prompts); `https://…` addresses over the

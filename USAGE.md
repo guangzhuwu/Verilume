@@ -1281,10 +1281,15 @@ outline, scroll to a heading and click it to jump to that section.
 | Ctrl/Cmd+Shift+N, Ctrl+Alt+N (Ctrl+Option+N on macOS) (side bar) | New folder in the open or chosen folder |
 | Control+Command+N (macOS side bar) | New Folder with Selection |
 | Ctrl/Cmd+I / Ctrl/Cmd+A (side bar) | Get Info for one chosen row / select every row shown |
+| Ctrl+Alt+E | File workspace: two folder panes side by side (View → File workspace) |
+| F5 / F6 (file workspace) | Copy / move the chosen rows into the other pane |
+| Alt/Option+Tab (file workspace) | Hop to the other pane |
+| Arrows, Home, End, Enter, Backspace (file workspace) | Walk the rows, open the chosen row, go to the parent folder |
+| Ctrl/Cmd+A / Esc (file workspace) | Select every row shown / clear the filter and the choice |
 | F12 | Performance overlay (frame time, private memory, index size) |
 
 View → View mode → Hex view (File → Open in another way → Open in hex view… opens a file in it; there Shift+arrows or a drag
-select bytes and Ctrl+C copies them as hex), View → Follow file → Follow (tail), View → Appearance → Syntax highlighting,
+select bytes and Ctrl+C copies them as hex), View → File workspace, View → Follow file → Follow (tail), View → Appearance → Syntax highlighting,
 View → Appearance → ANSI colours, View → Marks → Right-to-left text in reading order, File → Open recent,
 File → Comparison → Compare with…, File → Comparison → Compare folders…, File → Audit & Repair → Find duplicate files…, File → File in the system → Rename files…, File → Audit & Repair → Repair records from a patch file…,
 File → Reopen with encoding, File → Save options → Line endings on save,

@@ -14094,7 +14094,7 @@ r-2
                         Step::Wait
                     }
                     4 => {
-                        if read(&cut) != "alpha\n" || b.exists() {
+                        if read(&cut) != "alpha\n" || b.exists() || app.file_ops.busy.is_some() {
                             return if late {
                                 Step::Fail(format!(
                                     "{cut:?} holds {:?}, {b:?} still there: {}",
@@ -14156,6 +14156,126 @@ r-2
                             stayed,
                             format!("the unsaved file stayed where it was: {stayed}"),
                         )
+                    }
+                }
+            }),
+        );
+        s(
+            "file conflict: one Replace answers every taken name in the batch",
+            Box::new(|app, c| {
+                let root = c.file("confbatch");
+                let a = root.join("a.txt");
+                let b = root.join("b.txt");
+                let dest = root.join("in");
+                let da = dest.join("a.txt");
+                let db = dest.join("b.txt");
+                let late = c.waited() > Duration::from_secs(20);
+                let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.close_folder();
+                    app.file_ops.clip = None;
+                    app.file_queue = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                let rect = |app: &VerilumeApp, p: &Path| {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&dest)
+                            .and_then(|_| std::fs::write(&a, "new a\n"))
+                            .and_then(|_| std::fs::write(&b, "new b\n"))
+                            .and_then(|_| std::fs::write(&da, "old a\n"))
+                            .and_then(|_| std::fs::write(&db, "old b\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(r) = rect(app, &a) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the side bar rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(r.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let Some(r) = rect(app, &b) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the second row did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(r.center(), CTRL);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if app.folder.selected != vec![a.clone(), b.clone()] {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the two rows were not chosen".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        app.set_clip(vec![a.clone(), b.clone()], false);
+                        app.paste_files(dest.clone());
+                        let asked = app.test_has_conflict();
+                        let chosen = app.test_resolve_conflict(verilume::fsops::Conflict::Replace);
+                        c.mark = 4;
+                        if !asked || !chosen {
+                            leave(app, &root);
+                            return Step::Fail(format!("conflict asked {asked}, chosen {chosen}"));
+                        }
+                        Step::Wait
+                    }
+                    4 => {
+                        let landed = app.file_ops.busy.is_none()
+                            && read(&da) == "new a\n"
+                            && read(&db) == "new b\n";
+                        if !landed {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the batch did not land both replacements".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // One Replace settled both taken names: no numbered leftovers, the sources
+                        // stay (a copy), and the question was not asked a second time.
+                        let all = read(&da) == "new a\n"
+                            && read(&db) == "new b\n"
+                            && a.is_file()
+                            && b.is_file()
+                            && !dest.join("a 2.txt").exists()
+                            && !dest.join("b 2.txt").exists()
+                            && !app.test_has_conflict();
+                        leave(app, &root);
+                        if all {
+                            Step::Next
+                        } else {
+                            Step::Fail("Replace did not apply to the whole batch".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
                     }
                 }
             }),
@@ -19725,6 +19845,655 @@ r-2
                         }
                     }
                     _ => Step::Next,
+                }
+            }),
+        );
+        s(
+            "file workspace: F5 copies and F6 moves across panes and both listings refresh",
+            Box::new(|app, c| {
+                use crate::app::file_workspace::Side;
+                let root = c.file("wspanes");
+                let src = root.join("src");
+                let dst = root.join("dst");
+                let a = src.join("a.txt");
+                let b = src.join("b.txt");
+                let ca = dst.join("a.txt");
+                let cb = dst.join("b.txt");
+                let late = c.waited() > Duration::from_secs(12);
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.file_ws = Default::default();
+                    app.file_queue = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                let rect = |app: &mut VerilumeApp, side: Side, p: &Path| {
+                    app.file_ws
+                        .pane(side)
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                let listed = |app: &mut VerilumeApp, side: Side, p: &Path| {
+                    app.file_ws.pane(side).shown().iter().any(|e| e.path == p)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&src)
+                            .and_then(|_| std::fs::create_dir_all(&dst))
+                            .and_then(|_| std::fs::write(&a, "alpha\n"))
+                            .and_then(|_| std::fs::write(&b, "beta\n"));
+                        if made.is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.file_ws = Default::default();
+                        app.toggle_workspace();
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).navigate(src.clone(), &waker);
+                        app.file_ws.pane(Side::Right).navigate(dst.clone(), &waker);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(ra) = rect(app, Side::Left, &a) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the left pane rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(ra.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let chosen = app.file_ws.pane(Side::Left).selected == vec![a.clone()];
+                        if !chosen || app.file_ws.active != Side::Left {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the click did not choose the row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F5, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let landed = ca.is_file() && a.is_file() && app.file_ops.busy.is_none();
+                        if !landed || !listed(app, Side::Right, &ca) {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("F5 did not copy across and refresh".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if std::fs::read_to_string(&ca).ok().as_deref() != Some("alpha\n") {
+                            leave(app, &root);
+                            return Step::Fail("the copied file differs".into());
+                        }
+                        let Some(rb) = rect(app, Side::Left, &b) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the second row did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(rb.center(), NONE);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if app.file_ws.pane(Side::Left).selected != vec![b.clone()] {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the second row was not chosen".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F6, NONE);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        let landed = cb.is_file() && !b.exists() && app.file_ops.busy.is_none();
+                        let fresh = !listed(app, Side::Left, &b)
+                            && listed(app, Side::Left, &a)
+                            && listed(app, Side::Right, &cb);
+                        if !landed || !fresh {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("F6 did not move across and refresh".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if std::fs::read_to_string(&cb).ok().as_deref() != Some("beta\n") {
+                            leave(app, &root);
+                            return Step::Fail("the moved file differs".into());
+                        }
+                        c.key(Key::Tab, ALT);
+                        c.mark = 6;
+                        Step::Wait
+                    }
+                    6 => {
+                        if app.file_ws.active == Side::Right {
+                            leave(app, &root);
+                            Step::Next
+                        } else if late {
+                            leave(app, &root);
+                            Step::Fail("Option+Tab did not hop panes".into())
+                        } else {
+                            Step::Wait
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
+                }
+            }),
+        );
+        s(
+            "file queue: two pastes queue in order and the panel lists both jobs",
+            Box::new(|app, c| {
+                use crate::app::file_queue::JobState;
+                use crate::app::file_workspace::Side;
+                let root = c.file("wqueue");
+                let src = root.join("src");
+                let dst = root.join("dst");
+                let a = src.join("a.txt");
+                let b = src.join("b.txt");
+                let ca = dst.join("a.txt");
+                let cb = dst.join("b.txt");
+                let late = c.waited() > Duration::from_secs(12);
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.file_ws = Default::default();
+                    app.file_queue = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                let rect = |app: &mut VerilumeApp, p: &Path| {
+                    app.file_ws
+                        .pane(Side::Left)
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                let listed = |app: &mut VerilumeApp, side: Side, p: &Path| {
+                    app.file_ws.pane(side).shown().iter().any(|e| e.path == p)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&src)
+                            .and_then(|_| std::fs::create_dir_all(&dst))
+                            .and_then(|_| std::fs::write(&a, "alpha\n"))
+                            .and_then(|_| std::fs::write(&b, "beta\n"));
+                        if made.is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.file_ws = Default::default();
+                        app.file_queue = Default::default();
+                        app.toggle_workspace();
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).navigate(src.clone(), &waker);
+                        app.file_ws.pane(Side::Right).navigate(dst.clone(), &waker);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(ra) = rect(app, &a) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the left pane rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(ra.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.file_ws.pane(Side::Left).selected != vec![a.clone()] {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the click did not choose the first row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F5, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        // Wait for the first paste to land and refresh before choosing the second
+                        // row, so the landing's reread does not clear the choice just made.
+                        let settled = ca.is_file()
+                            && a.is_file()
+                            && app.file_ops.busy.is_none()
+                            && listed(app, Side::Right, &ca);
+                        let Some(rb) = rect(app, &b) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the second row did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        if !settled || app.file_queue.jobs.is_empty() {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the first paste did not enqueue and land".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // The queue panel floats over the panes; dismiss it so the click reaches
+                        // the row. The next paste opens it again.
+                        app.file_queue.open = false;
+                        c.click(rb.center(), NONE);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if app.file_ws.pane(Side::Left).selected != vec![b.clone()] {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the second row was not chosen".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F5, NONE);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        let landed = ca.is_file()
+                            && cb.is_file()
+                            && app.file_ops.busy.is_none()
+                            && app.file_queue.jobs.len() == 2;
+                        if !landed {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the two pastes did not both land".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let ids: Vec<u64> = app.file_queue.jobs.iter().map(|j| j.id).collect();
+                        let order = app.file_queue.jobs[0].pairs[0].0 == a
+                            && app.file_queue.jobs[1].pairs[0].0 == b;
+                        let done = app
+                            .file_queue
+                            .jobs
+                            .iter()
+                            .all(|j| j.state == JobState::Done);
+                        let painted = app.file_queue.open && app.file_queue.drawn == ids;
+                        let content = std::fs::read_to_string(&ca).ok().as_deref()
+                            == Some("alpha\n")
+                            && std::fs::read_to_string(&cb).ok().as_deref() == Some("beta\n");
+                        leave(app, &root);
+                        if order && done && painted && content {
+                            Step::Next
+                        } else {
+                            Step::Fail("the queue panel did not list both jobs in order".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
+                }
+            }),
+        );
+        s(
+            "file undo: a finished move is wound back from the queue",
+            Box::new(|app, c| {
+                use crate::app::file_queue::JobState;
+                use crate::app::file_workspace::Side;
+                let root = c.file("wundo");
+                let src = root.join("src");
+                let dst = root.join("dst");
+                let a = src.join("a.txt");
+                let moved = dst.join("a.txt");
+                let late = c.waited() > Duration::from_secs(12);
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.file_ws = Default::default();
+                    app.file_queue = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                let rect = |app: &mut VerilumeApp, p: &Path| {
+                    app.file_ws
+                        .pane(Side::Left)
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&src)
+                            .and_then(|_| std::fs::create_dir_all(&dst))
+                            .and_then(|_| std::fs::write(&a, "alpha\n"));
+                        if made.is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.file_ws = Default::default();
+                        app.file_queue = Default::default();
+                        app.toggle_workspace();
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).navigate(src.clone(), &waker);
+                        app.file_ws.pane(Side::Right).navigate(dst.clone(), &waker);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(ra) = rect(app, &a) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the left pane rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(ra.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.file_ws.pane(Side::Left).selected != vec![a.clone()] {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the click did not choose the row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F6, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let landed = moved.is_file()
+                            && !a.exists()
+                            && app.file_ops.busy.is_none()
+                            && app.file_queue.jobs.len() == 1
+                            && app.file_queue.jobs[0].state == JobState::Done;
+                        if !landed {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the move did not land".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let id = app.file_queue.jobs[0].id;
+                        app.enqueue_undo(id);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        let undo = app.file_queue.jobs.iter().find(|j| j.undo.is_some());
+                        let wound = undo.is_some_and(|j| j.state == JobState::Done)
+                            && a.is_file()
+                            && !moved.exists()
+                            && app.file_ops.busy.is_none();
+                        if !wound {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the undo did not wind the move back".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let orig_undone = app.file_queue.jobs[0].undone;
+                        let content =
+                            std::fs::read_to_string(&a).ok().as_deref() == Some("alpha\n");
+                        leave(app, &root);
+                        if orig_undone && content {
+                            Step::Next
+                        } else {
+                            Step::Fail("the source was not restored intact".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
+                }
+            }),
+        );
+        s(
+            "file tabs: folder tabs switch, split to the other pane and close",
+            Box::new(|app, c| {
+                use crate::app::file_workspace::Side;
+                let root = c.file("wtabs");
+                let src = root.join("src");
+                let dst = root.join("dst");
+                let a = src.join("a.txt");
+                let b = dst.join("b.txt");
+                let late = c.waited() > Duration::from_secs(12);
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.file_ws = Default::default();
+                    app.file_queue = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                let painted = |app: &mut VerilumeApp, side: Side, p: &Path| {
+                    app.file_ws.pane(side).drawn.iter().any(|(q, _)| q == p)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&src)
+                            .and_then(|_| std::fs::create_dir_all(&dst))
+                            .and_then(|_| std::fs::write(&a, "alpha\n"))
+                            .and_then(|_| std::fs::write(&b, "beta\n"));
+                        if made.is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.file_ws = Default::default();
+                        app.file_queue = Default::default();
+                        app.toggle_workspace();
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).navigate(src.clone(), &waker);
+                        app.file_ws.pane(Side::Right).navigate(dst.clone(), &waker);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if !painted(app, Side::Left, &a) || !painted(app, Side::Right, &b) {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the pane rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).open_tab(dst.clone(), &waker);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let pane = app.file_ws.pane(Side::Left);
+                        let opened = pane.cwd == dst
+                            && pane.tabs == vec![src.clone(), dst.clone()]
+                            && pane.tab == 1
+                            && painted(app, Side::Left, &b);
+                        if !opened {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the new tab did not show its folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).switch_tab(0, &waker);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let back =
+                            app.file_ws.pane(Side::Left).cwd == src && painted(app, Side::Left, &a);
+                        if !back {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("switching tabs did not return to the folder".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let waker = app.waker.clone();
+                        app.file_ws.split_tab(Side::Left, &waker);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        let right = app.file_ws.pane(Side::Right);
+                        let split = right.cwd == src
+                            && right.tabs == vec![dst.clone(), src.clone()]
+                            && right.tab == 1
+                            && painted(app, Side::Right, &a);
+                        if !split {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the split did not open the folder opposite".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let waker = app.waker.clone();
+                        let left = app.file_ws.pane(Side::Left);
+                        left.close_tab(1, &waker);
+                        let closed =
+                            left.tabs == vec![src.clone()] && left.tab == 0 && left.cwd == src;
+                        leave(app, &root);
+                        if closed {
+                            Step::Next
+                        } else {
+                            Step::Fail("closing the tab left the pane astray".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
+                }
+            }),
+        );
+        s(
+            "file verify: a checked copy lands with matching bytes",
+            Box::new(|app, c| {
+                use crate::app::file_queue::JobState;
+                use crate::app::file_workspace::Side;
+                let root = c.file("wverify");
+                let src = root.join("src");
+                let dst = root.join("dst");
+                let a = src.join("a.txt");
+                let ca = dst.join("a.txt");
+                let late = c.waited() > Duration::from_secs(12);
+                fn leave(app: &mut VerilumeApp, root: &Path) {
+                    app.file_ws = Default::default();
+                    app.file_queue = Default::default();
+                    let _ = std::fs::remove_dir_all(root);
+                }
+                let rect = |app: &mut VerilumeApp, p: &Path| {
+                    app.file_ws
+                        .pane(Side::Left)
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&src)
+                            .and_then(|_| std::fs::create_dir_all(&dst))
+                            .and_then(|_| std::fs::write(&a, "alpha\n"));
+                        if made.is_err() {
+                            leave(app, &root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.file_ws = Default::default();
+                        app.file_queue = Default::default();
+                        app.file_queue.verify = true;
+                        app.toggle_workspace();
+                        let waker = app.waker.clone();
+                        app.file_ws.pane(Side::Left).navigate(src.clone(), &waker);
+                        app.file_ws.pane(Side::Right).navigate(dst.clone(), &waker);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(ra) = rect(app, &a) else {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the left pane rows did not appear".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(ra.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.file_ws.pane(Side::Left).selected != vec![a.clone()] {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the click did not choose the row".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::F5, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let landed = ca.is_file()
+                            && a.is_file()
+                            && app.file_ops.busy.is_none()
+                            && app.file_queue.jobs.len() == 1
+                            && app.file_queue.jobs[0].state == JobState::Done;
+                        if !landed {
+                            return if late {
+                                leave(app, &root);
+                                Step::Fail("the verified copy did not land".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let checked = app.file_queue.jobs[0].verify;
+                        let content =
+                            std::fs::read_to_string(&ca).ok().as_deref() == Some("alpha\n");
+                        leave(app, &root);
+                        if checked && content {
+                            Step::Next
+                        } else {
+                            Step::Fail("the copy was not verified or its bytes differ".into())
+                        }
+                    }
+                    _ => {
+                        leave(app, &root);
+                        Step::Next
+                    }
                 }
             }),
         );

@@ -233,6 +233,8 @@ mod tests {
         "app" / "replace_column.rs",
         "app" / "file_info.rs",
         "app" / "file_ops.rs",
+        "app" / "file_queue.rs",
+        "app" / "file_workspace.rs",
         "app" / "folder_compare.rs",
         "app" / "folder_tree.rs",
         "app" / "quick_open.rs",

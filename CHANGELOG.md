@@ -10,6 +10,23 @@ Current release notes and downloads live in
 
 ### Added
 
+- **A file workspace: two folders side by side around the editor** (View → File workspace,
+  Ctrl+Alt+E, the columns button in the toolbar): each pane reads its folder on a worker (the
+  latest navigation wins) and draws only the rows on screen, so a folder of a million files
+  never stalls the window. A pane keeps its own folder tabs — **+** opens one, **×** closes it, a
+  click switches, and **⇉** opens the current folder as a tab in the other pane — and a tab always
+  names a folder, never a document. **Filter names** narrows the listing as you type (`*.md`,
+  `a?.txt` or a plain substring, case-insensitive); Esc clears it. The path bar accepts a typed
+  path, `~` and a pasted `file://` url, with Tab completion; ←/→/↑ walk the back/forward trail and
+  the parent. Double-click opens a file as a document tab or steps into a folder; F5 copies and F6
+  moves the choice into the other pane, and Option+Tab hops panes. Copies and moves run through a
+  queue panel: one job at a time on a worker, per-job progress, Cancel, Pause and Resume between
+  items, Retry for a failed job's remaining pairs, and one Keep Both / Replace answer applied to
+  the whole batch when names collide. A finished job offers **Undo** — a move puts every item back
+  where it was, a copy sends the copies to the Trash — and **Verify copies** hashes source and
+  destination after each copy (a move across volumes verifies before removing the source),
+  failing the job on a mismatch. The panes refresh when a job lands, and a pane inside a moved
+  folder follows it.
 - **The toolbar says which view a Markdown file is in, and chooses it**: while a `.md` file (or any
   file shown as Markdown) is in front, **Edit**, **Split** and **Preview** stand between two lines
   at the right of the top bar — in the toolbar when it is shown, otherwise on the menu bar row

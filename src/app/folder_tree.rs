@@ -910,6 +910,7 @@ impl VerilumeApp {
             .as_ref()
             .map(|c| (c.paths.clone(), c.cut));
         let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
+        let trashing = self.file_ops.trashing > 0;
         // The chosen rows and the drag in flight are worked on through the frame and written back at
         // its end: the rows themselves are borrowed out of the side bar to be drawn.
         let chosen = std::mem::take(&mut self.folder.selected);
@@ -940,6 +941,7 @@ impl VerilumeApp {
                     std::slice::from_ref(&root),
                     &clip,
                     busy,
+                    trashing,
                     &mut act,
                 )
             });
@@ -1149,9 +1151,11 @@ impl VerilumeApp {
                             let at = entry.path.clone();
                             menus::context(&r, |ui| {
                                 if entry.dir {
-                                    folder_menu(ui, &at, false, &paths, &clip, busy, &mut act);
+                                    folder_menu(
+                                        ui, &at, false, &paths, &clip, busy, trashing, &mut act,
+                                    );
                                 } else {
-                                    file_menu(ui, &at, &paths, &clip, busy, &mut act);
+                                    file_menu(ui, &at, &paths, &clip, busy, trashing, &mut act);
                                 }
                             });
                             drawn.push((entry.path.clone(), r.rect));
@@ -1340,6 +1344,7 @@ fn side_button_enabled(
 
 /// The right-click menu of a folder in the side bar. `paths` are the rows it works on — the whole
 /// choice when the folder is part of it — and `dir` is where a paste puts them.
+#[allow(clippy::too_many_arguments)]
 fn folder_menu(
     ui: &mut egui::Ui,
     dir: &Path,
@@ -1347,6 +1352,7 @@ fn folder_menu(
     paths: &[PathBuf],
     clip: &Option<(Vec<PathBuf>, bool)>,
     busy: bool,
+    trashing: bool,
     act: &mut Option<Act>,
 ) {
     if ui.button(tr("New file…")).clicked() {
@@ -1371,7 +1377,7 @@ fn folder_menu(
     // Cutting the open folder would move it out from under the side bar that shows it, so the root
     // is only ever offered as something to copy.
     let own: &[PathBuf] = if root { &[] } else { paths };
-    clip_items(ui, own, dir, paths, clip, busy, act);
+    clip_items(ui, own, dir, paths, clip, busy, trashing, act);
     if !root {
         ui.separator();
         if side_button(ui, tr("Rename…"), SideAct::Rename).clicked() {
@@ -1437,8 +1443,9 @@ fn folder_menu(
 
 /// Cut, Copy, Duplicate and Paste: what the side bar's own clipboard does. The three take the rows
 /// the menu was opened on, which is a whole choice when the row is part of one; Paste puts them
-/// into the folder the menu was opened in. A run that has not answered yet disables all four, since
-/// two of them rewriting the same listings leave nobody the wiser which folder holds what.
+/// into the folder the menu was opened in. Cut and Copy wait for a run to answer; Duplicate, Paste
+/// and Move Here enqueue behind it, so only a move to the trash holds them back.
+#[allow(clippy::too_many_arguments)]
 fn clip_items(
     ui: &mut egui::Ui,
     paths: &[PathBuf],
@@ -1446,8 +1453,11 @@ fn clip_items(
     all: &[PathBuf],
     clip: &Option<(Vec<PathBuf>, bool)>,
     busy: bool,
+    trashing: bool,
     act: &mut Option<Act>,
 ) {
+    // Cut and Copy wait for a run to answer; Duplicate, Paste and Move Here enqueue behind it, so
+    // they stay offered while a job runs and only a move to the trash holds them back.
     ui.add_enabled_ui(!busy, |ui| {
         if !paths.is_empty() {
             if side_button(ui, tr("Cut"), SideAct::Cut).clicked() {
@@ -1458,13 +1468,15 @@ fn clip_items(
                 *act = Some(Act::Copy(paths.to_vec()));
                 ui.close();
             }
-            if side_button(ui, tr("Duplicate"), SideAct::Duplicate).clicked() {
-                *act = Some(Act::Duplicate(paths.to_vec()));
-                ui.close();
-            }
         } else if side_button(ui, tr("Copy"), SideAct::Copy).clicked() {
             // The open folder itself: only ever something to copy elsewhere.
             *act = Some(Act::Copy(all.to_vec()));
+            ui.close();
+        }
+    });
+    ui.add_enabled_ui(!trashing, |ui| {
+        if !paths.is_empty() && side_button(ui, tr("Duplicate"), SideAct::Duplicate).clicked() {
+            *act = Some(Act::Duplicate(paths.to_vec()));
             ui.close();
         }
         if clip.is_some() && side_button(ui, tr("Paste"), SideAct::Paste).clicked() {
@@ -1490,6 +1502,7 @@ fn file_menu(
     paths: &[PathBuf],
     clip: &Option<(Vec<PathBuf>, bool)>,
     busy: bool,
+    trashing: bool,
     act: &mut Option<Act>,
 ) {
     if side_button(ui, tr("Open"), SideAct::Open).clicked() {
@@ -1530,7 +1543,7 @@ fn file_menu(
     ui.separator();
     // A file has no folder of its own to paste into, so its own is the place.
     let into = file.parent().unwrap_or(file).to_path_buf();
-    clip_items(ui, paths, &into, paths, clip, busy, act);
+    clip_items(ui, paths, &into, paths, clip, busy, trashing, act);
     ui.separator();
     if side_button(ui, tr("Rename…"), SideAct::Rename).clicked() {
         *act = Some(Act::Rename(file.to_path_buf()));

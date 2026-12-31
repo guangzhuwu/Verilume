@@ -455,17 +455,17 @@ repository, the other is a record of a pass nobody kept.
 
 The same release has a second committed baseline for the window suite,
 `bench/gate/baseline-gui-desktop-macos-arm64.json`: the median of three repeats recorded on
-30 December 2026 on the same machine, the file in cache, 1-minute load 5.98–6.49 (raw repeats in
-`bench/2026-12-30-desktop-macos-arm64-gui/`):
+31 December 2026 on the same machine, the file in cache, 1-minute load 3.34–3.64 (raw repeats in
+`bench/2026-12-31-desktop-macos-arm64-gui/`):
 
 | Window and footprint | 1 GB file |
 | --- | --- |
-| Window created | 107.0 ms |
-| First frame / first paint | 117.2 ms / 152.9 ms |
-| Open → first screen of text | 35.1 ms |
-| Page-down frames after indexing | 1.25 ms avg, 2.86 ms worst |
-| Private memory, window open and indexed | 196 MB (196,330,648 bytes) |
-| Shipped binary | 41,238,544 bytes |
+| Window created | 92.0 ms |
+| First frame / first paint | 100.0 ms / 131.6 ms |
+| Open → first screen of text | 32.8 ms |
+| Page-down frames after indexing | 1.38 ms avg, 2.21 ms worst |
+| Private memory, window open and indexed | 199 MB (199,066,776 bytes) |
+| Shipped binary | 44,395,424 bytes |
 
 A returning launch with saved settings is recorded beside it in
 `bench/2026-12-30-desktop-macos-arm64-gui-with-state/`: its saved session restores the previously

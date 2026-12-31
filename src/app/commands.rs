@@ -205,6 +205,7 @@ pub enum Cmd {
     JsonlTable,
     Follow,
     SplitView,
+    FileWorkspace,
     Syntax,
     ShowWhitespace,
     ShowBreaks,
@@ -344,7 +345,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 199] = [
+    pub const ALL: [Cmd; 200] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -494,6 +495,7 @@ impl Cmd {
         Cmd::JsonlTable,
         Cmd::Follow,
         Cmd::SplitView,
+        Cmd::FileWorkspace,
         Cmd::Syntax,
         Cmd::ShowWhitespace,
         Cmd::ShowBreaks,
@@ -749,6 +751,7 @@ impl Cmd {
             Cmd::JsonlTable => "Open JSON Lines as table",
             Cmd::Follow => "Follow (tail) file changes",
             Cmd::SplitView => "Split view",
+            Cmd::FileWorkspace => "File workspace",
             Cmd::Syntax => "Syntax highlighting",
             Cmd::ShowWhitespace => "Show spaces and tabs",
             Cmd::ShowBreaks => "Show line breaks and end of file",
@@ -1076,6 +1079,7 @@ impl Cmd {
             Cmd::MarkdownSplit => key(CTRL_ALT, Key::M),
             Cmd::LogFields => key(CTRL_SHIFT, Key::L),
             Cmd::SplitView => key(CTRL, Key::Backslash),
+            Cmd::FileWorkspace => key(CTRL_ALT, Key::E),
             Cmd::ZoomIn => key(CTRL, Key::Equals),
             Cmd::ZoomOut => key(CTRL, Key::Minus),
             Cmd::ZoomReset => key(CTRL, Key::Num0),
@@ -1468,7 +1472,7 @@ pub(crate) fn palette_matches(query: &str, cmd: Cmd) -> bool {
     )
 }
 
-fn text_field_focused(ctx: &egui::Context) -> bool {
+pub(super) fn text_field_focused(ctx: &egui::Context) -> bool {
     ctx.memory(|m| m.focused())
         .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
 }
@@ -1526,7 +1530,7 @@ impl VerilumeApp {
                     return;
                 }
                 Cmd::Paste => {
-                    if !busy {
+                    if self.file_ops.trashing == 0 {
                         if let Some(dir) = self.sidebar_dir() {
                             self.paste_files(dir);
                         }
@@ -1807,6 +1811,7 @@ impl VerilumeApp {
                 self.persist_state();
             }
             Cmd::SplitView => doc(self).into_iter().for_each(toggle_split),
+            Cmd::FileWorkspace => self.toggle_workspace(),
             Cmd::CompareSideBySide => {
                 self.side_by_side = !self.side_by_side;
                 if self.side_by_side && self.diff.is_none() {
@@ -1964,6 +1969,7 @@ impl VerilumeApp {
             Cmd::LogFields => self.fields.open,
             Cmd::Follow => d.is_some_and(|d| d.follow),
             Cmd::SplitView => d.is_some_and(|d| d.split.is_some()),
+            Cmd::FileWorkspace => self.file_ws.visible,
             Cmd::CompareSideBySide => self.side_by_side,
             Cmd::Syntax => self.settings.syntax,
             Cmd::ShowWhitespace => {
@@ -2073,6 +2079,7 @@ impl VerilumeApp {
                 | Cmd::LogFields
                 | Cmd::Follow
                 | Cmd::SplitView
+                | Cmd::FileWorkspace
                 | Cmd::CompareSideBySide
                 | Cmd::Syntax
                 | Cmd::ShowWhitespace
@@ -2212,11 +2219,7 @@ impl VerilumeApp {
                     && self.file_ops.busy.is_none()
                     && self.file_ops.trashing == 0
             }
-            Cmd::Paste if side => {
-                self.file_ops.clip.is_some()
-                    && self.file_ops.busy.is_none()
-                    && self.file_ops.trashing == 0
-            }
+            Cmd::Paste if side => self.file_ops.clip.is_some() && self.file_ops.trashing == 0,
             _ => true,
         }
     }
@@ -2263,6 +2266,7 @@ impl VerilumeApp {
             return;
         };
         let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
+        let trashing = self.file_ops.trashing > 0;
         let chosen = self.sidebar_chosen();
         use super::side_keys::SideAct;
         match act {
@@ -2287,21 +2291,21 @@ impl VerilumeApp {
                 }
             }
             SideAct::Paste => {
-                if !busy {
+                if !trashing {
                     if let Some(dir) = self.sidebar_dir() {
                         self.paste_files(dir);
                     }
                 }
             }
             SideAct::MoveHere => {
-                if !busy {
+                if !trashing {
                     if let Some(dir) = self.sidebar_dir() {
                         self.move_clip_here(dir);
                     }
                 }
             }
             SideAct::Duplicate => {
-                if !busy && !chosen.is_empty() {
+                if !trashing && !chosen.is_empty() {
                     self.duplicate(chosen);
                 }
             }
@@ -2382,9 +2386,14 @@ impl VerilumeApp {
         if sidebar_keys {
             self.sidebar_shortcuts(ctx);
         }
+        // The workspace's panes answer their own keys; the document behind them keeps still.
+        let ws_keys = !sidebar_keys && self.workspace_owns_keyboard(ctx);
         for (cmd, k) in self.keymap.bound() {
             // The side bar's keys belong to its files, not to the document behind it.
             if sidebar_keys && cmd.document_key() {
+                continue;
+            }
+            if ws_keys && (cmd.document_key() || cmd == Cmd::SelectAll) {
                 continue;
             }
             // Alt+arrows move by words in a text field.
@@ -2839,7 +2848,7 @@ impl VerilumeApp {
                     });
                 });
                 group(&groups, ui, "Window", |ui| {
-                    for c in [Cmd::SplitView, Cmd::CompareSideBySide] {
+                    for c in [Cmd::SplitView, Cmd::CompareSideBySide, Cmd::FileWorkspace] {
                         run = run.or(self.item(ui, c));
                     }
                     self.link_menu(ui);

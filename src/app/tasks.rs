@@ -66,9 +66,6 @@ pub enum TaskOutcome {
     Folders(Box<super::folder_compare::Done>),
     /// Which names of one folder turned out to hold the same bytes.
     Dupes(Box<super::duplicates::Done>),
-    /// A paste of files and folders into a folder: what it did, and which tabs and listings the
-    /// side bar still owes their new places.
-    FileJob(Box<super::file_ops::FileJob>),
     /// A zip archive the side bar's Compress wrote, and the notice saying how large it is.
     Compressed {
         archive: PathBuf,
@@ -307,7 +304,6 @@ impl VerilumeApp {
             TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
             TaskOutcome::Ledger(r) => self.on_ledger_done(*r),
             TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
-            TaskOutcome::FileJob(j) => self.on_file_job(*j),
             TaskOutcome::Compressed { archive, message } => {
                 if let Some(parent) = archive.parent() {
                     self.reread(parent);

@@ -76,6 +76,7 @@ const MAIN: &[Item] = &[
     Button(Cmd::HexView, icon::BINARY),
     MdModes,
     Button(Cmd::SplitView, icon::SQUARE_SPLIT_VERTICAL),
+    Button(Cmd::FileWorkspace, icon::COLUMNS),
     Gap,
     Button(Cmd::ReadOnly, icon::LOCK_SIMPLE),
     Button(Cmd::Follow, icon::ARROW_LINE_DOWN),
