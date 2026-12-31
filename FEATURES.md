@@ -532,12 +532,14 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
 - **Markdown preview**: a `.md`, `.markdown`, `.mdown`, `.mdwn` or `.mkd` file (and any file shown as
   Markdown) turns into the document its markup describes — **View → Markdown preview** (`Ctrl+Alt+P`)
   for the pane alone, **View → Markdown preview beside the text** (`Ctrl+Alt+M`) for the source and its
-  rendering side by side at one place in the file. While such a file is in front the toolbar shows
-  **Edit**, **Split** and **Preview** between two lines, with the view in force pressed:
-  a click sets that view, and clicking the one already in force changes nothing. The text
+  rendering side by side at one place in the file. While such a file is in front, **Edit**,
+  **Split** and **Preview** stand between two lines at the right of the top bar — in the toolbar
+  when it is shown, otherwise on the menu bar row beside the menus — with the view in force
+  pressed: a click sets that view, and clicking the one already in force changes nothing. The text
   view is a command of its own (**View → View mode → Markdown source**), the two chords
   keep flipping their view on and off, a file that is not Markdown has no control, and a
-  window too narrow for it keeps the three views in the toolbar's » menu. Headings are set
+  window too narrow for the segments shows a compact **Edit ▾** / **Split ▾** / **Preview ▾** menu
+  listing the three views with the view in force marked. Headings are set
   larger and bolder by their level,
   `**strong**` and `*emphasis*` are painted as they mean and `~~struck~~` is drawn with a line
   through its words, `` `code` `` and fenced blocks, opened with backticks or with tildes, take the
@@ -752,7 +754,9 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   [--max-file SIZE] [--json]` searches the manifest's files with a fixed worker pool (default available
   CPUs, at most 16), prints results in manifest order as `file:line:text` or `{file, line, offset, text}`
   records, and reports missing, binary, unreadable, over-limit and changed-since-index files on stderr;
-  exit code 0 means a match, 1 no match, 2 an error. `verilume-cli workspace stats INDEX [--json]`
+  exit code 0 means a match, 1 no match, 2 an error. Search is a read-only live scan; a
+  manifest-scoped cache was measured at 0.38× the live scan on 8,000 small files and was not
+  shipped (`BENCHMARKS.md`). `verilume-cli workspace stats INDEX [--json]`
   reports file count, bytes and the extension breakdown.
   `verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
   [--limit N] [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and

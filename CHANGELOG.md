@@ -11,15 +11,17 @@ Current release notes and downloads live in
 ### Added
 
 - **The toolbar says which view a Markdown file is in, and chooses it**: while a `.md` file (or any
-  file shown as Markdown) is in front, the toolbar draws **Edit**, **Split** and **Preview** between
-  two lines, with the view in force pressed. A click sets that view; clicking the view already in
-  force changes nothing, so a segment can never turn the current view off by accident. The text view
-  is a command of its own (**Markdown source**, in View → View mode, the command palette and the
-  keymap), so all three views are commands while `Ctrl+Alt+P` and `Ctrl+Alt+M` keep flipping their
-  view on and off. A file that is not Markdown has no control, the editor's own Split view stands a
-  line away from it, and a window too narrow for the control keeps the three views in the toolbar's
-  » menu with the view in force marked. A Markdown file still opens as its own text, and the chosen
-  view is not saved with the session.
+  file shown as Markdown) is in front, **Edit**, **Split** and **Preview** stand between two lines
+  at the right of the top bar — in the toolbar when it is shown, otherwise on the menu bar row
+  beside File, Edit and the rest — with the view in force pressed. A click sets that view; clicking
+  the view already in force changes nothing, so a segment can never turn the current view off by
+  accident. The text view is a command of its own (**Markdown source**, in View → View mode, the
+  command palette and the keymap), so all three views are commands while `Ctrl+Alt+P` and
+  `Ctrl+Alt+M` keep flipping their view on and off. A file that is not Markdown has no control, the
+  editor's own Split view stands a line away from it, and a window too narrow for the control shows
+  a compact **Edit ▾** / **Split ▾** / **Preview ▾** menu naming the view in force and listing the
+  three views. A Markdown file still opens as its own text, and the chosen view is not saved with
+  the session.
 - **The side bar works like a Finder for everyday files**: while a row was clicked last and no
   text field has focus, its keys follow IntelliJ IDEA's keymap where it has the action and
   Finder's where it does not. Arrows, Home/End and PageUp/PageDown walk the tree, Right/Left opens
@@ -2240,6 +2242,15 @@ Current release notes and downloads live in
 
 ### Changed
 
+- **The menu bar starts with File**: the V mark and the name Verilume no longer take room to the
+  left of File, so the window's top bar begins with the menus themselves. The app icon, window
+  title and installers keep the brand.
+- **Workspace search keeps scanning live, without a cache**: a manifest-scoped search cache was
+  built and measured against the live `workspace search` on 8,000 small files, with identical
+  output on both paths. The warm cached path took 1,084 ms against the live scan's 413 ms
+  (0.38×, against a 1.5× threshold), so the cache integration was removed rather than shipped;
+  `workspace search` remains a read-only live scan with no cache commands or automatic sync
+  (details in `BENCHMARKS.md`).
 - **A returning start shows its document before it does its housekeeping**: the launch used to
   compile every saved log format's regexes, and make the journal folder with its directories, its
   lock file and its listing, between reading `state.txt` and painting the window — measured 358 ms

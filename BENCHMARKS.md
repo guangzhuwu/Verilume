@@ -754,6 +754,29 @@ private memory of all its processes then.
   with every process ended after each run.
 - Frames of each editor's window at the end of each run were checked by eye and not kept.
 
+## Rejected: workspace search cache
+
+A manifest-scoped search cache was built and benchmarked on 31 December 2026 against the live
+`workspace search`: 8,000 small text files (30 lines each) under 10 folders, a rare search term
+with 83 matching lines, the release `verilume-cli` of 0.27.0 on macOS arm64, three measured runs
+after one warm-up, each run using an isolated empty `HOME` so the default cache location was the
+run's own state folder. Warm results and live results printed identical JSON and the same exit
+code. Measured medians:
+
+| What | Wall time |
+|---|---|
+| Cold `workspace cache sync` (first fill) | 1,674 ms |
+| Warm `workspace cache sync` no-op validation | 518 ms |
+| Warm total (no-op sync plus cached search) | 1,084 ms |
+| Live `workspace search --no-cache` | 413 ms |
+
+The warm path was **0.38×** the live scan (2.6 times slower), far below the 1.5× threshold set
+before measuring. On a corpus of small files in the OS page cache the live parallel scan is
+already faster than re-validating every entry and walking a cache file, so the persistent cache
+and its GUI/CLI wiring were removed instead of being shipped. The measurement and this decision
+are the record; no cache commands or automatic sync remain in the product. `workspace search`
+stays a read-only live scan.
+
 ## Not measured yet
 
 - A cold disk, a hard disk, a network drive or a USB stick.
