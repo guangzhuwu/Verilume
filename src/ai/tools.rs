@@ -1087,8 +1087,12 @@ fn add_field_dots(q: &str) -> String {
         let compared = ops.iter().any(|o| rest_t.starts_with(o))
             || words.iter().any(|w| {
                 rest_t.len() > w.len()
-                    && rest_t[..w.len()].eq_ignore_ascii_case(w)
-                    && !rest_t[w.len()..].starts_with(|ch: char| ch.is_alphanumeric() || ch == '_')
+                    && rest_t
+                        .get(..w.len())
+                        .is_some_and(|p| p.eq_ignore_ascii_case(w))
+                    && rest_t.get(w.len()..).is_some_and(|r| {
+                        !r.starts_with(|ch: char| ch.is_alphanumeric() || ch == '_')
+                    })
                     && rest.len() > rest_t.len()
             });
         if compared && !is_keyword {
@@ -3294,6 +3298,15 @@ mod tests {
         );
         let e = parse("filter_lines", &json!({"pattern": "x", "from": 2})).unwrap_err();
         assert!(e.contains("not line numbers"), "{e}");
+    }
+
+    #[test]
+    fn text_after_a_field_is_not_cut_inside_a_character() {
+        // `name 中文` is not a valid field query, but checking whether the word after `name` is
+        // `in` must compare bytes without slicing into the multi-byte character.
+        assert_eq!(add_field_dots("name 中文"), "name 中文");
+        let e = field_query_text("name 中文").unwrap_err();
+        assert!(e.contains("the field query does not parse"), "{e}");
     }
 
     #[test]

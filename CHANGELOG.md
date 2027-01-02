@@ -2376,6 +2376,13 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **Non-ASCII text no longer panics a byte slice**: moving a folder whose name is a prefix of a
+  sibling's name split the sibling at a character boundary (moving `中` into `中文` now plans the
+  move normally); an AI tool field query ending a field with non-ASCII text (`name 中文`) sliced the
+  tail by ASCII keyword length and now returns the parse error; the detail result window cut its
+  first `SHOW_MAX` bytes before backing up to a character boundary on long multi-byte results; and
+  search error text trimmed shared indentation by a byte count that could split a Unicode space.
+  Each fix has a regression test that panicked on the old code.
 - **The side bar keeps the keys and the clipboard**: clicking a Finder row that opens a file no
   longer moves keyboard focus into the editor on the right, so copy, cut, paste, select all and
   undo there act on the chosen files; editor-only chords are ignored while the side bar owns the

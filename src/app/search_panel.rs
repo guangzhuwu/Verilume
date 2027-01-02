@@ -1542,7 +1542,13 @@ fn regex_error_text(e: &str) -> String {
         .unwrap_or(0);
     lines
         .iter()
-        .map(|l| &l[indent.min(l.len())..])
+        .map(|l| {
+            let mut at = indent.min(l.len());
+            while !l.is_char_boundary(at) {
+                at -= 1;
+            }
+            &l[at..]
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -1700,6 +1706,14 @@ mod tests {
         let caret = lines[pat + 1];
         assert_eq!(caret.trim(), "^", "{t}");
         assert_eq!(caret.find('^'), lines[pat].find('('), "{t}");
+    }
+
+    /// Error lines indented with different Unicode whitespace must not be cut inside a character.
+    #[test]
+    fn regex_error_indent_never_cuts_inside_a_character() {
+        let t = regex_error_text("  one\n\u{3000}two");
+        assert!(t.contains("two"), "{t}");
+        assert!(t.starts_with("one"), "{t}");
     }
 
     /// The find bar shows the engine's message in full, so the note that tells the user

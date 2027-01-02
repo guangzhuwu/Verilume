@@ -512,14 +512,11 @@ impl VerilumeApp {
                 } else {
                     ui.weak(tr("Shown here rather than put in the document."));
                 }
-                let mut shown: &str = &r.text[..r.text.len().min(SHOW_MAX)];
-                if shown.len() < r.text.len() {
-                    let mut cut = shown.len();
-                    while !r.text.is_char_boundary(cut) {
-                        cut -= 1;
-                    }
-                    shown = &r.text[..cut];
+                let mut cut = r.text.len().min(SHOW_MAX);
+                while !r.text.is_char_boundary(cut) {
+                    cut -= 1;
                 }
+                let mut shown: &str = &r.text[..cut];
                 egui::ScrollArea::both().max_height(300.0).show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut shown)
@@ -739,6 +736,25 @@ impl VerilumeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_result_is_shown_without_cutting_a_character() {
+        // Byte SHOW_MAX falls inside a character of an all-multi-byte result; the window must
+        // back up to the previous boundary before slicing rather than slicing first.
+        let text = "中".repeat(SHOW_MAX / 3 + 2);
+        assert!(text.len() > SHOW_MAX);
+        let mut app = crate::app::test_app();
+        app.text_result = Some(TextResult {
+            name: "Count duplicate lines",
+            text,
+            bytes: Vec::new(),
+            binary: false,
+        });
+        let ctx = egui::Context::default();
+        ctx.run_ui(Default::default(), |ctx| app.text_result_window(ctx))
+            .textures_delta
+            .clear();
+    }
 
     #[test]
     fn a_dialogs_rule_travels_with_the_job() {

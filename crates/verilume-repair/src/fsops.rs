@@ -114,7 +114,9 @@ fn key(p: &Path) -> String {
 /// Whether `inner` is `outer` or something under it.
 fn within(inner: &Path, outer: &Path) -> bool {
     let (i, o) = (key(inner), key(outer));
-    i == o || (i.starts_with(&o) && &i[o.len()..o.len() + 1] == std::path::MAIN_SEPARATOR_STR)
+    i == o
+        || i.strip_prefix(&o)
+            .is_some_and(|rest| rest.starts_with(std::path::MAIN_SEPARATOR))
 }
 
 /// The name without what follows its last dot: a leading dot belongs to the name, as in
@@ -811,6 +813,30 @@ mod tests {
         // The kind of the file stays the last thing about its name.
         write(&p.join("log.tar.gz"), "x");
         assert_eq!(free_name(p, "log.tar.gz"), p.join("log.tar 2.gz"));
+    }
+
+    #[test]
+    fn a_name_with_a_unicode_prefix_is_not_taken_for_a_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        // Moving "中" into its sibling "中文" is an ordinary paste. The path test must compare
+        // the separator after the prefix rather than slicing the next byte, which falls inside
+        // a multi-byte character when the sibling's name begins with the same characters.
+        let (src, into) = (p.join("中"), p.join("中文"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let got = plan(std::slice::from_ref(&src), &into, Action::Move).unwrap();
+        assert_eq!(got, vec![(src, into.join("中"))]);
+        // A folder that really does sit inside the other is still refused.
+        let inner = into.join("子");
+        fs::create_dir(&inner).unwrap();
+        assert_eq!(
+            plan(std::slice::from_ref(&into), &inner, Action::Move).unwrap_err(),
+            Refused::IntoItself {
+                from: into,
+                into: inner
+            }
+        );
     }
 
     #[test]
