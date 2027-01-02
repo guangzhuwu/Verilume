@@ -157,8 +157,10 @@ impl FileQueue {
     }
 }
 
-/// The worker stops between items when either flag is set: a cancel ends the job, a pause holds it
-/// with the part it finished, to resume on the remaining pairs.
+/// The worker stops at this gate: a cancel ends the job, a pause holds it with the part already
+/// finished, to resume on the remaining pairs. A transfer also asks between the chunks of one file,
+/// so either button is answered while a large copy is still running; a file stopped inside keeps
+/// nothing, so the resume writes that one again from the start rather than trusting a part of it.
 struct Gate {
     cancel: CancelToken,
     pause: CancelToken,

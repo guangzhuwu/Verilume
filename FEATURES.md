@@ -1918,7 +1918,9 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   with `~`, `file://` urls and Tab completion, and back/forward/up. Double-click opens a file as a
   document tab or steps into a folder. F5 copies and F6 moves the choice into the other pane;
   Option+Tab hops panes. The copy/move queue runs one job at a time with progress, Cancel,
-  Pause/Resume between items and Retry of a failed job's remaining pairs; a taken name asks Keep
+  Pause/Resume and Retry of a failed job's remaining pairs; the button is asked between items and
+  between the chunks of one file, so stopping a large copy answers while it is still moving and a
+  file that never finished is not left under the name it wanted. A taken name asks Keep
   Both / Replace once for the whole batch. A finished job offers **Undo** (a move puts every item
   back where it was, a copy sends the copies to the Trash) and **Verify copies** checks the
   destination's SHA-256 against the source after each copy — a move across volumes verifies before

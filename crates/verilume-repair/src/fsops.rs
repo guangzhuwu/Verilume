@@ -3,9 +3,10 @@
 //!
 //! [`plan`] settles which name each item takes where it is going, and refuses the pastes that
 //! have no meaning — a folder into itself, a file into the folder already holding it. [`run`]
-//! carries a plan out, counting the bytes for the progress bar and stopping between items when
-//! the task is cancelled. Like the rest of the library this module answers in types; the
-//! sentences the window shows, translated, are the app's.
+//! carries a plan out, counting the bytes for the progress bar and asking the cancellation gate
+//! between chunks of a copy, so a Stop answers inside a five-gigabyte file rather than when that
+//! file ends. Like the rest of the library this module answers in types; the sentences the window
+//! shows, translated, are the app's.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -305,32 +306,219 @@ pub fn plan_dupes(paths: &[PathBuf]) -> Result<Vec<(PathBuf, PathBuf)>, Refused>
     Ok(v)
 }
 
-/// Copies one file, counting its bytes.
-fn copy_file(from: &Path, to: &Path, progress: &dyn Progress) -> io::Result<()> {
-    let n = std::fs::copy(from, to)?;
-    progress.add(n);
-    Ok(())
+/// The bytes a copy moves before it asks the gate again. One chunk is the unit a cancel is allowed
+/// to interrupt, so Stop and Pause answer within this much of a large file, not when the file ends.
+const COPY_CHUNK: u64 = 8 * 1024 * 1024;
+
+/// What copying one item achieved. The counts are the names and bytes that landed on the volume,
+/// not the ones the plan named: a run the gate stopped inside a folder leaves those files behind,
+/// and the number a person reads has to match what the folder holds afterwards.
+#[derive(Debug, Default)]
+struct Moved {
+    files: usize,
+    bytes: u64,
+    stopped: bool,
 }
 
-/// Copies the tree at `from` into `to`, which it creates. A cancelled run leaves the part it
-/// copied: taking it away again would delete files the user can see, and the message counts what
-/// was copied rather than what was planned.
+impl Moved {
+    /// What a copy answers when the gate stopped it: no name taken, and nothing to count.
+    const fn stopped() -> Self {
+        Self {
+            files: 0,
+            bytes: 0,
+            stopped: true,
+        }
+    }
+}
+
+/// Asks the volume to hand `part` the blocks `from` already holds, and answers with the size that
+/// sharing made in no time at all. On APFS a five-gigabyte copy returns in microseconds, which is
+/// why the streamed path below is the fallback rather than the rule.
+#[cfg(target_os = "macos")]
+fn reflink(from: &Path, part: &Path) -> io::Result<u64> {
+    let size = std::fs::metadata(from)?.len();
+    let (src, dst) = (c_path(from)?, c_path(part)?);
+    // SAFETY: both pointers come from CStrings that outlive the call, and `clonefile` reads the
+    // first path and creates the second. A refusal creates nothing, which the caller confirms.
+    if unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(size)
+}
+
+/// The same call through `FICLONE`, which needs both files open and writes into one that exists.
+#[cfg(target_os = "linux")]
+fn reflink(from: &Path, part: &Path) -> io::Result<u64> {
+    use std::os::fd::AsRawFd;
+    let size = std::fs::metadata(from)?.len();
+    let src = std::fs::File::open(from)?;
+    let dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(part)?;
+    // SAFETY: both descriptors are alive for the whole call and `FICLONE` takes no argument beyond
+    // the two files it was issued on; the zero is what the ioctl's vararg slot expects.
+    if unsafe { libc::ioctl(dst.as_raw_fd(), libc::FICLONE, 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    drop(src);
+    Ok(size)
+}
+
+/// A platform with no block-sharing call: every copy is made of bytes.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn reflink(_from: &Path, _part: &Path) -> io::Result<u64> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "this file system has no block-sharing call",
+    ))
+}
+
+/// A path as the C library wants it. The bytes come from the `OsStr` rather than from a lossy
+/// string, because a name that is not valid UTF-8 is still a name the copy has to honor.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn c_path(p: &Path) -> io::Result<std::ffi::CString> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    CString::new(p.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the path holds a NUL byte"))
+}
+
+/// Copies `from` into `to` so that `to` names whole bytes or nothing at all.
+///
+/// The volume is asked to share blocks first, which on APFS makes a gigabyte copy finish at once;
+/// where it refuses, the bytes go through [`copy_reader`]. Either way the file lands by one rename
+/// from a sibling temp, so the wanted name is never wearing a truncated file. Every production call
+/// uses [`COPY_CHUNK`] for `chunk`; a test names a smaller one to stop a copy mid-file.
+fn copy_stream(
+    from: &Path,
+    to: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+    chunk: u64,
+) -> io::Result<Moved> {
+    if cancel.is_cancelled() {
+        return Ok(Moved::stopped());
+    }
+    let bits = std::fs::metadata(from)?.permissions();
+    let part = crate::save::temp_path_for(to);
+    match reflink(from, &part) {
+        Ok(bytes) => {
+            progress.add(bytes);
+            land(&part, to, bits, bytes)
+        }
+        // A volume that will not share blocks is an ordinary place to copy a file, not a failure.
+        Err(_) => {
+            let _ = std::fs::remove_file(&part);
+            let mut rd = std::fs::File::open(from)?;
+            copy_reader(&mut rd, to, bits, progress, cancel, chunk)
+        }
+    }
+}
+
+/// Reads `rd` into `to`, which it either fills completely or leaves free.
+///
+/// The reader is an argument rather than a path the function opens itself, because the guarantee
+/// that matters here is one a person cannot check by looking: a copy a failing volume breaks after
+/// four kilobytes of twelve must not leave a short file carrying the name of the whole one. A test
+/// that wants to prove that needs a reader that fails, and a real file it can trust to read happily
+/// is the one thing it cannot arrange on a healthy machine.
+fn copy_reader<R: Read>(
+    rd: &mut R,
+    to: &Path,
+    bits: std::fs::Permissions,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+    chunk: u64,
+) -> io::Result<Moved> {
+    let part = crate::save::temp_path_for(to);
+    match fill_part(rd, &part, progress, cancel, chunk) {
+        Ok(Some(bytes)) => land(&part, to, bits, bytes),
+        // The button was answered, so the bytes that came are dropped rather than renamed onto a
+        // name the user just said no to.
+        Ok(None) => {
+            let _ = std::fs::remove_file(&part);
+            Ok(Moved::stopped())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// Writes `part` in `chunk`-sized pieces, asking the gate after each. `Ok(None)` is the stop, which
+/// is not an error: the run answered the button, and the caller drops what was written.
+fn fill_part<R: Read>(
+    rd: &mut R,
+    part: &Path,
+    progress: &dyn Progress,
+    cancel: &dyn Cancel,
+    chunk: u64,
+) -> io::Result<Option<u64>> {
+    let mut wr = create_new_guarded(part, 8 << 20)?;
+    let mut buf = vec![0u8; chunk as usize];
+    let mut total: u64 = 0;
+    loop {
+        let n = rd.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        wr.write_all(&buf[..n])?;
+        total += n as u64;
+        progress.add(n as u64);
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+    }
+    wr.flush()?;
+    // The archive path in this module brings the bytes to the volume before it calls a file
+    // finished, and a copy the queue reports as done owes the same: a rename that outran the buffer
+    // would leave an empty file where the copy should be.
+    wr.inner().get_ref().sync_all()?;
+    Ok(Some(total))
+}
+
+/// Moves the finished temp onto the wanted name.
+///
+/// The bits come from the file being copied, never from the name being written to; taking them from
+/// the destination would quietly change the permissions of everything the queue copies. What
+/// travels is the source's mode and nothing more, which is what `std::fs::copy` carries as well.
+fn land(part: &Path, to: &Path, bits: std::fs::Permissions, bytes: u64) -> io::Result<Moved> {
+    std::fs::set_permissions(part, bits)
+        .and_then(|()| std::fs::rename(part, to))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(part);
+        })?;
+    Ok(Moved {
+        files: 1,
+        bytes,
+        stopped: false,
+    })
+}
+
+/// Copies the tree at `from` into `to`, which it creates. A cancelled run leaves the files it
+/// finished and says how many that was: taking names the user can see would be the worse answer,
+/// and the count in the message is the one that matches the folder.
 fn copy_tree(
     from: &Path,
     to: &Path,
     progress: &dyn Progress,
     cancel: &dyn Cancel,
-) -> io::Result<()> {
+) -> io::Result<Moved> {
     std::fs::create_dir_all(to)?;
+    let mut out = Moved::default();
     let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
-    while let Some((src, dst)) = stack.pop() {
+    'walk: while let Some((src, dst)) = stack.pop() {
         if cancel.is_cancelled() {
-            return Ok(());
+            out.stopped = true;
+            break;
         }
         let rd = std::fs::read_dir(&src)?;
         for e in rd.flatten() {
             if cancel.is_cancelled() {
-                return Ok(());
+                out.stopped = true;
+                break;
             }
             let (s, name) = (e.path(), e.file_name());
             let Ok(t) = e.file_type() else { continue };
@@ -342,23 +530,35 @@ fn copy_tree(
                 std::fs::create_dir_all(&d)?;
                 stack.push((s, d));
             } else if t.is_file() {
-                copy_file(&s, &d, progress)?;
+                let one = copy_stream(&s, &d, progress, cancel, COPY_CHUNK)?;
+                out.files += one.files;
+                out.bytes += one.bytes;
+                if one.stopped {
+                    out.stopped = true;
+                    break 'walk;
+                }
             }
         }
     }
-    Ok(())
+    if out.stopped && out.files == 0 {
+        // Nothing of the user's landed under the name this run made, so the folder goes too. Only
+        // an empty one: a call that made nested folders is not a call that knows they are spare.
+        let _ = std::fs::remove_dir(to);
+    }
+    Ok(out)
 }
 
+/// Copies one item, file or folder, and answers with what the volume holds afterwards.
 fn copy_one(
     from: &Path,
     to: &Path,
     progress: &dyn Progress,
     cancel: &dyn Cancel,
-) -> io::Result<()> {
+) -> io::Result<Moved> {
     if std::fs::metadata(from).is_ok_and(|m| m.is_dir()) {
         copy_tree(from, to, progress, cancel)
     } else {
-        copy_file(from, to, progress)
+        copy_stream(from, to, progress, cancel, COPY_CHUNK)
     }
 }
 
@@ -379,12 +579,15 @@ fn is_across_volumes(e: &io::Error) -> bool {
 fn move_one(
     from: &Path,
     to: &Path,
+    planned: Moved,
     progress: &dyn Progress,
     cancel: &dyn Cancel,
     verify: bool,
-) -> io::Result<()> {
+) -> io::Result<Moved> {
     match std::fs::rename(from, to) {
-        Ok(()) => Ok(()),
+        // A rename moves the whole item in one file-system call, so every byte the plan counted
+        // really did change names. The number a stop can produce is zero, not a fraction.
+        Ok(()) => Ok(planned),
         Err(e) if is_across_volumes(&e) => copy_verify_remove(from, to, progress, cancel, verify),
         Err(e) => Err(e),
     }
@@ -392,18 +595,26 @@ fn move_one(
 
 /// A move across volumes is a copy then a delete. With verify on, the copy is checked before the
 /// source goes, so a mismatch leaves the source intact rather than losing it.
+///
+/// A copy the gate stopped is the same kind of case as a mismatch and gets the same answer: the
+/// source stays. Before this, a Stop pressed halfway through a folder on a second volume deleted
+/// the source and left the destination holding part of it — the one outcome a move must never
+/// produce, since neither place has the whole thing any more.
 fn copy_verify_remove(
     from: &Path,
     to: &Path,
     progress: &dyn Progress,
     cancel: &dyn Cancel,
     verify: bool,
-) -> io::Result<()> {
-    copy_one(from, to, progress, cancel)?;
+) -> io::Result<Moved> {
+    let moved = copy_one(from, to, progress, cancel)?;
+    if moved.stopped {
+        return Ok(moved);
+    }
     if verify {
         verify_pair(from, to)?;
     }
-    remove_tree(from)
+    remove_tree(from).map(|()| moved)
 }
 
 /// The SHA-256 of a file's bytes, streamed so a large file is hashed without being held in memory.
@@ -446,8 +657,11 @@ fn remove_tree(from: &Path) -> io::Result<()> {
 ///
 /// Each item's size is measured before it is moved, both to total the progress bar and to be able
 /// to say how many files a folder held after the folder itself has gone; a folder that is renamed
-/// rather than copied still counts the files it relocated. Cancel is looked at between items and
-/// between the files of one copied folder, so a move of one folder cannot be stopped partway.
+/// rather than copied still counts the files it relocated. Cancel is looked at between items,
+/// between the files of one copied folder, and between the chunks of one copied file, so a Stop
+/// answers while a large copy is still running. What a stopped run reports in `Done` is what the
+/// volume actually holds: the files it wrote and the bytes they carry, with no pair recorded for a
+/// move whose source never went anywhere.
 pub fn run(
     action: Action,
     pairs: &[(PathBuf, PathBuf)],
@@ -521,27 +735,41 @@ fn run_inner(
                 });
             }
         }
-        let r = match action {
-            Action::Copy => copy_one(from, to, progress, cancel).and_then(|()| {
-                if verify {
-                    verify_pair(from, to)
-                } else {
-                    Ok(())
-                }
-            }),
-            Action::Move => move_one(from, to, progress, cancel, verify),
+        let planned = Moved {
+            files: items.len(),
+            bytes,
+            stopped: false,
         };
-        if let Err(cause) = r {
-            return Err(Failed {
-                item: from.clone(),
-                cause,
-                done,
-            });
+        let r = match action {
+            Action::Copy => copy_one(from, to, progress, cancel).and_then(|moved| {
+                // Checking a copy the gate stopped would report the half that is missing as a
+                // checksum mismatch, which is a worse answer than the one the button asked for.
+                if verify && !moved.stopped {
+                    verify_pair(from, to)?;
+                }
+                Ok(moved)
+            }),
+            Action::Move => move_one(from, to, planned, progress, cancel, verify),
+        };
+        let moved = match r {
+            Ok(m) => m,
+            Err(cause) => {
+                return Err(Failed {
+                    item: from.clone(),
+                    cause,
+                    done,
+                })
+            }
+        };
+        done.files += moved.files;
+        done.bytes += moved.bytes;
+        // A stopped move names no finished item: the source is still where it was, and winding the
+        // pair back would point a half-made destination on top of it. A stopped copy did put files
+        // down under a name the user can see, so that one belongs in the Trash list.
+        if !moved.stopped || (action == Action::Copy && moved.files > 0) {
+            done.pairs.push((from.clone(), to.clone()));
         }
-        done.files += items.len();
-        done.bytes += bytes;
-        done.pairs.push((from.clone(), to.clone()));
-        if cancel.is_cancelled() {
+        if moved.stopped || cancel.is_cancelled() {
             done.cancelled = true;
             break;
         }
@@ -975,13 +1203,228 @@ mod tests {
         );
         cancel.cancel();
         write(&src.join("f6.txt"), "x");
-        copy_tree(&src, &into.join("part"), &pr, &cancel).unwrap();
+        let m = copy_tree(&src, &into.join("part"), &pr, &cancel).unwrap();
         assert_eq!(
-            fs::read_dir(into.join("part")).unwrap().count(),
-            0,
+            (m.files, m.bytes, m.stopped),
+            (0, 0, true),
             "a token set before the walk stops it at the top"
         );
-        assert!(into.join("part").is_dir());
+        assert!(
+            !into.join("part").exists(),
+            "a folder the user cancelled before its first byte is not left in the destination"
+        );
+    }
+
+    /// A gate wired to the job's own byte count, so a test stops a copy at a number of bytes it
+    /// can name rather than at a guess about how often the loop happens to ask.
+    struct TripAt {
+        pr: Counter,
+        after: u64,
+    }
+
+    impl Cancel for TripAt {
+        fn is_cancelled(&self) -> bool {
+            self.pr.done() >= self.after
+        }
+    }
+
+    #[test]
+    fn a_cancelled_copy_leaves_nothing_under_the_name_it_wanted() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.bin");
+        fs::write(&a, vec![b'a'; 12 * 1024]).unwrap();
+        let to = into.join("a.bin");
+        let pr = Counter::default();
+        // The gate already says stop. A copy that answers by writing the file anyway leaves the
+        // destination name holding bytes the user asked to cancel, which is the harder thing to
+        // notice than a file that never appeared.
+        copy_one(&a, &to, &pr, &TripAt { pr: pr.clone(), after: 0 }).unwrap();
+        assert!(!to.exists(), "the wanted name stays free");
+        let left: Vec<_> = fs::read_dir(&into)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "and no part file behind it: {left:?}");
+    }
+
+    #[test]
+    fn a_cancelled_folder_copy_counts_the_files_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        for n in 0..5 {
+            fs::write(src.join(format!("f{n}.bin")), vec![b'x'; 1024]).unwrap();
+        }
+        let pr = Counter::default();
+        // Stopped after the second file lands, so the counts the job reports are the ones a person
+        // can still find on disk - not the five the plan named.
+        let gate = TripAt {
+            pr: pr.clone(),
+            after: 2 * 1024,
+        };
+        let pairs = plan(std::slice::from_ref(&src), &into, Action::Copy).unwrap();
+        let done = run(Action::Copy, &pairs, &pr, &gate).unwrap();
+        assert!(done.cancelled);
+        assert_eq!(done.files, 2, "two files were written, five were planned");
+        assert_eq!(done.bytes, 2 * 1024);
+        assert_eq!(
+            done.pairs.len(),
+            1,
+            "what landed is what undo has to take back"
+        );
+        assert!(into.join("src").is_dir());
+    }
+
+    #[test]
+    fn a_copy_keeps_the_source_permission_bits() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.bin");
+        fs::write(&a, vec![b'a'; 1024]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // A mode no umask produces by accident, so a copy that created its own file and kept
+            // the created bits would be caught rather than shipping an unreadable-by-group file.
+            fs::set_permissions(&a, fs::Permissions::from_mode(0o604)).unwrap();
+            let pr = Counter::default();
+            copy_one(&a, &into.join("a.bin"), &pr, &CancelFlag::new()).unwrap();
+            let got = fs::metadata(into.join("a.bin")).unwrap().permissions().mode();
+            assert_eq!(got & 0o777, 0o604, "a copy is the file it copied");
+        }
+    }
+
+    /// A reader that fails once its bytes are spent, which is how "a broken copy leaves nothing"
+    /// becomes a property the suite proves rather than one the reader of the code has to trust.
+    struct FailsAfter {
+        left: usize,
+    }
+
+    impl Read for FailsAfter {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.left == 0 {
+                return Err(io::Error::other("the volume said no"));
+            }
+            let n = self.left.min(buf.len());
+            for b in &mut buf[..n] {
+                *b = b'x';
+            }
+            self.left -= n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_copy_that_fails_partway_leaves_nothing_under_the_name_it_wanted() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.bin");
+        fs::write(&a, vec![b'a'; 12 * 1024]).unwrap();
+        let to = into.join("a.bin");
+        let pr = Counter::default();
+        // The reader dies after four kilobytes of a twelve-kilobyte file. An error half way through
+        // is the case this whole shape exists for: a file wearing the name the user asked for and
+        // holding a third of its bytes reads as a complete file everywhere else in the app.
+        let mut rd = FailsAfter { left: 4 * 1024 };
+        let e = copy_reader(
+            &mut rd,
+            &to,
+            fs::metadata(&a).unwrap().permissions(),
+            &pr,
+            &CancelFlag::new(),
+            2 * 1024,
+        )
+        .unwrap_err();
+        assert_eq!(e.to_string(), "the volume said no", "the reason travels");
+        assert_eq!(pr.done(), 4 * 1024, "the bar says what was written");
+        assert!(!to.exists(), "the wanted name stays free");
+        let left: Vec<_> = fs::read_dir(&into)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "and no part file behind it: {left:?}");
+    }
+
+    #[test]
+    fn a_stop_inside_a_streamed_copy_drops_the_bytes_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.bin");
+        fs::write(&a, vec![b'a'; 12 * 1024]).unwrap();
+        let to = into.join("a.bin");
+        let pr = Counter::default();
+        // Called with a reader rather than through `copy_one` on purpose: a volume that shares
+        // blocks answers a whole file at once and never enters the chunk loop, so the copy that a
+        // Stop catches part way through - the one a five-gigabyte file on another volume produces -
+        // is otherwise a path this suite only runs where the fast call is missing.
+        let mut rd = fs::File::open(&a).unwrap();
+        let m = copy_reader(
+            &mut rd,
+            &to,
+            fs::metadata(&a).unwrap().permissions(),
+            &pr,
+            &TripAt {
+                pr: pr.clone(),
+                after: 4 * 1024,
+            },
+            4 * 1024,
+        )
+        .unwrap();
+        assert!(m.stopped, "the gate caught it between two chunks");
+        assert_eq!((m.files, m.bytes), (0, 0), "and nothing counts as kept");
+        assert_eq!(pr.done(), 4 * 1024, "the bar counted the chunk it wrote");
+        assert!(!to.exists(), "the wanted name stays free");
+        let left: Vec<_> = fs::read_dir(&into)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "and no part file behind it: {left:?}");
+    }
+
+    #[test]
+    fn a_stopped_move_across_volumes_keeps_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let (src, into) = (p.join("src"), p.join("into"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&into).unwrap();
+        let a = src.join("a.bin");
+        fs::write(&a, vec![b'a'; 12 * 1024]).unwrap();
+        let to = into.join("a.bin");
+        let pr = Counter::default();
+        // A move between volumes is a copy and then a delete, and Stop arrives in front of the
+        // delete. Removing the source after a part of it crossed leaves neither place holding the
+        // file, which is the one answer a move is never allowed to give.
+        let m = copy_verify_remove(
+            &a,
+            &to,
+            &pr,
+            &TripAt {
+                pr: pr.clone(),
+                after: 0,
+            },
+            true,
+        )
+        .unwrap();
+        assert!(m.stopped, "the job says it stopped");
+        assert_eq!(m.files, 0, "and counts nothing as kept");
+        assert!(a.exists(), "the source is where it always was");
+        assert!(!to.exists(), "and no half copy stands in the destination");
     }
 
     #[test]
@@ -1357,8 +1800,9 @@ mod tests {
         );
     }
 
-    /// A progress that corrupts the destination after each file is copied, to stand in for a copy
-    /// that landed wrong: the bytes are counted, then the destination is overwritten.
+    /// A progress hook that rewrites one file each time the copy counts a chunk. A copy can no
+    /// longer land short on its own, so a failing check is provoked the way it happens for real:
+    /// one side changes while the job is running.
     struct Corrupt(Counter, PathBuf);
 
     impl Progress for Corrupt {
@@ -1433,7 +1877,7 @@ mod tests {
         let a = src.join("a.txt");
         write(&a, "alpha");
         let pairs = vec![(a.clone(), into.join("a.txt"))];
-        let corrupt = Corrupt(Counter::default(), into.join("a.txt"));
+        let corrupt = Corrupt(Counter::default(), a.clone());
         let err = run_with_verify(
             Action::Copy,
             &pairs,
@@ -1445,9 +1889,14 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.item, a);
         assert!(err.cause.to_string().contains("mismatch"));
-        // The source is never touched by a copy, even one that fails its check.
-        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+        // A copy that fails its check is not one of the finished items: the window must not rename
+        // the tabs to a place it has just told the person it cannot trust.
         assert!(err.done.pairs.is_empty());
+        assert_eq!(
+            fs::read(into.join("a.txt")).unwrap(),
+            b"alpha",
+            "the destination holds the bytes the source had when it crossed"
+        );
     }
 
     #[test]
@@ -1460,11 +1909,12 @@ mod tests {
         let a = src.join("a.txt");
         write(&a, "alpha");
         let to = into.join("a.txt");
-        let corrupt = Corrupt(Counter::default(), to.clone());
+        let corrupt = Corrupt(Counter::default(), a.clone());
         let r = copy_verify_remove(&a, &to, &corrupt, &CancelFlag::new(), true);
         assert!(r.is_err());
         // The check ran before the delete, so the source is still there to try again.
-        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+        assert!(a.exists(), "a move whose copy failed its check keeps the original");
+        assert_eq!(fs::read(&to).unwrap(), b"alpha");
 
         // With the bytes matching, the same path copies, checks and then removes the source.
         let b = src.join("b.txt");

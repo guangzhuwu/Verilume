@@ -663,12 +663,15 @@ impl VerilumeApp {
             return;
         }
         // One item is named, because the user clicked on that name; several are counted, because no
-        // one of their names would say what happened.
+        // one of their names would say what happened. A run Stop caught counts the files whose
+        // bytes are on the volume: a folder it stopped inside is not one copied thing, and naming
+        // it as though it had crossed tells the person the paste finished when half never arrived.
         let n = j.done.pairs.len();
-        let what = if n == 1 {
+        let what = if n == 1 && !j.done.cancelled {
             name_of(&j.done.pairs[0].0)
         } else {
-            trf("{n} files", &[("n", &n.to_string())])
+            let files = j.done.files;
+            trf("{n} files", &[("n", &files.to_string())])
         };
         let text = if j.undo {
             if j.done.cancelled {

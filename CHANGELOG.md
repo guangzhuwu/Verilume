@@ -35,8 +35,9 @@ Current release notes and downloads live in
   path, `~` and a pasted `file://` url, with Tab completion; ←/→/↑ walk the back/forward trail and
   the parent. Double-click opens a file as a document tab or steps into a folder; F5 copies and F6
   moves the choice into the other pane, and Option+Tab hops panes. Copies and moves run through a
-  queue panel: one job at a time on a worker, per-job progress, Cancel, Pause and Resume between
-  items, Retry for a failed job's remaining pairs, and one Keep Both / Replace answer applied to
+  queue panel: one job at a time on a worker, per-job progress, Cancel, Pause and Resume — asked
+  between items and between the chunks of one file, so a large copy answers while it is still
+  moving — Retry for a failed job's remaining pairs, and one Keep Both / Replace answer applied to
   the whole batch when names collide. A finished job offers **Undo** — a move puts every item back
   where it was, a copy sends the copies to the Trash — and **Verify copies** hashes source and
   destination after each copy (a move across volumes verifies before removing the source),
@@ -2274,6 +2275,17 @@ Current release notes and downloads live in
 
 ### Changed
 
+- **Stop and Pause answer inside a copy, and a copy that did not finish leaves nothing named**: a
+  transfer used to look at the button only when a file ended, so Cancel on a five-gigabyte move
+  waited for the file to cross, and a copy broken half way — by Stop, by a volume with no room left
+  or by a read error — left the short file wearing the name of the whole one. Bytes now move in
+  8 MiB chunks into a sibling temp carrying the source's permission bits, and one rename puts the
+  finished file on its name; anything short of that rename is removed. A volume that shares blocks
+  is still asked first, so a big paste keeps its speed: a 1 GiB copy through the queue's own `run`
+  measured 0 ms with the byte count intact. The counts a stopped run reports are the files whose
+  bytes are on the disk, which is what the completion message now says — *2 files* where a folder
+  holding five was selected — and a move across volumes whose copy was stopped keeps its source:
+  the delete used to follow a partial copy, which leaves neither place holding the file.
 - **A workspace index that stopped early says so in the file**: the manifest is version 4 and a walk
   cut by `--max` ends with a `{"trailer":{"capped":N}}` record. The fact used to live only in the
   stderr of the run that wrote the index, which nobody re-reads before `workspace stats`; now the

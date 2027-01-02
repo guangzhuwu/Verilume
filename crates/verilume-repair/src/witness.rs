@@ -231,7 +231,7 @@ impl Witness {
     /// Fixed size on purpose: a cache cut short by a full disk then fails the length check instead
     /// of being trusted with half a witness, and a witness is the only thing standing between a
     /// saved index and the line numbers of another file.
-    pub fn to_bytes(&self) -> [u8; BYTES] {
+    pub fn to_bytes(self) -> [u8; BYTES] {
         /// A time counted from the epoch, which is what every real volume gives; the sentinel
         /// marks "this witness holds no time" rather than a date.
         fn nanos(t: SystemTime) -> Option<i64> {
