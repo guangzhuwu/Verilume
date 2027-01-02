@@ -581,16 +581,18 @@ changed-since-index files are counted on stderr; exit code 0 means a match, 1 no
 `removed` and `changed`, with everything else counted as `same`. It builds the new manifest beside the old one
 and moves it over the original only when it is complete, so a cancelled or failing run leaves the manifest as it
 was; `--names`, `--except`, `--hidden`, `--max` and `--follow-links` mean what they mean in `index`,
-and a manifest built with `--follow-links` keeps following on later refreshes. Past a `--max` cut
-the paths
-an index still names are `over_limit` rather than `removed`, because the folder does hold them. A folder that is
-gone is an error: `--root DIR` is how you say the folder moved.
+and a manifest built with `--follow-links` keeps following on later refreshes. Past a `--max` cut the
+paths an index still names are `over_limit` rather than `removed`, because the folder does hold them.
+A folder that is gone is an error: `--root DIR` is how you say the folder moved.
 `workspace diff A B` compares two manifests (what B added, dropped and saw change since A), and `workspace diff
 INDEX` checks a manifest against the folder it names — read-only, which is the whole difference from `refresh`.
 A path with no file there is `missing` when entries are checked one by one and `removed` when a side of the
 comparison no longer names it. Neither form opens a file, so nothing is counted as binary. `--limit` caps the
 rows printed (1,000) while the counts still cover the comparison, and `truncated` says rows were left out.
-`workspace stats INDEX` reports files, bytes and the extension breakdown.
+`workspace stats INDEX` reports files, bytes and the extension breakdown. A manifest written past `--max`
+ends with a record naming where that walk stopped, and both `stats` and `diff` report it as `partial` —
+in JSON the number, in prose the sentence "the index stopped at a --max of N" — because the files past N
+are in the folder and in neither count. A manifest that covers its folder reports no such number.
 `workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat] [--limit N] [--max N]
 [--jobs N] [--quiet] [--json]`
 opens every file the manifest names and says what is wrong in it, one row per file: `findings` (a
@@ -601,7 +603,9 @@ what the folder answered kept in `error`), `skipped` (past `--max`) and `skipped
 text checker reads). Only the extensions a checker exists for are opened, so a clean row is a checked
 file rather than an unchecked one, and `checked_formats()` names them. A row with findings carries
 `first_line` (counted from one), the line its first complaint sits on, in `--json` and the exported
-report; clicking a finding in the window opens the file at that line. `--ledger` names a repair
+report; clicking a finding in the window opens the file at that line. An index that was itself written
+past a `--max` is named in the report's notices, because the files its walk left out were never opened
+by anything and no row can show that. `--ledger` names a repair
 ledger whose newest round each audited file must still agree with; it is repeatable and read-only,
 so the audit reports drift, missing records and an undone file without repairing anything.
 `--schema` counts what JSON or JSON Lines records do not agree on: fields missing from some
@@ -1151,8 +1155,10 @@ working until 2.0:
 - the exit codes above;
 - CSV headers and the order of their columns, and the fields of JSON records (including the manifest
   header and `{path, size, mtime}` records written by `workspace index` (`mtime_ns` when the filesystem
-  reports one, and manifests of versions 1, 2 and 3 are read by either build; version 3 adds the
-  optional `follow_links` header member);
+  reports one; this build reads manifests of versions 1 to 4, and an older build reads 1 to 3 - version
+  4 may end with a `{"trailer":{"capped":N}}` record saying the indexing walk stopped at `--max`, and a
+  build that predates it refuses the file by version rather than reporting a capped index as a whole
+  folder);
 - the `status` words and the `rows` fields of `workspace refresh`, `workspace diff` and `workspace audit`;
 - that a file written with `-o` keeps the input's encoding and line breaks.
 

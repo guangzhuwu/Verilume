@@ -1316,10 +1316,6 @@ fn path_error(path: &Path, error: &io::Error) -> String {
     format!("{}: {}", crate::file::display_path(path), error)
 }
 
-pub fn journal_exists(path: &Path) -> bool {
-    fs::metadata(path).is_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

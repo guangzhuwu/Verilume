@@ -22,6 +22,7 @@ const FORMATS: &str = include_str!("../FORMATS.md");
 const MANIFEST_V1: &str = include_str!("formats/manifest-v1.workspace.jsonl");
 const MANIFEST_V2: &str = include_str!("formats/manifest-v2.workspace.jsonl");
 const MANIFEST_V3: &str = include_str!("formats/manifest-v3.workspace.jsonl");
+const MANIFEST_V4: &str = include_str!("formats/manifest-v4.workspace.jsonl");
 const PATCH: &str = include_str!("formats/patch.jsonl");
 const PATCH_CONFLICT: &str = include_str!("formats/patch-conflict.jsonl");
 const PATCH_COMPOSITE: &str = include_str!("formats/patch-composite.jsonl");
@@ -70,7 +71,7 @@ fn one_json(out: &str) -> Value {
 }
 
 #[test]
-fn manifest_versions_one_two_and_three_read_from_the_fixtures() {
+fn manifest_versions_one_to_four_read_from_the_fixtures() {
     let d = tempfile::tempdir().unwrap();
     let v1 = PathBuf::from(put(d.path(), "v1.jsonl", MANIFEST_V1));
     let mut m = Manifest::open(&v1).unwrap();
@@ -115,17 +116,35 @@ fn manifest_versions_one_two_and_three_read_from_the_fixtures() {
     assert_eq!(m.next_entry().unwrap().unwrap().path, "data/clean.jsonl");
     assert!(m.next_entry().unwrap().is_none());
 
+    // Version 4 is the form a walk cut by `--max` leaves: the trailer names the cut, and it is the
+    // last record rather than a line the reader has to guess about.
+    let v4 = PathBuf::from(put(d.path(), "v4.jsonl", MANIFEST_V4));
+    let mut m = Manifest::open(&v4).unwrap();
+    assert_eq!(m.header().version, 4);
+    assert_eq!(m.next_entry().unwrap().unwrap().path, "README.md");
+    assert_eq!(m.next_entry().unwrap().unwrap().path, "data/clean.jsonl");
+    assert!(
+        m.next_entry().unwrap().is_none(),
+        "the trailer is not an entry"
+    );
+    assert_eq!(
+        m.capped(),
+        Some(2),
+        "the cap is in the file, not in the run"
+    );
+    assert!(m.next_entry().unwrap().is_none(), "the end stays the end");
+
     let future = put(
         d.path(),
-        "v4.jsonl",
-        "{\"format\":\"verilume-workspace\",\"version\":4,\"root\":\"/data/corpus\"}\n",
+        "v5.jsonl",
+        "{\"format\":\"verilume-workspace\",\"version\":5,\"root\":\"/data/corpus\"}\n",
     );
     let err = match Manifest::open(Path::new(&future)) {
-        Ok(_) => panic!("a version 4 manifest must be refused"),
+        Ok(_) => panic!("a version 5 manifest must be refused"),
         Err(e) => e.to_string(),
     };
-    assert!(err.contains("version 4 is not supported"), "{err}");
-    assert!(err.contains("reads 1 to 3"), "{err}");
+    assert!(err.contains("version 5 is not supported"), "{err}");
+    assert!(err.contains("reads 1 to 4"), "{err}");
     let other = put(
         d.path(),
         "other.jsonl",
@@ -683,7 +702,7 @@ fn workspace_commands_print_the_documented_json_and_exit_codes() {
     assert_eq!(got["excluded"], 0);
     assert_eq!(got["capped"], false);
 
-    // The file on disk is the version 3 header followed by one entry per file in walk order.
+    // The file on disk is the version 4 header followed by one entry per file in walk order.
     let lines: Vec<Value> = fs::read_to_string(&index)
         .unwrap()
         .lines()
@@ -691,7 +710,7 @@ fn workspace_commands_print_the_documented_json_and_exit_codes() {
         .collect();
     assert_eq!(lines.len(), 5);
     assert_eq!(lines[0]["format"], "verilume-workspace");
-    assert_eq!(lines[0]["version"], 3);
+    assert_eq!(lines[0]["version"], 4);
     assert_eq!(lines[0]["root"], got["root"]);
     assert!(lines[0].get("follow_links").is_none());
     let paths: Vec<&str> = lines[1..]
@@ -2843,6 +2862,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "manifest-v1.workspace.jsonl",
         "manifest-v2.workspace.jsonl",
         "manifest-v3.workspace.jsonl",
+        "manifest-v4.workspace.jsonl",
         "patch.jsonl",
         "patch-conflict.jsonl",
         "patch-composite.jsonl",
@@ -2874,6 +2894,8 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`mtime`",
         "`mtime_ns`",
         "`follow_links`",
+        "`trailer`",
+        "`capped`",
         "`--key`",
         "`--merge-patch`",
         "`--patches`",

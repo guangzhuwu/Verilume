@@ -2274,6 +2274,19 @@ Current release notes and downloads live in
 
 ### Changed
 
+- **A workspace index that stopped early says so in the file**: the manifest is version 4 and a walk
+  cut by `--max` ends with a `{"trailer":{"capped":N}}` record. The fact used to live only in the
+  stderr of the run that wrote the index, which nobody re-reads before `workspace stats`; now the
+  readers answer from the file. `stats`, `diff` and `audit` carry `partial: N` in their JSON and the
+  words "the index stopped at a --max of N" in prose and in the exported report, so a folder of two
+  million files no longer reads as the thousand the index names, and a capped index beside a full
+  walk no longer reads as growth. An older build reads versions 1 to 3 and refuses a version 4 file
+  by its version, which is the better failure: the alternative is an unknown header field it ignores
+  while answering that the folder is whole.
+- **Five helpers that nothing called are gone**: `enter_actor` and `with_origin` in the attribution
+  module, `MappedFile::mapped_views`, `journal_exists` and `hunk_range` — thirty-six lines, each
+  proven unreferenced by counting its name across source, tests and docs. No command, key or
+  documented behaviour moved.
 - **The Markdown rendering reads like a document, not like lines**: emphasis and strong are drawn
   by bundled bold and italic faces instead of a stroke over the regular one; an inline `` `code` ``
   span sits on a quiet rounded chip; a fenced block is one framed background whose own fences are
@@ -2376,6 +2389,10 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **`verilume-bench` names the fixture it cannot read**: an unreadable path made the harness panic
+  inside `Source::open`, which fails a gate closed but leaves a stack trace where a script wants a
+  reason. A missing fixture, the `VERILUME_DIFF_WITH` peer and the `VERILUME_IO_TEST` read now print
+  the path, the OS error and the usage line, and exit 2 as the harness documents.
 - **Non-ASCII text no longer panics a byte slice**: moving a folder whose name is a prefix of a
   sibling's name split the sibling at a character boundary (moving `中` into `中文` now plans the
   move normally); an AI tool field query ending a field with non-ASCII text (`name 中文`) sliced the

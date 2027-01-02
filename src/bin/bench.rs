@@ -458,6 +458,26 @@ fn goto_bench(buf: &TextBuf, n: usize, max_line: u64, seed: u64) -> (f64, f64, b
     (total / n as f64, worst, all_exact)
 }
 
+const USAGE: &str = concat!(
+    "usage: verilume-bench FILE [--literal T] [--regex R] ",
+    "[--replace A=B] [--json OUT]"
+);
+
+/// The exit-2 contract this binary documents for itself (module header, and `bench/gate/README.md`
+/// which the gate follows): a fixture it cannot read is a call that could not be judged, so it
+/// names the file and prints the usage line instead of panicking. A panic would still fail the
+/// gate closed, but a script reading the output gets a stack trace where it expects a reason.
+fn opened<T>(path: &std::path::Path, got: std::io::Result<T>) -> T {
+    match got {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("verilume-bench: cannot open {}: {e}", path.display());
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut paths: Vec<PathBuf> = Vec::new();
@@ -515,9 +535,7 @@ fn main() {
     let file = match paths.first() {
         Some(f) => f.clone(),
         None => {
-            eprintln!(
-                "usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B] [--json OUT]"
-            );
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
     };
@@ -534,8 +552,9 @@ fn main() {
         return;
     }
     if let Some(other) = verilume::env_var("DIFF_WITH") {
-        let a = Source::open(&file, OpenMode::Auto).expect("open A");
-        let b = Source::open(std::path::Path::new(&other), OpenMode::Auto).expect("open B");
+        let other = std::path::Path::new(&other);
+        let a = opened(&file, Source::open(&file, OpenMode::Auto));
+        let b = opened(other, Source::open(other, OpenMode::Auto));
         let t = Instant::now();
         let mut hunks = 0u64;
         let mut changed = (0u64, 0u64);
@@ -549,7 +568,7 @@ fn main() {
         println!(
             "diff {} vs {}: {:?}, {hunks} hunks ({} lines of A, {} lines of B differ) in {:.2} s = {:.0} MB/s of input, private memory {}",
             file.display(),
-            std::path::Path::new(&other).display(),
+            other.display(),
             end,
             changed.0,
             changed.1,
@@ -573,7 +592,7 @@ fn main() {
 
     // 1. Open + detect.
     let t = Instant::now();
-    let src = Arc::new(Source::open(&file, mode).expect("open"));
+    let src = Arc::new(opened(&file, Source::open(&file, mode)));
     let n = src.len().min(1 << 20);
     let det = encoding::detect(&src.read(0..n).unwrap(), n == src.len());
     let open_ms = ms(t.elapsed());
@@ -815,7 +834,7 @@ fn main() {
 /// Compares ways of streaming a cached file: pread into a reused buffer vs fresh mmap views.
 fn io_test(path: &std::path::Path) {
     use std::io::Read;
-    let f = std::fs::File::open(path).unwrap();
+    let f = opened(path, std::fs::File::open(path));
     let len = f.metadata().unwrap().len().min(8 << 30);
     let step = 16u64 << 20;
     let mut buf = vec![0u8; step as usize];

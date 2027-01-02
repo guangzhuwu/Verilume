@@ -574,11 +574,6 @@ pub fn diff_all(a: &dyn LineSource, b: &dyn LineSource) -> Vec<Hunk> {
     v
 }
 
-/// Byte range of `count` lines starting at `off` (for previews).
-pub fn hunk_range(off: u64, len: u64) -> Range<u64> {
-    off..off + len
-}
-
 /// What a piece of a changed line pair did to the two sides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordKind {

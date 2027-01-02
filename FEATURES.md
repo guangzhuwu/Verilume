@@ -761,7 +761,11 @@ wrote it. The numbers a machine re-judges on every recorded run are the keys in
   exit code 0 means a match, 1 no match, 2 an error. Search is a read-only live scan; a
   manifest-scoped cache was measured at 0.38× the live scan on 8,000 small files and was not
   shipped (`BENCHMARKS.md`). `verilume-cli workspace stats INDEX [--json]`
-  reports file count, bytes and the extension breakdown.
+  reports file count, bytes and the extension breakdown. A manifest whose walk was cut by `--max`
+  ends with a `trailer` record naming where it stopped (the format is version 4 for that reason),
+  `stats`, `diff` and `audit` report the number as `partial` in JSON and say "the index stopped at a
+  --max of N" on stderr, so a capped index of a large folder never reads as the whole folder. An
+  older build refuses a version 4 manifest by version rather than reporting it as complete.
   `verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
   [--limit N] [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and
   prints one row per file

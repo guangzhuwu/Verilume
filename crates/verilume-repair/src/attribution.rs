@@ -107,25 +107,6 @@ pub fn enter(origin: Origin, actor: Option<&str>) -> Result<Scope, String> {
     Ok(push(Attribution { origin, actor }))
 }
 
-/// Enters a scope that keeps the current origin and replaces the actor, for a command that parsed
-/// `--actor` inside an entry point whose origin was already chosen.
-pub fn enter_actor(actor: Option<&str>) -> Result<Scope, String> {
-    let actor = match actor {
-        Some(raw) => Some(check_actor(raw)?),
-        None => None,
-    };
-    let origin = current().origin;
-    Ok(push(Attribution { origin, actor }))
-}
-
-pub fn with_origin<T>(origin: Origin, f: impl FnOnce() -> T) -> T {
-    let _scope = push(Attribution {
-        origin,
-        actor: current().actor,
-    });
-    f()
-}
-
 pub fn with_attribution<T>(
     origin: Origin,
     actor: Option<&str>,

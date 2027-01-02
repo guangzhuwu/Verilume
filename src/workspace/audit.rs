@@ -273,6 +273,10 @@ pub struct AuditRun {
     pub over_limit: bool,
     /// The index named more files than `max`, so the tail of it was never opened.
     pub truncated: bool,
+    /// The index this audit read was itself capped: the walk that wrote it stopped at N files on
+    /// `--max`, so the files past N were never named and so never opened. `truncated` is about this
+    /// run's own limit; a capped index is about the run that made it, and the manifest alone says so.
+    pub index_capped: Option<u64>,
     /// The token was seen before the walk finished. `rows` is what was read by then, and nothing
     /// is claimed about the rest.
     pub cancelled: bool,
@@ -337,6 +341,11 @@ pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedRe
     }
     if run.truncated {
         report.notice("the index named more files than the audit opened".to_string());
+    }
+    if let Some(n) = run.index_capped {
+        report.notice(format!(
+            "the index stopped at a --max of {n}, so the paths past it were never named"
+        ));
     }
     if run.cancelled {
         report.notice("the audit stopped before it finished".to_string());
@@ -438,9 +447,19 @@ fn line_at(text: &TextBuf, at: u64) -> u64 {
     text.line_of(at).0 + 1
 }
 
+/// What reading an index yields: the root it names, the entries it lists, and the two reasons the
+/// list may not be the folder - the token was seen mid-read (`stopped`), or the walk that wrote the
+/// index stopped at `--max` (`capped`).
+struct IndexRead {
+    root: PathBuf,
+    entries: Vec<Entry>,
+    stopped: bool,
+    capped: Option<u64>,
+}
+
 /// Reads the index at `index` into entries, with the root it names and whether the walk stopped on
 /// the cancel token before the index was empty.
-fn read_index(index: &Path, opts: &AuditOpts) -> io::Result<(PathBuf, Vec<Entry>, bool)> {
+fn read_index(index: &Path, opts: &AuditOpts) -> io::Result<IndexRead> {
     let mut manifest = Manifest::open(index)?;
     let named = manifest.root();
     let root = std::fs::canonicalize(&named).unwrap_or(named);
@@ -453,15 +472,21 @@ fn read_index(index: &Path, opts: &AuditOpts) -> io::Result<(PathBuf, Vec<Entry>
         }
         entries.push(entry);
     }
-    Ok((root, entries, stopped))
+    Ok(IndexRead {
+        root,
+        entries,
+        stopped,
+        capped: manifest.capped(),
+    })
 }
 
 /// Audits every file the index at `index` names, in index order, with at most `jobs` workers.
 pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
-    let (root, entries, stopped) = read_index(index, opts)?;
-    let mut run = audit_entries(&root, &entries, opts);
+    let read = read_index(index, opts)?;
+    let mut run = audit_entries(&read.root, &read.entries, opts);
     // The read gave up before the index was empty, which no row can tell from the inside.
-    run.cancelled |= stopped;
+    run.cancelled |= read.stopped;
+    run.index_capped = read.capped;
     Ok(run)
 }
 
@@ -475,9 +500,10 @@ pub fn audit_disk_with_ledgers(
     ledgers: &[PathBuf],
 ) -> Result<AuditRun, String> {
     let drift = drift_index(ledgers)?;
-    let (root, entries, stopped) = read_index(index, opts).map_err(|e| e.to_string())?;
-    let mut run = audit_entries_with(&root, &entries, opts, drift.as_ref());
-    run.cancelled |= stopped;
+    let read = read_index(index, opts).map_err(|e| e.to_string())?;
+    let mut run = audit_entries_with(&read.root, &read.entries, opts, drift.as_ref());
+    run.cancelled |= read.stopped;
+    run.index_capped = read.capped;
     Ok(run)
 }
 
@@ -586,6 +612,7 @@ fn audit_entries_with(
                 counts,
                 over_limit,
                 truncated: look < entries.len(),
+                index_capped: None,
                 cancelled: true,
                 ledgers: ledger_paths,
                 schema: opts.schema,
@@ -602,6 +629,7 @@ fn audit_entries_with(
     }
     AuditRun {
         truncated: look < entries.len(),
+        index_capped: None,
         cancelled: false,
         over_limit,
         root: root.to_path_buf(),
@@ -1981,6 +2009,7 @@ mod tests {
             counts: Default::default(),
             over_limit: false,
             truncated: false,
+            index_capped: None,
             cancelled: false,
             ledgers: Vec::new(),
             schema: false,
@@ -1999,5 +2028,37 @@ mod tests {
         let j = report.json();
         assert_eq!(j["skipped_over_limit"], 7);
         assert_eq!(j["skips"][0]["stage"], "csv_check.problems");
+    }
+
+    /// A capped index is the one gap no row can show: the files past the cut were never named, so
+    /// nothing was skipped, truncated or cancelled. The run reads clean and the folder is not.
+    #[test]
+    fn a_capped_index_is_named_in_every_form_of_the_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        for i in 0..4 {
+            put(&folder, &format!("f{i}.csv"), b"a,b\n1,2\n");
+        }
+        let at = dir.path().join("idx.jsonl");
+        let cancel = CancelToken::new();
+        let wopts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: Some(2),
+            cancel: &cancel,
+        };
+        write_index(&folder, &at, &wopts).unwrap();
+        let run = audit_disk(&at, &opts(&cancel, 8)).unwrap();
+        assert_eq!(run.index_capped, Some(2));
+        assert!(!run.truncated, "the cut is the index's, not this run's");
+        let report = audit_report(&run, "workspace", None);
+        let notice = report
+            .notices
+            .iter()
+            .find(|n| n.contains("--max"))
+            .expect("a capped index must be named in the report");
+        assert!(notice.contains("--max of 2"), "{notice}");
+        assert!(report.markdown().contains("--max"));
     }
 }

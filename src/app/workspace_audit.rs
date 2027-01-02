@@ -164,6 +164,7 @@ impl Audited {
                 counts: AuditCounts::default(),
                 over_limit: false,
                 truncated: false,
+                index_capped: None,
                 cancelled: false,
                 ledgers: Vec::new(),
                 schema: false,

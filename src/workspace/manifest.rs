@@ -18,8 +18,10 @@ use super::{mtime_ns, mtime_secs};
 
 const FORMAT: &str = "verilume-workspace";
 /// What this build writes. Version 1 has no `mtime_ns`; version 3 records the symbolic-link policy
-/// in `follow_links`; every older version is still read (see `Manifest::open`).
-const VERSION: u32 = 3;
+/// in `follow_links`; version 4 may end with a `trailer` record naming the `--max` that stopped the
+/// walk. Older versions are still read (see `Manifest::open`); a newer one is refused by number
+/// rather than read as if the missing record were no record.
+const VERSION: u32 = 4;
 /// The oldest manifest version this build can read.
 const MIN_VERSION: u32 = 1;
 
@@ -69,6 +71,23 @@ pub struct Header {
     pub created: Option<u64>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub follow_links: bool,
+}
+
+/// The last record of a manifest, written only when `--max` ended the walk. It has to come last:
+/// the header is line 1 and is written before the first folder is read, so only the walk can say
+/// whether it stopped early. A manifest carrying this record is not the whole folder, and a reader
+/// that cannot see it must not answer as though it were.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Trailer {
+    /// How many files the walk had indexed when `--max` stopped it.
+    pub capped: u64,
+}
+
+/// The record as it sits on its line: `{"trailer":{"capped":4}}`. Naming the record is what lets a
+/// reader tell it from an entry, rather than relying on a rule about the last line.
+#[derive(Serialize, Deserialize)]
+struct TrailerLine {
+    trailer: Trailer,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -275,7 +294,20 @@ fn write_index_to_root<W: Write>(
     while let Some(entry) = walk.next()? {
         write_entry(w, &entry)?;
     }
+    if walk.summary.capped {
+        write_trailer(w, walk.summary.files)?;
+    }
     Ok(walk.summary)
+}
+
+/// Records that the walk stopped early. A capped index is written on purpose, so the fact sits in
+/// the file and not only in the run's stderr, which nobody re-reads before `stats`.
+fn write_trailer<W: Write>(w: &mut W, files: u64) -> io::Result<()> {
+    let line = TrailerLine {
+        trailer: Trailer { capped: files },
+    };
+    serde_json::to_writer(&mut *w, &line).map_err(io::Error::other)?;
+    w.write_all(b"\n")
 }
 
 fn write_header<W: Write>(w: &mut W, root: &Path, follow_links: bool) -> io::Result<()> {
@@ -612,6 +644,10 @@ pub struct Diff {
     pub over_limit: u64,
     /// The walk reached `--max`, so the new index is not the whole folder.
     pub capped: bool,
+    /// An index in this comparison stopped at a `--max` of N, so the counts below cannot see past
+    /// N: a refresh names the file it wrote, `diff` names one it read. Without this a partial index
+    /// and an empty folder both read as `removed`, and a partial one beside a full index as growth.
+    pub partial: Option<u64>,
     pub truncated: bool,
     pub rows: Vec<Change>,
 }
@@ -707,6 +743,9 @@ pub struct Manifest {
     reader: BufReader<File>,
     header: Header,
     line_no: usize,
+    /// Set when the stream has read the trailer, so `None` means either a whole folder or a file
+    /// nobody has read to the end yet. `capped` answers only after `next_entry` returns `None`.
+    trailer: Option<Trailer>,
 }
 
 impl Manifest {
@@ -750,6 +789,7 @@ impl Manifest {
             reader,
             header,
             line_no: 1,
+            trailer: None,
         })
     }
 
@@ -759,6 +799,12 @@ impl Manifest {
 
     pub fn root(&self) -> PathBuf {
         PathBuf::from(&self.header.root)
+    }
+
+    /// The `--max` that ended the walk, once the entries have been read to the end. `None` means
+    /// the manifest names the whole folder, or that the read has not reached the last record yet.
+    pub fn capped(&self) -> Option<u64> {
+        self.trailer.map(|t| t.capped)
     }
 
     /// The next entry, or `None` at the end. A damaged line stops the read with the line number.
@@ -774,12 +820,25 @@ impl Manifest {
             if line.trim().is_empty() {
                 continue;
             }
-            let entry: Entry = serde_json::from_str(line.trim()).map_err(|e| {
-                bad(
-                    &self.path,
-                    format!("line {}: not a workspace entry: {e}", self.line_no),
-                )
-            })?;
+            let text = line.trim();
+            let entry: Entry = match serde_json::from_str(text) {
+                Ok(e) => e,
+                // A line that is not an entry gets exactly one other reading: the trailer, which
+                // ends the file. Everything else keeps the entry error, because a damaged line is
+                // the thing a person has to be told about and must not look like the end.
+                Err(e) => match serde_json::from_str::<TrailerLine>(text) {
+                    Ok(t) => {
+                        self.trailer = Some(t.trailer);
+                        return Ok(None);
+                    }
+                    Err(_) => {
+                        return Err(bad(
+                            &self.path,
+                            format!("line {}: not a workspace entry: {e}", self.line_no),
+                        ))
+                    }
+                },
+            };
             if !safe_rel(&entry.path) {
                 return Err(bad(
                     &self.path,
@@ -807,6 +866,9 @@ pub struct Stats {
     pub files: u64,
     pub bytes: u64,
     pub extensions: Vec<ExtStat>,
+    /// The `--max` that ended the indexing walk, so these counts cover part of the folder and not
+    /// all of it. Read from the manifest, not from the run: `stats` never saw the walk.
+    pub partial: Option<u64>,
 }
 
 /// Files, bytes and extension breakdown of a manifest, streamed one entry at a time.
@@ -850,6 +912,7 @@ pub fn stats(index: &Path, cancel: &CancelToken) -> io::Result<Stats> {
         files,
         bytes,
         extensions,
+        partial: m.capped(),
     })
 }
 
@@ -1012,6 +1075,13 @@ fn refresh_into(
         }
     }
     diff.capped = walk.summary.capped;
+    // A refresh that stopped early writes the same record the readers below expect, so the index on
+    // disk never claims more of the folder than it names. The number is the new file's own, not the
+    // old one's: a full walk here settles what the old index had left out.
+    diff.partial = walk.summary.capped.then_some(walk.summary.files);
+    if walk.summary.capped {
+        write_trailer(w, walk.summary.files)?;
+    }
     Ok(())
 }
 
@@ -1101,6 +1171,9 @@ pub fn diff_manifests(a: &Path, b: &Path, limit: usize, cancel: &CancelToken) ->
             }
         }
     }
+    // Either side being capped stops this comparison from seeing the files past it. The line the
+    // person reads names the number rather than the side: which index is short is in its trailer.
+    diff.partial = older.capped().or(newer.capped());
     Ok(diff)
 }
 
@@ -1166,6 +1239,9 @@ pub fn diff_disk(index: &Path, limit: usize, cancel: &CancelToken) -> io::Result
             Err(_) => diff.add(limit, Status::Unreadable, &entry.path, Some(from), None),
         }
     }
+    // The index decided which files to check, so a capped index leaves the rest of the folder
+    // unexamined rather than unseen: "nothing changed" would be the wrong comfort.
+    diff.partial = m.capped();
     Ok(diff)
 }
 
@@ -1236,7 +1312,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_version_three_and_reads_older_versions() {
+    fn writes_the_current_version_and_reads_older_versions() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         put(root, "one.txt", b"one\n");
@@ -1255,7 +1331,7 @@ mod tests {
             .map(str::to_string)
             .collect();
         let head: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-        assert_eq!(head["version"], 3, "{}", lines[0]);
+        assert_eq!(head["version"], 4, "{}", lines[0]);
         assert!(head.get("follow_links").is_none(), "{}", lines[0]);
         let rec: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
         assert_eq!(rec["path"], "one.txt");
@@ -1562,6 +1638,7 @@ mod tests {
             (0, 0, 0, 2, 3)
         );
         assert!(d.capped);
+        assert_eq!(d.partial, Some(2));
         assert_eq!(
             d.rows
                 .iter()
@@ -1579,6 +1656,11 @@ mod tests {
             paths.push(e.path);
         }
         assert_eq!(paths, vec!["f0.txt", "f1.txt"]);
+        // The file the refresh committed carries the cut, so a later read has no way to mistake it
+        // for the whole folder.
+        let body = fs::read_to_string(&index).unwrap();
+        assert_eq!(body.lines().last().unwrap(), "{\"trailer\":{\"capped\":2}}");
+        assert_eq!(m.capped(), Some(2));
     }
 
     #[test]
@@ -1742,6 +1824,102 @@ mod tests {
     }
 
     #[test]
+    fn a_capped_index_tells_the_next_reader_where_it_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("corpus");
+        for i in 0..5 {
+            put(&root, &format!("f{i}.txt"), b"x\n");
+        }
+        let index = dir.path().join("index.jsonl");
+        let cancel = CancelToken::new();
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: Some(2),
+            cancel: &cancel,
+        };
+        write_index(&root, &index, &opts).unwrap();
+
+        // The cap belongs to the file and not to the run that wrote it: `stats` runs later, in a
+        // different process, and has no other way to learn that three more files are on disk.
+        let st = stats(&index, &cancel).unwrap();
+        assert_eq!((st.files, st.partial), (2, Some(2)));
+        let d = diff_disk(&index, 10, &cancel).unwrap();
+        assert_eq!(d.partial, Some(2));
+
+        // The record form gives the same answer: the trailer ends the stream, it is not an entry.
+        let mut m = Manifest::open(&index).unwrap();
+        let mut seen = Vec::new();
+        while let Some(e) = m.next_entry().unwrap() {
+            seen.push(e.path);
+        }
+        assert_eq!(seen, vec!["f0.txt".to_string(), "f1.txt".to_string()]);
+        assert_eq!(m.capped(), Some(2));
+
+        let body = fs::read_to_string(&index).unwrap();
+        assert_eq!(body.lines().last().unwrap(), "{\"trailer\":{\"capped\":2}}");
+    }
+
+    #[test]
+    fn a_whole_index_volunteers_no_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("corpus");
+        for i in 0..3 {
+            put(&root, &format!("f{i}.txt"), b"x\n");
+        }
+        let index = dir.path().join("index.jsonl");
+        let cancel = CancelToken::new();
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: None,
+            cancel: &cancel,
+        };
+        write_index(&root, &index, &opts).unwrap();
+        assert_eq!(stats(&index, &cancel).unwrap().partial, None);
+        assert!(
+            !fs::read_to_string(&index).unwrap().contains("trailer"),
+            "an index that covers the folder must not end with a record about a cut"
+        );
+    }
+
+    #[test]
+    fn a_line_that_is_neither_entry_nor_trailer_names_its_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("corpus");
+        for i in 0..3 {
+            put(&root, &format!("f{i}.txt"), b"x\n");
+        }
+        let index = dir.path().join("index.jsonl");
+        let cancel = CancelToken::new();
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: None,
+            cancel: &cancel,
+        };
+        write_index(&root, &index, &opts).unwrap();
+        // Garble the middle entry, so the read passes a good line before the bad one.
+        let body = fs::read_to_string(&index).unwrap();
+        let mut lines: Vec<&str> = body.lines().collect();
+        lines[2] = "{\"path\": ";
+        fs::write(&index, format!("{}\n", lines.join("\n"))).unwrap();
+
+        let mut m = Manifest::open(&index).unwrap();
+        let first = m.next_entry().unwrap().unwrap();
+        assert_eq!(first.path, "f0.txt");
+        let err = m.next_entry().err().unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let msg = err.to_string();
+        assert!(msg.contains("line 3: not a workspace entry"), "{msg}");
+        // Only a trailer may end the stream quietly; a broken line must not.
+        assert_eq!(m.capped(), None);
+    }
+
+    #[test]
     fn long_and_unicode_paths_survive_index_refresh_and_diff() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("corpus");
@@ -1837,7 +2015,7 @@ mod tests {
             ]
         );
         let header = Manifest::open(&index).unwrap().header().clone();
-        assert_eq!(header.version, 3);
+        assert_eq!(header.version, 4);
         assert!(!header.follow_links);
     }
 
@@ -1873,7 +2051,7 @@ mod tests {
             ]
         );
         let header = Manifest::open(&index).unwrap().header().clone();
-        assert_eq!(header.version, 3);
+        assert_eq!(header.version, 4);
         assert!(header.follow_links);
 
         link(&outside, &root.join("out"));
@@ -1943,7 +2121,7 @@ mod tests {
         assert_eq!(d.findings(), 0);
         assert_eq!(indexed_paths(&index), vec!["real/one.txt".to_string()]);
         let m = Manifest::open(&index).unwrap();
-        assert_eq!(m.header().version, 3);
+        assert_eq!(m.header().version, 4);
         assert!(!m.header().follow_links);
 
         let d = refresh_with_links(&index, &ropts, true).unwrap();
@@ -1978,7 +2156,7 @@ mod tests {
         let d = refresh(&index, &RefreshOpts::new(&cancel)).unwrap();
         assert_eq!(d.findings(), 0);
         let m = Manifest::open(&index).unwrap();
-        assert_eq!(m.header().version, 3);
+        assert_eq!(m.header().version, 4);
         assert!(!m.header().follow_links);
         assert_eq!(indexed_paths(&index), vec!["real/one.txt".to_string()]);
     }

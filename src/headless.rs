@@ -5034,6 +5034,7 @@ fn print_diff(
             "over_limit": d.over_limit,
             "findings": d.findings(),
             "capped": d.capped,
+            "partial": d.partial,
             "truncated": d.truncated,
             "rows": d.rows,
         });
@@ -5065,10 +5066,19 @@ fn print_diff(
         );
     }
     if d.capped {
+        // This run's own walk stopped, which only a refresh can do: the file it wrote says so in its
+        // trailer, and the paths past the cut are the `over_limit` rows rather than `removed`.
+        let n = d.partial.unwrap_or(0);
         let _ = writeln!(
             err,
-            "verilume workspace: the index stops at --max and is partial; \
+            "verilume workspace: the index this run wrote stops at a --max of {n} and is partial; \
              the paths past it are counted over_limit"
+        );
+    } else if let Some(n) = d.partial {
+        let _ = writeln!(
+            err,
+            "verilume workspace: an index read here stopped at a --max of {n}, so the paths past \
+             it are in neither side of this comparison"
         );
     }
     Ok(())
@@ -5193,13 +5203,20 @@ fn workspace_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 "root": display_path(&st.root),
                 "files": st.files,
                 "bytes": st.bytes,
+                "partial": st.partial,
                 "extensions": extensions,
             })
         )?;
     } else {
+        // An index of part of a folder is not a census of it, and the number a person reads first
+        // is the one that has to carry that.
+        let cap = match st.partial {
+            Some(n) => format!(", the index stopped at a --max of {n} and is partial"),
+            None => String::new(),
+        };
         writeln!(
             out,
-            "{} files, {} under {}",
+            "{} files, {} under {}{cap}",
             st.files,
             human_bytes(st.bytes),
             display_path(&st.root)
@@ -5365,6 +5382,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
             "skipped_binary": c.skipped_binary,
             "over_limit": run.over_limit,
             "truncated": run.truncated,
+            "index_capped": run.index_capped,
             "cancelled": run.cancelled,
             "skipped_over_limit": run.skips.total(),
             "limit_bytes": run.skips.limit_bytes(),
@@ -5441,6 +5459,13 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         let _ = writeln!(
             err,
             "verilume workspace: the audit stopped before it finished"
+        );
+    }
+    if let Some(n) = run.index_capped {
+        let _ = writeln!(
+            err,
+            "verilume workspace: the index stopped at a --max of {n}, so the files past it were \
+             never opened (the audit is short, not clean)"
         );
     }
     if run.truncated {
@@ -27145,7 +27170,7 @@ x,-9
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(lines[0]["version"], 3);
+        assert_eq!(lines[0]["version"], 4);
         assert!(lines[0].get("follow_links").is_none());
         let paths: Vec<&str> = lines[1..]
             .iter()
@@ -27309,6 +27334,39 @@ x,-9
         assert!(details.contains("no messages"), "{details}");
     }
 
+    /// An index written past a `--max` leaves the files past the cut unopened by anything, so the
+    /// clean-looking audit has to say so in both forms: the number for a script, the sentence for
+    /// the person reading the console.
+    #[test]
+    fn workspace_audit_says_when_the_index_it_read_was_capped() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(&root).unwrap();
+        for i in 0..4 {
+            std::fs::write(root.join(format!("f{i}.csv")), b"a,b\n1,2\n").unwrap();
+        }
+        let index = d.path().join("corpus.jsonl");
+        let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+        run_args(&["workspace", "index", root_s, "--out", index_s, "--max", "2"]);
+        let rec = json_of(&["workspace", "audit", index_s, "--json"]);
+        assert_eq!(rec["index_capped"], 2, "{rec}");
+        assert_eq!(rec["ok"], 2, "{rec}");
+        let (_, out, err) = run_args(&["workspace", "audit", index_s]);
+        assert!(out.contains("nothing to report"), "{out}");
+        assert!(
+            err.contains("the index stopped at a --max of 2"),
+            "the note is the only thing standing between a capped audit and a clean one: {err}"
+        );
+        // A whole index of the same folder keeps saying nothing about a cut.
+        let whole = d.path().join("whole.jsonl");
+        let whole_s = whole.to_str().unwrap();
+        run_args(&["workspace", "index", root_s, "--out", whole_s]);
+        let rec = json_of(&["workspace", "audit", whole_s, "--json"]);
+        assert!(rec["index_capped"].is_null(), "{rec}");
+        let (_, _, err) = run_args(&["workspace", "audit", whole_s]);
+        assert!(!err.contains("--max"), "{err}");
+    }
+
     /// The JSON shape is a contract: a script counts statuses out of it, so the top-level keys are
     /// all named, and the per-status optionals are proven present when they should be and absent
     /// when the file never opened. Fields may grow; the ones that carry meaning may not disappear.
@@ -27337,6 +27395,7 @@ x,-9
             "skipped_binary",
             "over_limit",
             "truncated",
+            "index_capped",
             "cancelled",
             "rows",
         ] {

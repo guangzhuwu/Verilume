@@ -551,14 +551,6 @@ impl Source {
             self.try_read(r)
         }
     }
-
-    /// Number of currently mapped views (diagnostics).
-    pub fn mapped_views(&self) -> usize {
-        match &self.backing {
-            Backing::Mapped(m) => m.views.lock().unwrap().len(),
-            _ => 0,
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------------------------

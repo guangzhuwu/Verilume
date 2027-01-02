@@ -15,9 +15,12 @@ and command entry points.
   meaning of an existing member. Removing or renaming a documented member, changing its type, or
   changing how a required member is interpreted requires a new version where the format carries
   one.
-- Workspace manifests carry `format` and `version`; this release reads versions 1, 2 and 3 and
-  writes version 3. A manifest with another format or an unsupported version is refused with an
-  error naming the problem, not guessed at. The report carries `kind` and `version` (currently 1).
+- Workspace manifests carry `format` and `version`; this release reads versions 1 to 4 and writes
+  version 4. A manifest with another format or an unsupported version is refused with an error
+  naming the problem, not guessed at. Version 4 may end with a `trailer` record naming the `--max`
+  that stopped the walk; a build that predates it refuses the file by version rather than reporting a
+  capped index as a whole folder, which is the worse failure. The report carries `kind` and
+  `version` (currently 1).
 - Patch, ledger, settings and session files do not carry a numeric version. Their documented
   members and line prefixes remain readable; an older reader can skip a line it does not know (for
   example an unknown session prefix) or a ledger member it does not need. A record that cannot be
@@ -125,6 +128,19 @@ A malformed entry is reported with its line number. Unknown members are ignored.
 the header on open and validates `format` and `version`; it does not require every entry to carry
 both time fields, and every entry path must stay inside `root`.
 
+A manifest whose indexing walk was cut by `--max` ends with one further record, written after the
+last entry because only the walk knows it stopped:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `trailer` | object | Present once, as the last record, when the walk stopped early. |
+| `trailer.capped` | integer | How many files the walk had indexed when `--max` stopped it, which is the cap itself. |
+
+The record is not an entry and is not counted in `files`. A manifest without it names the whole
+folder, and `workspace stats`, `diff` and `audit` report no `partial`. Where a manifest has one,
+those commands report the number (`partial` in JSON) so that a part of a folder is never read as the
+folder.
+
 Writing an index walks the workspace folder by folder: files first, then subfolders ordered by
 name, recursively (a depth-first walk). Temporary files written by the editor
 (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`) and the manifest destination are excluded. By
@@ -135,7 +151,8 @@ folder already on the walk chain is skipped so cycles end, and a directory link 
 outside the root is refused with an error. A file link still has to resolve inside the root.
 The manifest is replaced atomically so a reader never sees a half-written header. `workspace diff`
 is read-only; `workspace refresh` compares against the existing manifest and rewrites it in
-version 3, keeping a `follow_links` header set to true for later refreshes. Version 1 manifests
+version 4, keeping a `follow_links` header set to true for later refreshes, and writes the `trailer`
+record itself when its own walk was cut by `--max`. Version 1 manifests
 compare by `mtime` (seconds); version 2 and later stamps can use `mtime_ns`. Readers check that a
 link read from the disk still resolves inside the root before opening it.
 
@@ -161,6 +178,16 @@ link read from the disk still resolves inside the root before opening it.
 {"format":"verilume-workspace","version":3,"root":"/data/corpus","created":1700000000,"follow_links":true}
 {"path":"README.md","size":128,"mtime":1700000100,"mtime_ns":1700000100123456789}
 {"path":"data/clean.jsonl","size":64,"mtime":1700000200}
+```
+
+`tests/formats/manifest-v4.workspace.jsonl` is the form a cut walk leaves behind: two entries, then
+the record saying the walk stopped at two.
+
+```json
+{"format":"verilume-workspace","version":4,"root":"/data/corpus","created":1700000000}
+{"path":"README.md","size":128,"mtime":1700000100,"mtime_ns":1700000100123456789}
+{"path":"data/clean.jsonl","size":64,"mtime":1700000200}
+{"trailer":{"capped":2}}
 ```
 
 The workspace commands also emit JSON summaries (see [Command JSON and exit codes](#command-json-and-exit-codes)).
@@ -677,17 +704,20 @@ Exit codes are stable; `--json` does not change the code for a given outcome.
 
 ### Workspace commands
 
-`workspace index ROOT --out INDEX [--follow-links] [--json]` writes a version 3 manifest. Its JSON
+`workspace index ROOT --out INDEX [--follow-links] [--json]` writes a version 4 manifest. Its JSON
 record has
 `{"index","root","files","bytes","excluded","excluded_by_rule","unreadable","capped"}`: the
 manifest path, workspace root, file and byte counts, excluded counts (total and by `--except`
 rule), unreadable count, and whether the file cap was reached. Errors return 2.
 
 `workspace stats INDEX [--json]` prints
-`{"root","files","bytes","extensions":[{"extension","files","bytes"}]}` and returns 0.
+`{"root","files","bytes","extensions":[{"extension","files","bytes"}],"partial"}` and returns 0.
+`partial` is the cap the indexed manifest recorded, or `null` for a manifest that names its whole
+folder.
 
 `workspace diff INDEX [--json]` and `workspace refresh INDEX [--json]` share these counts and
-rows:
+rows, plus `partial` with the same meaning: for a refresh it is the file the run wrote, for a diff it
+is the manifest it read.
 
 | Field | Meaning |
 | --- | --- |
@@ -710,7 +740,10 @@ error.
 
 `workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat] [--json]` prints
 `{"command":"workspace audit","root","ok","findings","changed","missing","unreadable","skipped",
-"skipped_binary","over_limit","truncated","cancelled","ledgers","schema","shape","chat","rows"}`.
+"skipped_binary","over_limit","truncated","index_capped","cancelled","ledgers","schema","shape","chat","rows"}`.
+`index_capped` is the cap recorded in the manifest this audit read, or null when that index names its
+whole folder; the files past it were never named, so no row can show them and the report says so in a
+notice.
 Each row has `path`,
 `status` (one of `ok`, `findings`, `changed`, `missing`, `unreadable`, `skipped`,
 `skipped_binary`), `findings` (count), `details` (array), and optional `error`, `size`, `mtime_ns`.
